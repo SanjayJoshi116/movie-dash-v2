@@ -2,7 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { createApp } from './app';
 import {
-  ConfigError, installShutdown, isProductionMode, listen, loadEnvFile, parsePort, parseTrustProxy,
+  ConfigError, installShutdown, isProductionMode, listen, loadEnvFile, parseAllowedHosts, parsePort, parseTrustProxy,
+  resolveAllowedHosts,
 } from './bootstrap';
 
 // Loopback by default: the API has no authentication, so it must not be reachable from the LAN
@@ -15,6 +16,11 @@ async function main(): Promise<void> {
 
   const port = parsePort(process.env.PORT);
   const host = process.env.HOST?.trim() || DEFAULT_HOST;
+  // Host-header allowlist (DNS-rebinding guard). Off only for a wildcard HOST with no ALLOWED_HOSTS.
+  const allowedHosts = resolveAllowedHosts(host, parseAllowedHosts(process.env.ALLOWED_HOSTS));
+  if (allowedHosts === null) {
+    console.error(`HOST=${host} accepts every Host header; set ALLOWED_HOSTS (e.g. ALLOWED_HOSTS=192.168.1.20,media-pc) to refuse unknown host names`);
+  }
 
   // `server:prod` passes --production rather than setting NODE_ENV, since `NODE_ENV=x cmd` is
   // POSIX-only and npm scripts run under cmd.exe on Windows. Set before createApp() so Express
@@ -40,6 +46,7 @@ async function main(): Promise<void> {
     tmdbApiKey: process.env.TMDB_API_KEY,
     clientOrigin: process.env.CLIENT_ORIGIN,
     trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    allowedHosts,
     staticDir,
   });
 

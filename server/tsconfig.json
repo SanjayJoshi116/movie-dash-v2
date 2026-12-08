@@ -13,6 +13,6 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["./server.ts", "./app.ts", "./tmdb.ts", "./bootstrap.ts", "../src/types/movie.ts", "../src/utils/csvEscape.ts"],
+  "include": ["./server.ts", "./app.ts", "./catalogueStore.ts", "./hosting.ts", "./hostCheck.ts", "./routes/catalogue.ts", "./routes/tmdb.ts", "./tmdbRow.ts", "./pool.ts", "./tmdb.ts", "./bootstrap.ts", "../src/types/movie.ts", "../src/utils/csvEscape.ts"],
   "exclude": ["dist", "../node_modules"]
 }

@@ -1,0 +1,150 @@
+// Coverage for the catalogue-recovery spec (catalogue-safety-net): backups before rewrites, the raw
+// file download, and undo for delete.
+import { describe, it, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { serverPool, request, postJson, stubTmdb, errnoError, csvRow, HEADER, BOM } from './helpers';
+import { BACKUP_DIR, BACKUPS_KEPT } from '../catalogueStore';
+
+type MovieJson = Record<string, string>;
+
+const start = serverPool();
+
+// Servers started on a dir the test made itself don't remove it on close.
+const ownDirs: string[] = [];
+after(() => { for (const d of ownDirs) fs.rmSync(d, { recursive: true, force: true }); });
+function dirWith(content: string | null): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'movie-dash-recovery-'));
+  ownDirs.push(dir);
+  if (content !== null) fs.writeFileSync(path.join(dir, 'movies.csv'), content, 'utf8');
+  return dir;
+}
+
+const backups = (dir: string): string[] => {
+  const bdir = path.join(dir, BACKUP_DIR);
+  return fs.existsSync(bdir) ? fs.readdirSync(bdir).sort() : [];
+};
+const del = (baseUrl: string, id: string) => request<MovieJson>(baseUrl, `/api/movies/${id}`, { method: 'DELETE' });
+const restore = (baseUrl: string, id: string) => request<MovieJson>(baseUrl, `/api/movies/${id}/restore`, { method: 'POST' });
+
+describe('Full rewrites are preceded by a backup', () => {
+  it('a delete leaves a byte-identical copy of the previous file', async () => {
+    const s = await start();
+    const before = fs.readFileSync(s.csvPath);
+    assert.equal((await del(s.baseUrl, '1')).status, 200);
+    const names = backups(s.dir);
+    assert.equal(names.length, 1);
+    assert.match(names[0], /^movies\.\d{8}-\d{6}-\d{3}\.csv$/);
+    assert.deepEqual(fs.readFileSync(path.join(s.dir, BACKUP_DIR, names[0])), before);
+  });
+
+  it(`keeps only the newest ${BACKUPS_KEPT}, and leaves files it didn't write alone`, async () => {
+    const s = await start();
+    const bdir = path.join(s.dir, BACKUP_DIR);
+    fs.mkdirSync(bdir);
+    const old = Array.from({ length: BACKUPS_KEPT }, (_, i) => `movies.2020010${i + 1}-000000-000.csv`);
+    for (const n of old) fs.writeFileSync(path.join(bdir, n), 'old');
+    fs.writeFileSync(path.join(bdir, 'my-notes.csv'), 'mine');
+    assert.equal((await del(s.baseUrl, '1')).status, 200);
+    const names = backups(s.dir);
+    assert.ok(!names.includes(old[0]), 'oldest backup pruned');
+    assert.ok(names.includes('my-notes.csv'));
+    assert.equal(names.filter((n) => n.startsWith('movies.')).length, BACKUPS_KEPT);
+  });
+
+  it('a failed backup blocks the rewrite', async () => {
+    let fired = false;
+    const s = await start({ fsHooks: { copyFile: async () => { fired = true; throw errnoError('EACCES'); } } });
+    const before = fs.readFileSync(s.csvPath);
+    const res = await del(s.baseUrl, '1');
+    assert.ok(fired);
+    assert.equal(res.status, 500);
+    assert.deepEqual(res.body, { error: 'Failed to delete movie' });
+    assert.deepEqual(fs.readFileSync(s.csvPath), before);
+    assert.equal((await request<MovieJson[]>(s.baseUrl, '/api/movies')).body.length, 5);
+  });
+
+  it('an import (an append) makes no backup', async () => {
+    const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb() });
+    assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
+    assert.deepEqual(backups(s.dir), []);
+  });
+});
+
+describe('The catalogue file can be downloaded as stored', () => {
+  it('serves the exact bytes (BOM, CRLF) as a dated attachment', async () => {
+    const content = BOM + [HEADER, csvRow('1', 'One'), csvRow('2', 'Two')].join('\r\n') + '\r\n';
+    const s = await start({ dir: dirWith(content) });
+    const res = await fetch(s.baseUrl + '/api/catalogue/file');
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /^text\/csv/);
+    assert.match(res.headers.get('content-disposition') ?? '', /^attachment; filename="?movies-\d{4}-\d{2}-\d{2}\.csv"?$/);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), Buffer.from(content, 'utf8'));
+  });
+
+  it('404 with a JSON error when there is no file', async () => {
+    const s = await start({ dir: dirWith(null) });
+    const res = await request(s.baseUrl, '/api/catalogue/file');
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('content-disposition'), null);
+    assert.deepEqual(res.body, { error: 'No catalogue file yet' });
+  });
+
+  it('works while the file cannot be loaded', async () => {
+    const content = 'Movie ID,Name,Name\n1,A,B\n';
+    const s = await start({ dir: dirWith(content) });
+    assert.equal((await request(s.baseUrl, '/api/movies')).status, 500);
+    const res = await fetch(s.baseUrl + '/api/catalogue/file');
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), content);
+  });
+});
+
+describe('A deleted movie can be restored', () => {
+  it('Undo right after delete brings back the same values', async () => {
+    const s = await start();
+    const original = (await request<MovieJson>(s.baseUrl, '/api/movies/2')).body;
+    assert.equal((await del(s.baseUrl, '2')).status, 200);
+    const res = await restore(s.baseUrl, '2');
+    assert.equal(res.status, 201);
+    assert.deepEqual(res.body, original);
+    assert.deepEqual((await request<MovieJson>(s.baseUrl, '/api/movies/2')).body, original);
+    assert.match(fs.readFileSync(s.csvPath, 'utf8'), /\n2,/);
+    // Restored once: the trash entry is gone.
+    assert.equal((await restore(s.baseUrl, '2')).status, 404);
+  });
+
+  it('404 for an id that was never deleted, or after a restart', async () => {
+    const s = await start();
+    assert.equal((await restore(s.baseUrl, '1')).status, 404);
+    assert.equal((await del(s.baseUrl, '1')).status, 200);
+    const restarted = await start({ dir: s.dir });
+    assert.equal((await restore(restarted.baseUrl, '1')).status, 404);
+  });
+
+  it('409 when the movie was added back before Undo, keeping one row', async () => {
+    const s = await start();
+    assert.equal((await del(s.baseUrl, '1')).status, 200);
+    fs.appendFileSync(s.csvPath, csvRow('1', 'Back again') + '\n');
+    const res = await restore(s.baseUrl, '1');
+    assert.equal(res.status, 409);
+    const list = (await request<MovieJson[]>(s.baseUrl, '/api/movies')).body;
+    assert.equal(list.filter((m) => m['Movie ID'] === '1').length, 1);
+  });
+
+  it('500 and nothing remembered lost when the append fails', async () => {
+    let failAppend = true;
+    const s = await start({ fsHooks: { appendFile: async (p, data) => {
+      if (failAppend) throw errnoError('EACCES');
+      await fs.promises.appendFile(p, data, 'utf-8');
+    } } });
+    assert.equal((await del(s.baseUrl, '1')).status, 200);
+    const res = await restore(s.baseUrl, '1');
+    assert.equal(res.status, 500);
+    assert.deepEqual(res.body, { error: 'Failed to restore movie' });
+    failAppend = false;
+    assert.equal((await restore(s.baseUrl, '1')).status, 201);
+  });
+});

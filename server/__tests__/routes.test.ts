@@ -114,6 +114,91 @@ describe('TMDB search', () => {
     assert.deepEqual(res.body.results.map((r) => r.title), ['New']);
   });
 
+  describe('person searches', () => {
+    type PersonSearch = {
+      results: { id: number; title: string }[];
+      people?: { id: number; name: string; knownFor: string[]; department: string; profileUrl: string }[];
+      personId?: number;
+    };
+    const people = { results: [
+      { id: 7, name: 'Chris Evans', known_for_department: 'Acting', profile_path: '/ce.jpg',
+        known_for: [{ title: 'A' }, { name: 'Show B' }, { title: 'C' }, { title: 'D' }] },
+      { id: 8, name: 'Chris Pratt', known_for_department: 'Acting', profile_path: null, known_for: [] },
+      ...[9, 10, 11, 12].map((id) => ({ id, name: `Chris ${id}` })),
+    ] };
+    const personTmdb = () => stubTmdb({
+      '/search/person': people,
+      '/person/7/movie_credits': {
+        cast: [{ id: 1, title: 'Evans Acted', popularity: 5 }],
+        crew: [{ id: 2, title: 'Evans Directed', job: 'Director' }, { id: 3, title: 'Evans Produced', job: 'Producer' }],
+      },
+      '/person/8/movie_credits': { cast: [{ id: 4, title: 'Pratt Acted' }] },
+    });
+
+    it('lists up to 5 people and the first person\'s films', async () => {
+      const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
+      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris');
+      assert.equal(res.status, 200);
+      assert.equal(res.body.people?.length, 5);
+      assert.deepEqual(res.body.people?.[0], {
+        id: 7, name: 'Chris Evans', knownFor: ['A', 'Show B', 'C'], department: 'Acting',
+        profileUrl: 'https://image.tmdb.org/t/p/w185/ce.jpg',
+      });
+      assert.equal(res.body.people?.[1].profileUrl, '');
+      assert.equal(res.body.personId, 7);
+      assert.deepEqual(res.body.results.map((r) => r.title), ['Evans Acted']);
+    });
+
+    it('personId picks another person; the people list is unchanged', async () => {
+      const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
+      const first = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris');
+      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris&personId=8');
+      assert.equal(res.body.personId, 8);
+      assert.deepEqual(res.body.people, first.body.people);
+      assert.deepEqual(res.body.results.map((r) => r.title), ['Pratt Acted']);
+    });
+
+    it('an invalid personId is ignored', async () => {
+      const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
+      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris&personId=abc');
+      assert.equal(res.body.personId, 7);
+    });
+
+    it('role=director lists only films they directed', async () => {
+      const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
+      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris&role=director');
+      assert.deepEqual(res.body.results.map((r) => r.title), ['Evans Directed']);
+    });
+
+    it('an unknown role is a 400', async () => {
+      const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
+      const res = await request<{ error: string }>(s.baseUrl, '/api/tmdb/search?person=chris&role=writer');
+      assert.equal(res.status, 400);
+      assert.deepEqual(res.body, { error: 'role must be cast or director' });
+    });
+
+    it('the actor param still works as the person query', async () => {
+      const tmdb = personTmdb();
+      const s = await start({ tmdbApiKey: 'k', tmdb });
+      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?actor=chris');
+      assert.equal(tmdb.calls[0].params.query, 'chris');
+      assert.equal(res.body.personId, 7);
+    });
+
+    it('no match: empty people and results', async () => {
+      const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb({ '/search/person': { results: [] } }) });
+      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=nobody');
+      assert.deepEqual(res.body, { results: [], people: [] });
+    });
+
+    it('a title search has no people', async () => {
+      const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb({ '/search/movie': searchResult }) });
+      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?query=alien');
+      assert.equal(res.body.people, undefined);
+      assert.equal(res.body.personId, undefined);
+    });
+  });
+
   // The real client only ever throws TmdbRequestError, so the stubs throw that too.
   it('502s when TMDB answers with a server error', async () => {
     const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb({ '/search/movie': tmdbError(500, '/search/movie') }) });

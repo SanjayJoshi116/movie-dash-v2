@@ -14,6 +14,8 @@
 src/movies.csv
 # atomic-write temp files: server rewrites (movies.csv.<pid>.<ts>.tmp) and the Python tools (movies.csv.<pid>.<ns>.tmp, catalogue_io.py)
 src/movies.csv*.tmp
+# pre-rewrite copies of the catalogue (server/catalogueStore.ts, newest 5)
+src/.backups/
 
 # editor
 .vscode/*

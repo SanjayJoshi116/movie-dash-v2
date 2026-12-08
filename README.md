@@ -8,7 +8,7 @@ A full-stack movie analytics dashboard: a React frontend backed by an Express AP
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6)
 ![Ant Design](https://img.shields.io/badge/Ant%20Design-5.24-1677ff)
 
-**Highlights:** Table/grid movie catalogue with poster art · add or delete movies without leaving the browser (TMDB search) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 153 Playwright E2E + 118 server API + 60 frontend unit + 42 Python tool tests · light/dark theme · filter state persisted per-session
+**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 161 Playwright E2E + 188 server API + 64 frontend unit + 43 Python tool tests · light/dark theme · filter state persisted per-session
 
 No hosted demo — this project runs locally against your own CSV dataset. See [Getting Started](#getting-started).
 
@@ -49,8 +49,11 @@ Dashboard, Movies, and Statistics are split into separate pages (`/`, `/movies`,
 - Sortable columns, pagination (5 / 10 / 20 / 50 per page) in table view
 - Click any row/card to open a detail drawer with full movie info, vote count, and popularity score — rows/cards are keyboard-accessible (`Enter`/`Space`) with `aria-label`s
 - Export filtered results to CSV (UTF-8 with BOM, so Excel shows accented titles correctly; formula-like cells and column names guarded). The file is `movies-filtered-N.csv` while a search/filter is active, else `movies-N.csv`; the button explains itself on hover, on keyboard focus and to screen readers
-- **Add Movie** button opens a modal to search TMDB (by movie name and/or actor, optionally narrowed by release year) and import a result straight into the running catalogue — no restart, no leaving the browser. Requires `TMDB_API_KEY` in `.env` (see [Where to get the data](#where-to-get-the-data--tmdb-api)); `movie-search.py` remains available for bulk/offline imports.
-- Detail drawer has a **Delete** button (confirm required) to remove a movie from the catalogue
+- **Add Movie** button opens a modal to search TMDB (by movie name and/or an actor or director — when a name matches several people it shows whose films you're seeing and lets you pick another — optionally narrowed by release year) and import a result straight into the running catalogue — no restart, no leaving the browser. Requires `TMDB_API_KEY` in `.env` (see [Where to get the data](#where-to-get-the-data--tmdb-api)); `movie-search.py` remains available for bulk/offline imports.
+- Detail drawer has a **Delete** button (confirm required) to remove a movie from the catalogue. The notice that follows offers **Undo** for 10 seconds (the server remembers the last 20 deletes until it restarts)
+- Tick rows in table view to **Refresh from TMDB** (updates votes, revenue, posters and other TMDB values in place; your own columns and any value TMDB no longer reports are kept) or **Delete** them in one go; the drawer has its own **Refresh from TMDB** button
+- **Download catalogue file** saves `src/movies.csv` exactly as stored (every row and column, BOM and line endings kept), unlike Export CSV. Before every full rewrite (a delete) the server also copies the file to `src/.backups/movies.<timestamp>.csv` and keeps the newest 5; if that copy fails, the delete is refused and the file is left as it was
+- Posters load at a size suited to where they are shown (a small TMDB size for thumbnails and cards, plus a 2x variant for sharp screens) instead of the stored `w500` file everywhere; the stored `Poster URL` is never rewritten
 - Sidebar auto-collapses to icon rail below 768px (Ant Design `md` breakpoint); manual toggle (a keyboard-operable "Collapse/Expand sidebar" button) still works within a breakpoint
 - Below the `sm` breakpoint the sidebar is replaced by a fixed bottom nav bar, table/drawer widths go full-screen, grid view is the default, and table columns (Genres, Actors, Production Company, Country) progressively hide to fit narrow viewports
 
@@ -95,7 +98,7 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | HTTP | Axios |
 | Backend | Express 5 (TypeScript, tsx) |
 | Data | CSV file via csv-parser |
-| Testing | Playwright (153 E2E tests), Node `node:test` via tsx (118 server API tests, 60 frontend unit tests), Python `unittest` (42 tool tests) |
+| Testing | Playwright (161 E2E tests), Node `node:test` via tsx (188 server API tests, 64 frontend unit tests), Python `unittest` (43 tool tests) |
 | Linting | ESLint (typescript-eslint, react-hooks, unused-imports) |
 
 ---
@@ -159,13 +162,14 @@ This project was populated using the [TMDB (The Movie Database) API](https://www
 | `Production Country` | `production_countries[].name` joined with `, ` (full country names, e.g. `United Kingdom, United States of America` — not ISO codes) |
 | `Box Office Revenue` | `revenue` |
 | `Budget` | `budget` |
-| `Popularity Score` | `popularity` |
-| `Vote Average` | `vote_average` |
+| `Popularity Score` | `popularity` (a whole number keeps its `.0`, e.g. `12.0`) |
+| `Vote Average` | `vote_average` (likewise, e.g. `7.0`) |
 | `Vote Count` | `vote_count` |
 | `Poster URL` | `https://image.tmdb.org/t/p/w500` + `poster_path` |
+| `Keywords/Tags` | `keywords.keywords[].name` joined with `, ` (optional column, not shown in the UI; the import fills it only if your header has it) |
 | `Release Date` | `release_date` |
 
-Leave a field **empty** when TMDB has no value — don't write a placeholder like `N/A` (the app reads a legacy `N/A` as empty, but it would otherwise show up in charts as a director/year called "N/A"). Multi-value columns (`Genres`, `Actors/Actresses`, `Production Company`, `Production Country`) are split on commas in the charts, so a UK/US co-production counts toward both countries. A comma inside a single name is replaced by a space before joining (`Example Films, Inc.` → `Example Films Inc.`), so it isn't split into two. This is the same format the in-app **Add Movie** import and `movie-search.py` write.
+Leave a field **empty** when TMDB has no value — don't write a placeholder like `N/A` (the app reads a legacy `N/A` as empty, but it would otherwise show up in charts as a director/year called "N/A"). Multi-value columns (`Genres`, `Actors/Actresses`, `Production Company`, `Production Country`, `Keywords/Tags`) are split on commas in the charts, so a UK/US co-production counts toward both countries. A comma inside a single name is replaced by a space before joining (`Example Films, Inc.` → `Example Films Inc.`), so it isn't split into two. This is the same format the in-app **Add Movie** import and `movie-search.py` write.
 
 `credits` and `keywords` require appending `append_to_response=credits,keywords` to the `/movie/{id}` request.
 
@@ -263,15 +267,21 @@ movie-dash-v2/
 │   └── theme-init.js           # Applies the saved/OS theme before first paint
 ├── server/
 │   ├── server.ts               # Entry point: env, createApp(), listen (port 5000)
-│   ├── bootstrap.ts            # Startup helpers: PORT/TRUST_PROXY parsing, .env, listen, shutdown
-│   ├── app.ts                  # createApp() — routes + CSV catalogue store
+│   ├── bootstrap.ts            # Startup helpers: PORT/TRUST_PROXY/ALLOWED_HOSTS parsing, .env, listen, shutdown
+│   ├── app.ts                  # createApp() — middleware wiring, readiness, error handling
+│   ├── catalogueStore.ts       # CSV catalogue store: load, op queue, append, rewrite, id index
+│   ├── routes/                 # catalogue.ts (list/get/delete/restore/bulk-delete/file download), tmdb.ts (search/import/refresh)
+│   ├── tmdbRow.ts              # TMDB details → catalogue row (import + refresh merge)
+│   ├── pool.ts                 # mapWithConcurrency() for the refresh fetches
+│   ├── hosting.ts              # Built SPA + client-route fallback (production)
+│   ├── hostCheck.ts            # Host-header allowlist (DNS-rebinding guard)
 │   ├── tmdb.ts                 # TMDB client (axios + retries)
-│   └── __tests__/              # Server API tests (node:test, 118 tests)
+│   └── __tests__/              # Server API tests (node:test, 188 tests)
 ├── tests/
-│   ├── app.spec.ts             # Playwright E2E tests (153 tests)
+│   ├── app.spec.ts             # Playwright E2E tests (161 tests)
 │   ├── helpers.ts              # Shared e2e helpers + mutation-guard fixture
-│   ├── unit/                   # Frontend unit tests (node:test, 60 tests)
-│   └── python/                 # Python tool tests (unittest, 42 tests)
+│   ├── unit/                   # Frontend unit tests (node:test, 64 tests)
+│   └── python/                 # Python tool tests (unittest, 43 tests)
 ├── movie-search.py             # Tkinter TMDB search → appends to src/movies.csv
 ├── backfill_posters.py         # One-off Poster URL backfill
 ├── catalogue_io.py             # Shared CSV I/O + TMDB session for both Python tools
@@ -279,9 +289,9 @@ movie-dash-v2/
 │   ├── screenshots/            # README screenshots
 │   └── audit-findings-2026-10-08.md  # Codebase audit; findings tracked as OpenSpec changes
 ├── openspec/
-│   ├── specs/                  # Current behaviour specs (12 capabilities, e.g. catalog-persistence,
+│   ├── specs/                  # Current behaviour specs (15 capabilities, e.g. catalog-persistence,
 │   │                           # analytics-drilldown, movie-browsing, accessible-ui, dev-quality-gates)
-│   └── changes/                # In-flight changes (incl. the fix-*-review set); archive/ holds completed ones
+│   └── changes/                # In-flight changes; archive/ holds completed ones
 ├── playwright.config.ts        # Playwright configuration
 ├── scripts/
 │   └── check-bundle.mjs        # Bundle-size budget check (npm run check:bundle)
@@ -321,6 +331,7 @@ movie-dash-v2/
 │   │   ├── filterChips.ts      # buildFilterChips, isFiltersActive — shared by the Filters button and chips row
 │   │   ├── formatDate.ts       # formatDateDDMMYYYY — release dates rendered as DD-MM-YYYY
 │   │   ├── exportCsv.ts        # moviesToCsv() + download: on-screen order, all catalogue columns, formula-safe, UTF-8 BOM
+│   │   ├── posterSize.ts       # posterSrc(): TMDB poster size + 2x srcset for the displayed width
 │   │   ├── filterSpans.ts      # Data min/max for range sliders + clamping restored ranges
 │   │   ├── path.ts             # normalizePath — trailing-slash-safe nav highlighting
 │   │   ├── search.ts           # SEARCHABLE_FIELDS + matchesSearch() — Movies search (shared with e2e)
@@ -338,14 +349,14 @@ movie-dash-v2/
 
 ## E2E Testing
 
-Playwright tests cover the full user journey across 13 suites (153 tests):
+Playwright tests cover the full user journey across 13 suites (161 tests):
 
 - **Dashboard** — layout, highlight cards (click-to-drawer), CTA navigation to Movies/Stats, Total Box Office stat click-to-tab, empty-catalogue state, a click well above a release-trend point still drilling down to that year, no legend on the single-series rating chart, Top Rated matching Stats › Explore Highest Rated (vote-count minimum), a failed movie-details download keeping the page up, retrying on the next click and offering a page reload, a drawer crash shown as the error view (not as a failed download), unknown revenue/ratings not shown as real values, accessible names on cards, Recent Releases as a list of buttons, h4 section headings, Recent Releases' empty message when no movie has a date, a failed route download recovering on Try Again (without waiting for the catalogue) and Try Again waiting for the catalogue reload after a crash, sections in order, Total Movies emphasised, a genre slice drilling down and the Other slice not clickable
 - **Movies** — layout, table/grid toggle, drawer from row and card, search, filters drawer (open/close, language/genre filters), empty state, clear/reset, active-filter dot indicator, sorting, pagination, page size, CSV export
 - **Movies Grid View** — poster image renders (real or fallback), card keyboard-activatable (Enter), grid pagination page-size changer
 - **Movies Grid Sort** — every grid sort option orders the cards as expected (mocked catalogue)
 - **Movies Advanced Filters** — director, runtime and revenue filters narrowing mocked rows to exact counts (unknown runtime/revenue excluded), revenue keyboard step of 1/100 of the span, a year-slider drag applied once on release, the language picker found by typing its name
-- **Movies Add & Delete** — Add Movie search → import → "Added" → refetch, and Delete via Popconfirm → refetch → drawer closes, the background refresh announced as a status, a new search replacing a running one, a `409` shown as "Added", a blank server error still showing a message, Import offered again after a delete, an earlier import error kept visible, a delete finishing after switching movies leaving the new drawer alone, a delete from page 3 keeping the rating sort and page, two imports in flight each with their own progress, and unknown runtime/rating/date shown as unknown (TMDB and every write are `page.route`-mocked)
+- **Movies Add & Delete** — Add Movie search → import → "Added" → refetch, and Delete via Popconfirm → refetch → drawer closes, the background refresh announced as a status, a new search replacing a running one, a `409` shown as "Added", a blank server error still showing a message, Import offered again after a delete, an earlier import error kept visible, a delete finishing after switching movies leaving the new drawer alone, a delete from page 3 keeping the rating sort and page, two imports in flight each with their own progress, and unknown runtime/rating/date shown as unknown (TMDB and every write are `page.route`-mocked) Also: Undo in the delete notice restoring the movie, bulk delete and bulk refresh of ticked rows (one request, a summary of what happened), a new search clearing the selection, the drawer's Refresh from TMDB showing the new values, picking another matching person, the Director toggle, and result posters loading a small TMDB size
 - **Navigation** — sidebar links, 404 page, back-to-dashboard, sidebar collapse, page title and tab title updates with focus moving to the new heading (but not on the first page, even after Stats rewrites `?tab=` or a reload), the 404 heading, navigating away from a crashed page and re-opening the crashed section from its default tab, the keyboard-operable sidebar toggle and `nav` landmark, sidebar collapsed on a tablet-width load, the collapsed logo link's name, Back keeping the scroll position while a nav link opens the new section at the top
 - **Mobile** — phone viewport shows the bottom nav instead of the sidebar, and its links work (named by their visible label only); a sort on a column hidden by narrowing the window is cleared, also for the export
 - **Stats Page** — all 6 tabs load, charts render, TopN explorer metric switching, tab persistence, Release Year Range slider + Reset, chart PNG download, tab switches that don't remount the page, whole-number count tooltips, a continuous per-year chart with no Unknown point, empty states (empty catalogue, a range with no releases), the year range clamped or reset after a refresh, Top 10 "Oldest" by release date, the Top 10 toolbar at 320 px, rating averages leaving out unrated films, no Unknown radar spoke, a gap-filled average-vote-by-year line that drills down, a co-production counted toward each country
@@ -380,7 +391,7 @@ Tests require both the Vite frontend (port 3000) and Express backend (port 5000)
 npm run test:server
 ```
 
-118 tests (Node's built-in `node:test`, run via `tsx --test`, ~3s) exercise the Express API through `createApp()` (`server/app.ts`). Each test gets its own CSV in an OS temp directory — **they never read or write `src/movies.csv`** — and TMDB is stubbed, so no network or API key is needed. Coverage includes every route, helmet headers, rate limiting, TMDB retry/backoff, and the catalogue-safety guarantees: serialized writes (concurrent deletes, import during delete), duplicate-import rejection, external edits surviving in-app writes, BOM / CRLF / missing-trailing-newline files (kept as they are on rewrite), blank trailing header cells, formula-escaping round-trips, commas inside a name stripped on import, `Language` codes trimmed and lower-cased on load, failed-write rollback, and accurate error codes. Also covered: the TMDB key never reaching the logs, a 15 s TMDB deadline (`Retry-After` honoured), unusable TMDB bodies rejected with `502`, unexpected handler errors returning `500` without crashing the server, duplicate-header files never being rewritten, the `ETag` changing across restarts, deletes surviving a concurrent external write, and retries on transient Windows file locks. The startup helpers (`server/bootstrap.ts`) are covered too: strict `PORT` parsing, `.env` read errors, port-in-use errors, graceful shutdown waiting for catalogue writes, and a failed startup load reported as an error instead of an empty list. Production hosting is covered as well: hashed assets cached as immutable and `index.html` as `no-cache`, the client-route fallback, JSON `404` for unknown `/api` paths, the Content-Security-Policy, and `TRUST_PROXY` (off by default; per-client rate limiting behind a proxy). Runs in CI before e2e.
+188 tests (Node's built-in `node:test`, run via `tsx --test`, ~5s) exercise the Express API through `createApp()` (`server/app.ts`), plus the catalogue store on its own (`server/catalogueStore.ts`). Each test gets its own CSV in an OS temp directory — **they never read or write `src/movies.csv`** — and TMDB is stubbed, so no network or API key is needed. Coverage includes every route, helmet headers, rate limiting, TMDB retry/backoff, and the catalogue-safety guarantees: serialized writes (concurrent deletes, import during delete), duplicate-import rejection, external edits surviving in-app writes, BOM / CRLF / missing-trailing-newline files (kept as they are on rewrite), blank trailing header cells, formula-escaping round-trips, commas inside a name stripped on import, `Language` codes trimmed and lower-cased on load, failed-write rollback, and accurate error codes. Also covered: the TMDB key never reaching the logs, a 15 s TMDB deadline (`Retry-After` honoured), unusable TMDB bodies rejected with `502`, unexpected handler errors returning `500` without crashing the server, duplicate-header files never being rewritten, the `ETag` changing across restarts, deletes surviving a concurrent external write, and retries on transient Windows file locks. The startup helpers (`server/bootstrap.ts`) are covered too: strict `PORT` parsing, `.env` read errors, port-in-use errors, graceful shutdown waiting for catalogue writes, and a failed startup load reported as an error instead of an empty list. Production hosting is covered as well: hashed assets cached as immutable and `index.html` as `no-cache`, the client-route fallback, JSON `404` for unknown `/api` paths, the Content-Security-Policy, and `TRUST_PROXY` (off by default; per-client rate limiting behind a proxy). The 0.13.0 routes are covered too: a backup before every rewrite (pruned to the newest 5; a failed backup refuses the rewrite), restoring a deleted movie, the byte-for-byte file download, refresh from TMDB and bulk delete (one rewrite each, a concurrent external write redone), keywords on import, person and director search, and the `Host` allowlist (`421` for unknown names). Runs in CI before e2e.
 
 ### Frontend unit tests
 
@@ -388,7 +399,7 @@ npm run test:server
 npm run test:unit
 ```
 
-60 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
+64 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too. Playwright ignores `tests/unit/`. Runs in CI after the server tests.
 
 ### Python tool tests
 
@@ -397,7 +408,7 @@ pip install -r requirements.txt
 python -m unittest discover -s tests/python -v
 ```
 
-42 stdlib `unittest` tests for `catalogue_io.py` and `backfill_posters.py`, against temp files with no network or API key: BOM files read with the right `Movie ID`, BOM and CRLF/LF kept on rewrite and append, a missing trailing newline fixed before appending, stray extra cells dropped instead of crashing, a file changed by another writer never replaced, a file with no readable header never overwritten, formula-escaping (tab/CR included, same characters as the server) that keeps real leading apostrophes, Windows lock retry, rows added during a backfill kept, a busy checkpoint postponed instead of ending the backfill, a rejected API key stopping the backfill, a no-op backfill leaving the file untouched, header names read like the server (trimmed, blank and repeated columns), appends that stay aligned under a blank header cell, the column list matching `src/types/movie.ts`, duplicate re-checks before appending, an interrupted backfill keeping its posters, and commas inside a name replaced the same way as the server's import. Runs in CI after `ruff`.
+43 stdlib `unittest` tests for `catalogue_io.py` and `backfill_posters.py`, against temp files with no network or API key: BOM files read with the right `Movie ID`, BOM and CRLF/LF kept on rewrite and append, a missing trailing newline fixed before appending, stray extra cells dropped instead of crashing, a file changed by another writer never replaced, a file with no readable header never overwritten, formula-escaping (tab/CR included, same characters as the server) that keeps real leading apostrophes, Windows lock retry, rows added during a backfill kept, a busy checkpoint postponed instead of ending the backfill, a rejected API key stopping the backfill, a no-op backfill leaving the file untouched, header names read like the server (trimmed, blank and repeated columns), appends that stay aligned under a blank header cell, the column list matching `src/types/movie.ts`, duplicate re-checks before appending, an interrupted backfill keeping its posters, and commas inside a name replaced the same way as the server's import, and the in-app import building the same row as `movie-search.py` for the same TMDB response (`WriterParityTests`). Runs in CI after `ruff`.
 
 ---
 
@@ -410,9 +421,13 @@ The Express server exposes JSON endpoints — every response, success or error, 
 | `GET /api/health` | `{ status: "ok" \| "loading" \| "error", movies: <count> }`. `error` means the CSV exists but couldn't be loaded at startup (e.g. a repeated column name); catalogue routes then return `500` until the file is fixed, and the next request retries the load |
 | `GET /api/movies` | All movies as a JSON array. Returns `503 { error: "Data still loading" }` while the CSV is still being read on boot. Sent with `Cache-Control: no-cache` + `ETag` (`304` when unchanged). Re-reads the CSV first if another tool changed it on disk |
 | `GET /api/movies/:id` | A single movie by `Movie ID` (re-reads the CSV first if another tool changed it). Returns `404 { error: "Movie not found" }` if no match, or `400 { error: "Invalid movie id" }` if the param is missing/too long |
-| `DELETE /api/movies/:id` | Removes the movie from the catalogue and rewrites `src/movies.csv`. Returns the deleted movie, `404` if no match, or `500` if the file write fails (the file and the served catalogue are left unchanged). Redone on the new contents if another tool writes the file mid-delete; refused (`500`) while the CSV header repeats a column name |
-| `GET /api/tmdb/search?query=&actor=&year=` | Proxies a TMDB movie/actor search (server-side only — `TMDB_API_KEY` never reaches the client). `year` (4 digits) narrows by release year. Returns `{ results: [...] }`, each flagged `alreadyImported` against the current file. Actor results list each movie once, most popular first. `503` if `TMDB_API_KEY` isn't configured or the CSV is still loading, `400` if both `query` and `actor` are empty |
-| `POST /api/tmdb/import` `{ movieId }` | Fetches the movie's details + credits from TMDB and appends it to `src/movies.csv`. Returns the new movie (`201`); `409` if already in the catalogue (including a duplicate import still in flight); `404` if TMDB has no such movie; `502` if the TMDB request fails after retries; `500 { error: "Failed to save movie" }` if the CSV write fails; `503` while the CSV is still loading; `400` for an invalid `movieId` |
+| `DELETE /api/movies/:id` | Removes the movie from the catalogue and rewrites `src/movies.csv`. Returns the deleted movie, `404` if no match, or `500` if the file write fails (the file and the served catalogue are left unchanged). Redone on the new contents if another tool writes the file mid-delete; refused (`500`) while the CSV header repeats a column name. Backs the file up to `src/.backups/` first (newest 5 kept); a failed backup is a `500` with nothing changed |
+| `POST /api/movies/:id/restore` | Undo for one of the last 20 deletes since the server started: appends the remembered row again and returns it (`201`). `404` if nothing is remembered for the id, `409` if it's already back in the catalogue, `500 { error: "Failed to restore movie" }` if the write fails |
+| `POST /api/movies/refresh` `{ ids }` | Re-fetches 1–50 catalogue movies from TMDB (4 requests at a time) and updates their TMDB-derived columns in one rewrite, keeping row order, `Movie ID`, columns the import doesn't produce, and any stored value TMDB returns empty. Returns `{ results: [{ id, status: "refreshed" \| "not_found" \| "failed" }] }`; `400` for a bad id list, `503` without `TMDB_API_KEY` |
+| `POST /api/movies/bulk-delete` `{ ids }` | Removes every row for 1–200 ids in one rewrite (backed up first). Returns `{ deleted, missing }`; `500` leaves the file unchanged; `400` for a bad id list |
+| `GET /api/catalogue/file` | `src/movies.csv` byte-for-byte as an attachment (`movies-YYYY-MM-DD.csv`). Works even while the file can't be parsed; `404` if there is no file yet |
+| `GET /api/tmdb/search?query=&person=&role=&personId=&year=` | Proxies a TMDB movie/person search (server-side only — `TMDB_API_KEY` never reaches the client). `year` (4 digits) narrows by release year. `person` (alias `actor`) searches a person's films: `role=cast` (default) or `director` (`400` otherwise); the reply adds `people` (up to 5 matches with `knownFor`, `department`, `profileUrl`) and the `personId` shown — pass another `personId` to see that person's films. Returns `{ results: [...] }`, each flagged `alreadyImported` against the current file. Person results list each movie once, most popular first. `503` if `TMDB_API_KEY` isn't configured or the CSV is still loading, `400` if both `query` and `actor` are empty |
+| `POST /api/tmdb/import` `{ movieId }` | Fetches the movie's details, credits and keywords from TMDB in one request and appends it to `src/movies.csv`. Returns the new movie (`201`); `409` if already in the catalogue (including a duplicate import still in flight); `404` if TMDB has no such movie; `502` if the TMDB request fails after retries; `500 { error: "Failed to save movie" }` if the CSV write fails; `503` while the CSV is still loading; `400` for an invalid `movieId` |
 
 Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cache` plus an `ETag`, so browsers revalidate (cheap `304` when nothing changed) and always see a just-added or just-deleted movie. Routes live under `/api` so Vite's dev proxy can forward API calls to Express without colliding with the client-side `/movies` route — a bare `/movies` proxy prefix would intercept the browser's SPA navigation and return raw JSON instead. In development, Vite proxies `/api` requests to the Express server automatically (see `vite.config.ts`).
 
@@ -422,6 +437,7 @@ Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cac
 
 - **`helmet()`** sets standard security headers on every response. The Content-Security-Policy keeps helmet's defaults (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, …) and adds only what the app loads: TMDB posters and the `data:` poster placeholder (`img-src 'self' data: https://image.tmdb.org`), and Ant Design's runtime `<style>` tags (`style-src 'self' 'unsafe-inline'`). `upgrade-insecure-requests` is left out so a plain-HTTP deployment (e.g. on a LAN) keeps working.
 - **Local-only by default** — the API listens on `127.0.0.1` (override with `HOST`, e.g. `HOST=0.0.0.0` for a deployment), and the Vite dev server listens on `localhost`. The API has no authentication, so nobody else on your Wi-Fi can list or delete your movies. `npm run dev:lan` opens the dev web app to the network, and its `/api` proxy lets LAN devices use the API too (port 5000 itself stays loopback), so use it only on a trusted network.
+- **Host-name allowlist** — requests whose `Host` header isn't a local name, the listen address or an `ALLOWED_HOSTS` entry get `421 Misdirected Request` before any route runs. That stops a DNS-rebinding page (a hostile site whose name is pointed at `127.0.0.1`) from using the API same-origin. On by default; it only switches off for `HOST=0.0.0.0` without `ALLOWED_HOSTS`.
 - **Rate limiting** — `/api/*` is capped at 300 requests/minute per client (`express-rate-limit`); over the limit returns `429`. Behind a reverse proxy, set `TRUST_PROXY` (see [Deployment](#deployment)) so clients are told apart by `X-Forwarded-For` instead of all sharing the proxy's bucket; it's off by default because trusting that header without a proxy lets clients spoof it.
 - **CORS allowlist** — only `CLIENT_ORIGIN` (env var, defaults to `http://localhost:3000`) may call the API cross-origin, instead of an open `cors()` reflecting any origin. Only needed when a frontend on another origin calls the API — the single-process production setup is same-origin.
 - **Input validation** — `Movie ID` route params are length-checked before use.
@@ -468,6 +484,7 @@ Then open **http://localhost:5000**. To rebuild and start separately (e.g. build
 |---|---|---|
 | `PORT` | `5000` | Listen port; must be a whole number 1–65535 or the server refuses to start |
 | `HOST` | `127.0.0.1` | Listen address. Loopback only by default; set `0.0.0.0` to accept external connections (see [Security](#security)) |
+| `ALLOWED_HOSTS` | unset | Comma-separated extra host names the server answers to (e.g. `192.168.1.20,media-pc`; ports ignored). Any other `Host` header gets `421`. `localhost`, `127.0.0.1`, `[::1]` and a specific `HOST` are always allowed. With `HOST=0.0.0.0` and this unset the check is off and a startup warning says so; behind a reverse proxy, list the public name here |
 | `TMDB_API_KEY` | — | Enables the in-app Add Movie search/import; without it those routes return `503` |
 | `TRUST_PROXY` | unset | Set when running behind a reverse proxy (nginx, Caddy, a PaaS router) so rate limiting sees real client IPs: a hop count (`1` = one proxy in front) is recommended; an address list Express understands (e.g. `loopback`) also works. `true` is rejected at startup, because it would trust any client-supplied `X-Forwarded-For`. Leave unset without a proxy |
 | `CLIENT_ORIGIN` | `http://localhost:3000` | CORS allowlist. Not needed for the same-origin production setup; set it only if a frontend on another origin calls the API |

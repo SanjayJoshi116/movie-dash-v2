@@ -1,5 +1,6 @@
 import React from 'react';
-import { POSTER_FALLBACK } from '../utils/poster';
+import { POSTER_FALLBACK, showPosterFallback } from '../utils/poster';
+import { posterSrc } from '../utils/posterSize';
 import type { Movie } from '../types/movie';
 
 interface PosterThumbProps {
@@ -12,10 +13,10 @@ interface PosterThumbProps {
 
 const PosterThumb: React.FC<PosterThumbProps> = ({ movie, width, height, radius = 6, style }) => (
   <img
-    src={movie['Poster URL'] || POSTER_FALLBACK}
+    {...posterSrc(movie['Poster URL'] || POSTER_FALLBACK, width)}
     alt={`${movie.Name} poster`}
     loading="lazy"
-    onError={(e) => { (e.target as HTMLImageElement).src = POSTER_FALLBACK; }}
+    onError={showPosterFallback}
     style={{ width, height, objectFit: 'cover', borderRadius: radius, flexShrink: 0, ...style }}
   />
 );

@@ -4,7 +4,8 @@ import { ClockCircleOutlined } from '@ant-design/icons';
 import type { Movie } from '../types/movie';
 import { getLanguageName } from '../utils/languages';
 import { getCardStyle } from '../utils/chartTheme';
-import { POSTER_FALLBACK } from '../utils/poster';
+import { POSTER_FALLBACK, showPosterFallback } from '../utils/poster';
+import { posterSrc } from '../utils/posterSize';
 import { voteColor } from '../utils/vote';
 import { useTheme } from '../contexts/ThemeContext';
 import { splitNames } from '../utils/statsHelpers';
@@ -48,6 +49,19 @@ const sortMovies = (movies: Movie[], sortKey: SortKey): Movie[] => {
   }
 };
 
+/**
+ * Roughly how wide a card's cover renders at the widest point of each breakpoint, given the Col
+ * spans below (xs 1, sm 2, md 3, lg 4, xl 6 per row) and the sidebar beside the content. Only picks
+ * the poster size, so rounding up is fine: the next TMDB size up is still far below w500.
+ */
+function cardWidth(screens: Partial<Record<'sm' | 'md' | 'lg' | 'xl', boolean>>): number {
+  if (screens.xl) return 280;
+  if (screens.lg) return 240;
+  if (screens.md) return 300;
+  if (screens.sm) return 320;
+  return 540;
+}
+
 const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filtersKey, onDisplayedChange }) => {
   const { isDark } = useTheme();
   const screens = Grid.useBreakpoint();
@@ -78,6 +92,7 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
   const totalPages = Math.max(1, Math.ceil(sortedMovies.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const pageMovies = sortedMovies.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const coverWidth = cardWidth(screens);
 
   return (
     <>
@@ -117,10 +132,10 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
               styles={{ body: { padding: 12, display: 'flex', flexDirection: 'column' } }}
               cover={
                 <img
-                  src={movie['Poster URL'] || POSTER_FALLBACK}
+                  {...posterSrc(movie['Poster URL'] || POSTER_FALLBACK, coverWidth)}
                   alt={`${movie.Name} poster`}
                   loading="lazy"
-                  onError={(e) => { (e.target as HTMLImageElement).src = POSTER_FALLBACK; }}
+                  onError={showPosterFallback}
                   style={{ width: '100%', height: 260, objectFit: 'cover', display: 'block' }}
                 />
               }

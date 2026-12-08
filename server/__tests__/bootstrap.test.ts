@@ -7,7 +7,9 @@ import { EventEmitter } from 'node:events';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { ConfigError, DEFAULT_PORT, installShutdown, listen, loadEnvFile, parsePort } from '../bootstrap';
+import {
+  ConfigError, DEFAULT_PORT, installShutdown, listen, loadEnvFile, parseAllowedHosts, parsePort, resolveAllowedHosts,
+} from '../bootstrap';
 import { deferred, errnoError as errno, sleep as tick } from './helpers';
 
 function captureLogger() {
@@ -33,6 +35,32 @@ describe('parsePort', () => {
       assert.throws(() => parsePort(bad), (err: unknown) => err instanceof ConfigError && err.message.includes(`"${bad}"`));
     });
   }
+});
+
+describe('parseAllowedHosts', () => {
+  it('splits, trims, lower-cases and drops ports and blanks', () => {
+    assert.deepEqual(parseAllowedHosts(' Media-PC:5000 , 192.168.1.20,, fe80::1 '), ['media-pc', '192.168.1.20', '[fe80::1]']);
+    assert.deepEqual(parseAllowedHosts(undefined), []);
+    assert.deepEqual(parseAllowedHosts(' '), []);
+  });
+});
+
+describe('resolveAllowedHosts', () => {
+  it('loopback listen: the local names plus the listen address', () => {
+    assert.deepEqual([...(resolveAllowedHosts('127.0.0.1', []) ?? [])].sort(), ['127.0.0.1', '[::1]', 'localhost']);
+    assert.ok(resolveAllowedHosts('192.168.1.20', [])?.has('192.168.1.20'));
+    assert.ok(resolveAllowedHosts('::1', [])?.has('[::1]'));
+  });
+
+  it('wildcard listen without extra names turns the check off', () => {
+    assert.equal(resolveAllowedHosts('0.0.0.0', []), null);
+    assert.equal(resolveAllowedHosts('::', []), null);
+  });
+
+  it('wildcard listen with extra names allows those and the local names, not the wildcard', () => {
+    const set = resolveAllowedHosts('0.0.0.0', ['media-pc']);
+    assert.deepEqual([...(set ?? [])].sort(), ['127.0.0.1', '[::1]', 'localhost', 'media-pc']);
+  });
 });
 
 describe('loadEnvFile', () => {

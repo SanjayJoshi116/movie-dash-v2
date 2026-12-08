@@ -902,6 +902,77 @@ test.describe('Movies Add & Delete', () => {
     await expect(page.locator('.ant-table-row', { hasText: 'Mock Import One' })).toBeVisible();
   });
 
+  test('Add Movie: picking another matching person re-runs the search for them', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1)]);
+    const people = [
+      { id: 7, name: 'Chris Evans', knownFor: ['A'], department: 'Acting', profileUrl: '' },
+      { id: 8, name: 'Chris Pratt', knownFor: ['B'], department: 'Acting', profileUrl: '' },
+    ];
+    const searches: URL[] = [];
+    await page.route(/\/api\/tmdb\/search(\?|$)/, (route) => {
+      const url = new URL(route.request().url());
+      searches.push(url);
+      const personId = Number(url.searchParams.get('personId') ?? 7);
+      return route.fulfill({
+        json: { people, personId, results: [tmdbResult(900000 + personId, personId === 8 ? 'Pratt Film' : 'Evans Film')] },
+      });
+    });
+
+    await page.goto('/movies');
+    await waitForTable(page);
+    const modal = await openAddMovie(page);
+    await modal.getByRole('textbox', { name: 'Actor (optional)' }).fill('Chris');
+    await modal.getByRole('button', { name: 'Search' }).click();
+    const status = modal.getByRole('status');
+    await expect(status).toContainText('Showing films for Chris Evans');
+    await expect(searchResult(modal, 'Evans Film')).toBeVisible();
+
+    await modal.getByRole('list', { name: 'Other matching people' }).getByRole('button', { name: 'Chris Pratt' }).click();
+    await expect(status).toContainText('Showing films for Chris Pratt');
+    await expect(searchResult(modal, 'Pratt Film')).toBeVisible();
+    expect(searches.at(-1)?.searchParams.get('personId')).toBe('8');
+    expect(searches.at(-1)?.searchParams.get('person')).toBe('Chris');
+    await expect(status.getByRole('button', { name: 'Chris Evans' })).toBeVisible();
+  });
+
+  test('Add Movie: the Director toggle searches by director', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1)]);
+    let searchUrl: URL | undefined;
+    await page.route(/\/api\/tmdb\/search(\?|$)/, (route) => {
+      searchUrl = new URL(route.request().url());
+      return route.fulfill({
+        json: { people: [{ id: 5, name: 'Some Director', knownFor: [], department: 'Directing', profileUrl: '' }], personId: 5, results: [] },
+      });
+    });
+    await page.goto('/movies');
+    await waitForTable(page);
+    const modal = await openAddMovie(page);
+    await modal.getByText('Director', { exact: true }).click();
+    await modal.getByRole('textbox', { name: 'Director (optional)' }).fill('Some Director');
+    await modal.getByRole('button', { name: 'Search' }).click();
+    await expect(modal.getByRole('status')).toContainText('Showing films directed by Some Director');
+    expect(searchUrl?.searchParams.get('role')).toBe('director');
+    expect(searchUrl?.searchParams.get('person')).toBe('Some Director');
+  });
+
+  test('Add Movie: result posters load a small TMDB size, not w500', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1)]);
+    // A real (1x1 GIF) image, so the onError fallback never replaces the src under test.
+    const gif = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
+    await page.route('https://image.tmdb.org/**', (route) => route.fulfill({ contentType: 'image/gif', body: gif }));
+    await page.route(/\/api\/tmdb\/search(\?|$)/, (route) => route.fulfill({
+      json: { results: [{ ...tmdbResult(999001, 'Sized Poster'), posterUrl: 'https://image.tmdb.org/t/p/w500/x.jpg' }] },
+    }));
+    await page.goto('/movies');
+    await waitForTable(page);
+    const modal = await openAddMovie(page);
+    await modal.getByPlaceholder('Movie name').fill('Sized');
+    await modal.getByRole('button', { name: 'Search' }).click();
+    const img = searchResult(modal, 'Sized Poster').locator('img').first();
+    await expect(img).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w92/x.jpg');
+    await expect(img).toHaveAttribute('srcset', /\/w154\/x\.jpg 2x/);
+  });
+
   test('background refresh after an import is announced as a status', async ({ page }) => {
     const base = [makeMovie(1), makeMovie(2)];
     const imported = makeMovie(3, { 'Movie ID': '999001', Name: 'Mock Import One' });
@@ -983,6 +1054,108 @@ test.describe('Movies Add & Delete', () => {
     await expectTotal(page, 2);
     await expect(page.locator('.ant-table-row', { hasText: victim.Name })).toHaveCount(0);
     await expect(page.getByTitle('2 movies in catalogue')).toBeVisible();
+  });
+
+  test('Delete: Undo in the notice restores the movie', async ({ page }) => {
+    const rows = [makeMovie(1), makeMovie(2), makeMovie(3)];
+    const victim = rows[1];
+    const setMovies = await mockMovies(page, rows);
+    await mockDelete(page, () => setMovies(rows.filter((m) => m !== victim)));
+    const restored: string[] = [];
+    await page.route('**/api/movies/*/restore', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      restored.push(decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-2) ?? ''));
+      setMovies(rows);
+      return route.fulfill({ status: 201, json: victim });
+    });
+
+    await page.goto('/movies');
+    await waitForTable(page);
+    await page.locator('.ant-table-row', { hasText: victim.Name }).click();
+    await confirmDrawerDelete(page);
+    await expectTotal(page, 2);
+
+    const notice = page.locator('.ant-notification-notice', { hasText: `Deleted “${victim.Name}”` });
+    await notice.getByRole('button', { name: 'Undo' }).click();
+    await expect(notice).toHaveCount(0);
+    expect(restored).toEqual([victim['Movie ID']]);
+    await expectTotal(page, 3);
+    await expect(page.locator('.ant-table-row', { hasText: victim.Name })).toHaveCount(1);
+  });
+
+  test('Bulk delete: ticked rows go in one request, the selection clears and a summary shows', async ({ page }) => {
+    const rows = [makeMovie(1), makeMovie(2), makeMovie(3)];
+    const setMovies = await mockMovies(page, rows);
+    let sent: unknown;
+    await page.route('**/api/movies/bulk-delete', (route) => {
+      sent = route.request().postDataJSON();
+      setMovies([rows[0]]);
+      return route.fulfill({ json: { deleted: [rows[1]['Movie ID'], rows[2]['Movie ID']], missing: [] } });
+    });
+    await page.goto('/movies');
+    await waitForTable(page);
+    await page.getByRole('checkbox', { name: `Select ${rows[1].Name}` }).check();
+    await page.getByRole('checkbox', { name: `Select ${rows[2].Name}` }).check();
+    await expect(page.locator('.ant-drawer-open')).toHaveCount(0); // ticking doesn't open the drawer
+
+    await page.getByRole('button', { name: 'Delete (2)' }).click();
+    await page.locator('.ant-popconfirm').getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Deleted 2 movies.' })).toBeVisible();
+    expect(sent).toEqual({ ids: [rows[1]['Movie ID'], rows[2]['Movie ID']] });
+    await expectTotal(page, 1);
+    await expect(page.getByRole('button', { name: /^Delete \(/ })).toHaveCount(0);
+  });
+
+  test('Bulk refresh: sends the ticked ids and summarises per-movie failures', async ({ page }) => {
+    const rows = [makeMovie(1), makeMovie(2)];
+    await mockMovies(page, rows);
+    let sent: unknown;
+    await page.route('**/api/movies/refresh', (route) => {
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { results: [
+        { id: rows[0]['Movie ID'], status: 'refreshed' },
+        { id: rows[1]['Movie ID'], status: 'failed' },
+      ] } });
+    });
+    await page.goto('/movies');
+    await waitForTable(page);
+    await page.getByRole('checkbox', { name: `Select ${rows[0].Name}` }).check();
+    await page.getByRole('checkbox', { name: `Select ${rows[1].Name}` }).check();
+    await page.getByRole('button', { name: 'Refresh from TMDB (2)' }).click();
+    const summary = page.getByRole('alert').filter({ hasText: 'Refreshed 1 of 2 from TMDB.' });
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText(`TMDB failed for ${rows[1].Name}`);
+    expect(sent).toEqual({ ids: [rows[0]['Movie ID'], rows[1]['Movie ID']] });
+  });
+
+  test('a new search clears the selection', async ({ page }) => {
+    const rows = [makeMovie(1), makeMovie(2)];
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    await waitForTable(page);
+    await page.getByRole('checkbox', { name: `Select ${rows[0].Name}` }).check();
+    await expect(page.getByRole('button', { name: 'Delete (1)' })).toBeVisible();
+    await searchBox(page).fill(rows[0].Name);
+    await expect(page.getByRole('button', { name: 'Delete (1)' })).toHaveCount(0);
+  });
+
+  test('Drawer: Refresh from TMDB shows the updated values', async ({ page }) => {
+    const before = makeMovie(1, { 'Vote Average': '6.5' });
+    const setMovies = await mockMovies(page, [before]);
+    let sent: unknown;
+    await page.route('**/api/movies/refresh', (route) => {
+      sent = route.request().postDataJSON();
+      setMovies([{ ...before, 'Vote Average': '9.1' }]);
+      return route.fulfill({ json: { results: [{ id: before['Movie ID'], status: 'refreshed' }] } });
+    });
+    await page.goto('/movies');
+    await waitForTable(page);
+    await page.locator('.ant-table-row', { hasText: before.Name }).click();
+    const drawer = page.locator('.ant-drawer-open');
+    await expect(drawer.getByText('⭐ 6.5')).toBeVisible();
+    await drawer.getByRole('button', { name: 'Refresh from TMDB' }).click();
+    await expect(drawer.getByText('⭐ 9.1')).toBeVisible();
+    expect(sent).toEqual({ ids: [before['Movie ID']] });
   });
 
   test('Delete from page 3 keeps the rating sort and page 3', async ({ page }) => {

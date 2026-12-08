@@ -182,6 +182,9 @@ export function tmdbDetails(id: number, overrides: Record<string, unknown> = {})
     vote_average: 7.5,
     vote_count: 100,
     poster_path: '/p.jpg',
+    // The import asks for these in the same request (append_to_response=credits,keywords).
+    credits: TMDB_CREDITS,
+    keywords: TMDB_KEYWORDS,
     ...overrides,
   };
 }
@@ -191,6 +194,8 @@ export const TMDB_CREDITS = {
   crew: [{ name: 'Some Director', job: 'Director' }],
 };
 
+export const TMDB_KEYWORDS = { keywords: [{ name: 'heist' }, { name: 'new york' }] };
+
 export type StubRoute = unknown | Error | ((params: Record<string, string>) => unknown);
 
 export interface StubTmdb extends TmdbClient {
@@ -198,9 +203,9 @@ export interface StubTmdb extends TmdbClient {
 }
 
 /**
- * TMDB client stub. Unknown `/movie/:id` and `/movie/:id/credits` paths fall back to canned
- * details/credits, so imports work for any id unless a route overrides them. An Error value is
- * thrown; a function is called with the params. `delayMs` keeps requests in flight (for races).
+ * TMDB client stub. Unknown `/movie/:id` paths fall back to canned details (credits and keywords
+ * included, as the import's append_to_response asks), so imports work for any id unless a route
+ * overrides them. An Error value is thrown; a function is called with the params. `delayMs` keeps requests in flight (for races).
  */
 export function stubTmdb(routes: Record<string, StubRoute> = {}, delayMs = 0): StubTmdb {
   const calls: StubTmdb['calls'] = [];
@@ -211,10 +216,8 @@ export function stubTmdb(routes: Record<string, StubRoute> = {}, delayMs = 0): S
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
       let route: StubRoute | undefined = routes[p];
       if (route === undefined) {
-        const credits = p.match(/^\/movie\/(\d+)\/credits$/);
         const details = p.match(/^\/movie\/(\d+)$/);
-        if (credits) route = TMDB_CREDITS;
-        else if (details) route = tmdbDetails(Number(details[1]));
+        if (details) route = tmdbDetails(Number(details[1]));
         else throw new Error(`stubTmdb: no route for ${p}`);
       }
       if (route instanceof Error) throw route;

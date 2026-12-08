@@ -3,6 +3,34 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.0] - 2026-12-08
+
+Six feature changes from `IDEAS.md` Batch A (server runtime), each an OpenSpec change archived 2026-12-08: `split-catalogue-store`, `catalogue-safety-net`, `import-keywords-parity`, `server-access-control`, `tmdb-search-and-images`, `catalogue-maintenance-ops`. Verified by a targeted run: lint, type-check, all server, unit and Python tests, and 36 of the 161 e2e tests (Add/Delete/Bulk/Refresh/Export/Grid). `build`, `check:bundle` and the full e2e suite were **not** re-run for this release, and the new modules have had no `/code-review` or `/security-review` yet (BUG_BACKLOG §6 Batch P).
+
+### Added
+- **Undo for delete.** After a delete the drawer's notice offers **Undo** for 10 seconds. The server remembers the last 20 deleted rows in memory (lost on restart); `POST /api/movies/:id/restore` appends the row again (`404` nothing remembered, `409` already back).
+- **Backups before every full rewrite.** A delete, bulk delete or refresh first copies the catalogue to `src/.backups/movies.<timestamp>.csv` and keeps the newest 5. If the copy fails, the rewrite is refused and the file is left as it was. `src/.backups/` is gitignored.
+- **Download catalogue file** (Movies toolbar, `GET /api/catalogue/file`): `src/movies.csv` byte-for-byte, unlike the filtered Export CSV. Works even while the file can't be parsed.
+- **Refresh from TMDB.** Tick rows in table view (or use the drawer's button) to re-fetch votes, revenue, posters and the other TMDB values. `POST /api/movies/refresh` takes 1–50 ids, fetches 4 at a time and does one rewrite; `Movie ID`, columns the import doesn't produce and any stored value TMDB returns blank are kept. Each id reports `refreshed`, `not_found` or `failed`.
+- **Bulk delete.** `POST /api/movies/bulk-delete` removes 1–200 ticked movies in one rewrite (one backup); each can still be undone. A closable summary under the toolbar reports the outcome of a bulk action.
+- **Search by director, and choose between people with the same name.** Add Movie has an Actor/Director toggle. A person search says whose films are listed ("Showing films for X") and lists up to 5 other matching people to switch to. `GET /api/tmdb/search` takes `person`, `role=cast|director` and `personId`; the old `actor` parameter still works.
+- **Posters load at a suitable size.** Thumbnails, cards and search results request the smallest TMDB size that fits plus a 2x variant (`posterSrc()`, `src/utils/posterSize.ts`) instead of the stored `w500` file. The stored `Poster URL` is unchanged; the drawer's preview opens the stored full size.
+- **The in-app import fills `Keywords/Tags`**, as `movie-search.py` does, when the file has that column (the column is never added). The import now makes one TMDB request (`append_to_response=credits,keywords`) instead of two, and whole-number `Popularity Score`/`Vote Average` keep their `.0`. A Python test runs both row builders on the same response and compares them.
+- 70 server tests (118 → 188), most in four new files: `catalogueStore.test.ts`, `recovery.test.ts`, `maintenance.test.ts`, `hostCheck.test.ts`. 8 e2e tests (153 → 161), 4 unit tests (60 → 64, `posterSize.test.ts`), 1 Python test (42 → 43, `WriterParityTests`).
+- Three new main specs: `catalogue-recovery`, `catalogue-maintenance`, `movie-import-search`; requirements added to `catalog-data-format`, `server-exposure` and `movie-browsing`.
+
+### Security hardening
+- **Host-name allowlist (DNS-rebinding guard).** A request whose `Host` header isn't `localhost`, `127.0.0.1`, `[::1]`, the listen address or an `ALLOWED_HOSTS` entry gets `421 Misdirected Request` before any route runs. A hostile page whose name is pointed at `127.0.0.1` would otherwise be same-origin with the API. On by default; off only for `HOST=0.0.0.0` without `ALLOWED_HOSTS`, which logs a warning at startup. This reverses the 2026-11-04 decision to leave DNS rebinding unfixed.
+
+### Changed
+- `server/app.ts` is split: `catalogueStore.ts` owns the CSV file and the in-memory rows (load, op queue, append, rewrite, an `id → row` index), `routes/catalogue.ts` and `routes/tmdb.ts` hold the routes, `hosting.ts` the static app, `tmdbRow.ts` the TMDB → row mapping. `app.ts` only wires them together. Only the store's transaction handle can write, so routes no longer assign catalogue state.
+- `MovieDrawer` shows the catalogue's current copy of the selected movie, so a refresh appears without re-opening it.
+- README, CLAUDE.md, features.txt and `.env.example` (`ALLOWED_HOSTS`) updated; `IDEAS.md` marks the ideas now built.
+
+### Fixed
+- **A malformed TMDB list during import was reported as a TMDB outage** (B216). Building the row ran inside the TMDB `try`, so a non-array `genres` answered `502 "TMDB request failed"` instead of the generic `500`. Introduced and fixed within this release; the existing hardening test caught it.
+- Two new tests asserted the wrong thing (B217, B218): a request with no `Host` header is answered `400` by Node before the app sees it (the test now also calls the guard directly for its `421`), and Express sends the download's `filename` unquoted.
+
 ## [0.12.1] - 2026-11-23
 
 Review of §6 Batch O (rows 86–101): the modules added in 0.11.11–0.12.0 plus config and entry files that were never tracked. `/code-review` (high) found B201–B208 (BUG_BACKLOG §3w), all fixed or documented; `/security-review` found nothing at ≥ 8 confidence. All 101 tracked modules are now reviewed. The last spec scenarios with no test (BUG_BACKLOG §4) are covered, so §4 is empty.

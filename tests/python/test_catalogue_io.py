@@ -4,8 +4,12 @@ Run: python -m unittest discover -s tests/python -v
 Fixtures are built as bytes in code (not checked-in .csv files) so core.autocrlf can't
 rewrite their line endings.
 """
+import ast
+import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -308,7 +312,7 @@ class BackfillTests(TempCsv):
 
 
 class HeaderTests(TempCsv):
-    """Header names are read like the server reads them (server/app.ts mapHeaders)."""
+    """Header names are read like the server reads them (server/catalogueStore.ts mapHeaders)."""
 
     def test_trailing_space_column_is_not_duplicated(self):
         self.write(b"Movie ID,Name,Poster URL \n1,Alien,\n")
@@ -390,7 +394,7 @@ class SharedRulesTests(TempCsv):
         self.assertEqual(catalogue_io.join_names(None), "")
 
     def test_join_names_matches_typescript(self):
-        with open(os.path.join(ROOT, "server", "app.ts"), encoding="utf-8") as f:
+        with open(os.path.join(ROOT, "server", "catalogueStore.ts"), encoding="utf-8") as f:
             ts = f.read()
         self.assertIn(r".replace(/\s*,\s*/g, ' ').trim()", ts)
         self.assertEqual(catalogue_io._NAME_COMMA.pattern, r"\s*,\s*")
@@ -448,6 +452,70 @@ class SharedRulesTests(TempCsv):
     def test_get_tmdb_object_non_object_body(self):
         session = fake_session(["not", "an", "object"])
         self.assertEqual(catalogue_io.get_tmdb_object(session, "k", "/movie/1"), (200, None))
+
+
+def load_build_row():
+    """movie-search.py's field() and build_row(), without importing the script (that builds the Tk
+    window and exits without an API key): their source is pulled out with ast and run alone."""
+    path = os.path.join(ROOT, "movie-search.py")
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read(), path)
+    wanted = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("field", "build_row")]
+    namespace = {"join_names": catalogue_io.join_names, "TMDB_IMAGE_BASE": catalogue_io.TMDB_IMAGE_BASE}
+    exec(compile(ast.Module(body=wanted, type_ignores=[]), path, "exec"), namespace)  # noqa: S102
+    return namespace["build_row"]
+
+
+# One TMDB movie as /movie/{id}?append_to_response=credits,keywords returns it. Whole-number floats
+# (vote_average 7.0, popularity 12.0) are the case the two languages print differently by default.
+PARITY_FIXTURE = {
+    "title": "Example, The Movie",
+    "original_language": "en",
+    "runtime": 118,
+    "release_date": "1999-03-31",
+    "genres": [{"name": "Action"}, {"name": "Science Fiction"}],
+    "production_companies": [{"name": "Example Films, Inc."}, {"name": " "}, {"name": "Studio B"}],
+    "production_countries": [{"name": "United States of America"}],
+    "revenue": 463517383,
+    "budget": 63000000,
+    "popularity": 12.0,
+    "vote_average": 7.0,
+    "vote_count": 25000,
+    "poster_path": "/poster.jpg",
+    "credits": {
+        "cast": [{"name": f"Actor {i}"} for i in range(1, 8)],
+        "crew": [{"name": "A Writer", "job": "Writer"}, {"name": "A Director", "job": "Director"}],
+    },
+    "keywords": {"keywords": [{"name": "heist"}, {"name": "new york, usa"}, {"name": "dystopia"}]},
+}
+
+
+class WriterParityTests(unittest.TestCase):
+    def test_import_row_matches_movie_search(self):
+        """The in-app import (server/tmdbRow.ts buildImportRow) and movie-search.py's build_row store
+        the same values for the same TMDB movie (catalog-data-format)."""
+        node = shutil.which("node")
+        tsx = os.path.join(ROOT, "node_modules", "tsx", "dist", "cli.mjs")
+        if node is None or not os.path.exists(tsx):
+            self.skipTest("needs node and npm dependencies (npm ci)")
+        script = os.path.join(ROOT, "server", "__tests__", "printImportRow.ts")
+        result = subprocess.run(
+            [node, tsx, script],
+            input=json.dumps({"movieId": 603, "details": PARITY_FIXTURE}),
+            capture_output=True, text=True, encoding="utf-8", cwd=ROOT, timeout=60, check=True,
+        )
+        server_row = json.loads(result.stdout)
+
+        details = dict(PARITY_FIXTURE)
+        credits = details.pop("credits")
+        keywords = details.pop("keywords")["keywords"]
+        # The CSV append writes str() of every value, so compare what each writer would store.
+        python_row = {k: str(v) for k, v in load_build_row()("603", details, credits, keywords).items()}
+
+        self.assertEqual(set(server_row), set(python_row))
+        self.assertEqual(server_row, python_row)
+        self.assertEqual(python_row["Vote Average"], "7.0")
+        self.assertEqual(python_row["Keywords/Tags"], "heist, new york usa, dystopia")
 
 
 if __name__ == "__main__":

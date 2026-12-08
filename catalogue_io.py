@@ -2,7 +2,7 @@
 
 Mirrors the server's rules for src/movies.csv (openspec catalog-persistence):
 - read with utf-8-sig, so an Excel BOM never ends up inside the first column name;
-- read header names like the server (server/app.ts mapHeaders): trimmed, blank cells are not
+- read header names like the server (server/catalogueStore.ts mapHeaders): trimmed, blank cells are not
   columns, and a repeated name raises DuplicateHeaderError so nothing is ever written to that file;
 - keep the file's BOM and line-ending style on every append/rewrite (new files: no BOM, LF);
 - append a missing trailing newline before adding a row;
@@ -50,7 +50,7 @@ def join_names(items):
     """A multi-valued cell (catalog-data-format): every TMDB item's "name" joined with ", ". The
     list has no escaping, so a comma inside one name ("Example Films, Inc.") becomes a space first,
     or the charts would split it into two fake categories (B147). Blank names are left out. Same
-    rule as joinNames() in server/app.ts."""
+    rule as joinNames() in server/catalogueStore.ts."""
     names = (_NAME_COMMA.sub(" ", item.get("name") or "").strip() for item in items or [])
     return ", ".join(name for name in names if name)
 

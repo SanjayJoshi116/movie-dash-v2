@@ -1,10 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Modal, Input, Button, Space, Alert, Avatar, Tag, Typography, Spin, Empty } from 'antd';
+import { Modal, Input, Button, Space, Alert, Avatar, Tag, Typography, Spin, Empty, Segmented } from 'antd';
 import { SearchOutlined, CheckOutlined, PlusOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import { useMovies } from '../hooks/useMovies';
 import { getLanguageName } from '../utils/languages';
-import { POSTER_FALLBACK } from '../utils/poster';
+import { POSTER_FALLBACK, showPosterFallback } from '../utils/poster';
+import { posterSrc } from '../utils/posterSize';
 import { hasStatus, serverErrorMessage } from '../utils/httpError';
 
 const { Text } = Typography;
@@ -17,6 +18,26 @@ interface TmdbSearchResult {
   posterUrl: string;
 }
 
+interface PersonCandidate {
+  id: number;
+  name: string;
+  knownFor: string[];
+  department: string;
+  profileUrl: string;
+}
+
+interface TmdbSearchResponse {
+  results: TmdbSearchResult[];
+  /** Person searches only: up to 5 matching people, and whose films `results` are. */
+  people?: PersonCandidate[];
+  personId?: number;
+}
+
+type Role = 'cast' | 'director';
+
+/** What a search was run with, so picking another person re-runs exactly that search. */
+interface SearchParams { query: string; person: string; role: Role; year: string }
+
 interface AddMovieModalProps {
   open: boolean;
   onClose: () => void;
@@ -27,7 +48,10 @@ const requestError = (err: unknown) => serverErrorMessage(err) ?? 'Request faile
 const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
   const { movies, refetch } = useMovies();
   const [query, setQuery] = useState('');
-  const [actor, setActor] = useState('');
+  const [person, setPerson] = useState('');
+  const [role, setRole] = useState<Role>('cast');
+  // The last person search's matches; null after a title-only search.
+  const [personSearch, setPersonSearch] = useState<{ params: SearchParams; people: PersonCandidate[]; personId?: number } | null>(null);
   const [year, setYear] = useState('');
   // The server silently ignores a year that isn't 4 digits, which would look like the year
   // was applied — so reject it here instead of searching without it.
@@ -54,15 +78,19 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
   const isAdded = (id: number) => catalogueIds.has(String(id)) || justImported.has(id);
   const markImported = (id: number) => setJustImported((prev) => new Set(prev).add(id));
 
-  const handleSearch = async () => {
-    if (!query.trim() && !actor.trim()) {
-      setError('Enter a movie name or actor name');
+  const handleSearch = () => {
+    if (!query.trim() && !person.trim()) {
+      setError(`Enter a movie name or ${role === 'director' ? 'director' : 'actor'} name`);
       return;
     }
     if (yearInvalid) {
       setError('Year must be 4 digits, e.g. 1999');
       return;
     }
+    void runSearch({ query: query.trim(), person: person.trim(), role, year: year.trim() });
+  };
+
+  const runSearch = async (params: SearchParams, personId?: number) => {
     // A new search replaces one still running: abort its request and ignore its reply.
     searchAbortRef.current?.abort();
     const controller = new AbortController();
@@ -71,16 +99,23 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
     setSearching(true);
     setError(null);
     try {
-      const res = await axios.get<{ results: TmdbSearchResult[] }>('/api/tmdb/search', {
-        params: { query: query.trim(), actor: actor.trim(), year: year.trim() },
+      const res = await axios.get<TmdbSearchResponse>('/api/tmdb/search', {
+        params: {
+          query: params.query,
+          year: params.year,
+          ...(params.person ? { person: params.person, role: params.role } : {}),
+          ...(personId !== undefined ? { personId } : {}),
+        },
         signal: controller.signal,
       });
       if (searchId !== searchIdRef.current) return;
       setResults(res.data.results);
+      setPersonSearch(res.data.people ? { params, people: res.data.people, personId: res.data.personId } : null);
     } catch (err) {
       if (searchId !== searchIdRef.current || axios.isCancel(err)) return;
       setError(requestError(err));
       setResults([]);
+      setPersonSearch(null);
     } finally {
       if (searchId === searchIdRef.current) setSearching(false);
     }
@@ -107,6 +142,13 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
     }
   };
 
+  // Another of the last person search's matches: the same search, for that person.
+  const pickPerson = (id: number) => {
+    if (personSearch) void runSearch(personSearch.params, id);
+  };
+  const shownPerson = personSearch?.people.find((p) => p.id === personSearch.personId);
+  const otherPeople = personSearch?.people.filter((p) => p.id !== personSearch.personId) ?? [];
+
   const handleClose = () => {
     onClose();
   };
@@ -129,9 +171,10 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
           allowClear
         />
         <Input
-          placeholder="Actor (optional)"
-          value={actor}
-          onChange={(e) => setActor(e.target.value)}
+          placeholder={role === 'director' ? 'Director (optional)' : 'Actor (optional)'}
+          aria-label={role === 'director' ? 'Director (optional)' : 'Actor (optional)'}
+          value={person}
+          onChange={(e) => setPerson(e.target.value)}
           onPressEnter={handleSearch}
           allowClear
           style={{ maxWidth: 200 }}
@@ -152,6 +195,44 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
           Search
         </Button>
       </Space.Compact>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+        <Text id="person-role-label" style={{ color: 'var(--text-secondary)', fontSize: 12 }}>Person is the film's</Text>
+        <Segmented<Role>
+          size="small"
+          aria-labelledby="person-role-label"
+          value={role}
+          onChange={setRole}
+          options={[{ label: 'Actor', value: 'cast' }, { label: 'Director', value: 'director' }]}
+        />
+      </div>
+
+      {/* Stays mounted so screen readers announce each change of person. */}
+      <div role="status" style={{ marginBottom: personSearch ? 12 : 0 }}>
+        {personSearch && (
+          <>
+            <Text style={{ color: 'var(--text-primary)' }}>
+              {personSearch.personId === undefined
+                ? `No person matches “${personSearch.params.person}”`
+                : `Showing films ${personSearch.params.role === 'director' ? 'directed by' : 'for'} ${shownPerson?.name ?? 'the selected person'}`}
+            </Text>
+            {otherPeople.length > 0 && (
+              <ul className="plain-list" aria-label="Other matching people" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                {otherPeople.map((p) => (
+                  <li key={p.id}>
+                    <Button
+                      size="small"
+                      title={p.knownFor.length ? `Known for ${p.knownFor.join(', ')}` : undefined}
+                      onClick={() => pickPerson(p.id)}
+                    >
+                      {p.name}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
 
       {error && <Alert type="error" title={error} showIcon closable={{ onClose: () => setError(null) }} style={{ marginBottom: 12 }} />}
 
@@ -169,9 +250,9 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
                   style={{ flexShrink: 0 }}
                   src={
                     <img
-                      src={item.posterUrl || POSTER_FALLBACK}
+                      {...posterSrc(item.posterUrl || POSTER_FALLBACK, 48)}
                       alt=""
-                      onError={(e) => { (e.target as HTMLImageElement).src = POSTER_FALLBACK; }}
+                      onError={showPosterFallback}
                     />
                   }
                 />

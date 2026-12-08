@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { Button, Segmented, Input, Badge, Typography, Grid, Tooltip } from 'antd';
+import { Button, Segmented, Input, Badge, Typography, Grid, Tooltip, Popconfirm, Alert } from 'antd';
+import axios from 'axios';
 import { useLocation, useNavigate } from 'react-router';
-import { DownloadOutlined, SearchOutlined, FilterOutlined, PlusOutlined } from '@ant-design/icons';
+import { DownloadOutlined, SearchOutlined, FilterOutlined, PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined } from '@ant-design/icons';
 import { useMovies } from '../hooks/useMovies';
 import { useDebounce } from '../hooks/useDebounce';
 import { usePersistedFilters } from '../hooks/usePersistedFilters';
@@ -19,12 +20,27 @@ import { matchesSearch } from '../utils/search';
 import { computeFilterSpans, clampFiltersToSpans } from '../utils/filterSpans';
 import { DEFAULT_FILTERS, type Movie, type FilterState } from '../types/movie';
 import PageTitle from '../components/PageTitle';
+import { serverErrorMessage } from '../utils/httpError';
 
 const { Text } = Typography;
 
 // Blank (or whitespace-only) search = no search, applied at once.
 const isEmptySearch = (v: string) => v.trim() === '';
 const EXPORT_HINT = 'Downloads the movies currently shown (after search/filters/sort) as a CSV file — not the full dataset.';
+// The server's per-request caps (REFRESH_MAX / BULK_DELETE_MAX): a bigger selection is sent in parts.
+const REFRESH_CHUNK = 50;
+const DELETE_CHUNK = 200;
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+type RefreshStatus = 'refreshed' | 'not_found' | 'failed';
+interface BulkResult { type: 'success' | 'warning' | 'error'; message: string }
+
+const CATALOGUE_FILE_HINT = 'Downloads src/movies.csv exactly as stored, every row and column — a full backup copy.';
 
 const Movies: React.FC = () => {
   const { movies, loading, error, refetch } = useMovies();
@@ -40,6 +56,10 @@ const Movies: React.FC = () => {
   const [viewDefaulted, setViewDefaulted] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [addMovieOpen, setAddMovieOpen] = useState(false);
+  // Table rows ticked for a bulk action; the per-movie outcome of the last one.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState<'refresh' | 'delete' | null>(null);
+  const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
   // Rows in the order the active view shows them (it reports them) — what Export CSV writes.
   const displayedRef = useRef<Movie[]>([]);
   const handleDisplayedChange = useCallback((rows: Movie[]) => { displayedRef.current = rows; }, []);
@@ -72,6 +92,66 @@ const Movies: React.FC = () => {
   // Changes whenever the effective filters do (debounced search) — the views reset to page 1 on it.
   const filtersKey = useMemo(() => JSON.stringify({ ...filters, search: searchTerm }), [filters, searchTerm]);
   const filtersActive = isFiltersActive(filters);
+
+  // A new search/filter clears the selection: ticked rows could otherwise be acted on unseen.
+  const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
+  if (filtersKey !== prevFiltersKey) {
+    setPrevFiltersKey(filtersKey);
+    if (selectedIds.length > 0) setSelectedIds([]);
+  }
+  const namesById = useMemo(() => new Map(movies.map((m) => [m['Movie ID'], m.Name])), [movies]);
+  // Rows removed meanwhile (another tab, the drawer) drop out of the selection.
+  const selected = useMemo(() => selectedIds.filter((id) => namesById.has(id)), [selectedIds, namesById]);
+  const nameList = (ids: string[]) => ids.map((id) => namesById.get(id) ?? id).join(', ');
+
+  const finishBulk = (result: BulkResult) => {
+    setBulkResult(result);
+    setSelectedIds([]);
+    setBulkBusy(null);
+    refetch();
+  };
+
+  const handleBulkRefresh = async () => {
+    setBulkBusy('refresh');
+    setBulkResult(null);
+    const byStatus: Record<RefreshStatus, string[]> = { refreshed: [], not_found: [], failed: [] };
+    try {
+      for (const ids of chunks(selected, REFRESH_CHUNK)) {
+        const res = await axios.post<{ results: { id: string; status: RefreshStatus }[] }>('/api/movies/refresh', { ids });
+        for (const r of res.data.results) byStatus[r.status].push(r.id);
+      }
+    } catch (err) {
+      const done = byStatus.refreshed.length ? ` ${byStatus.refreshed.length} refreshed before it stopped.` : '';
+      finishBulk({ type: 'error', message: `${serverErrorMessage(err) ?? 'Refresh failed'}.${done}` });
+      return;
+    }
+    const problems = [
+      byStatus.failed.length ? `TMDB failed for ${nameList(byStatus.failed)}` : '',
+      byStatus.not_found.length ? `not found on TMDB: ${nameList(byStatus.not_found)}` : '',
+    ].filter(Boolean).join('; ');
+    finishBulk({
+      type: problems ? 'warning' : 'success',
+      message: `Refreshed ${byStatus.refreshed.length} of ${selected.length} from TMDB.${problems ? ` ${problems[0].toUpperCase()}${problems.slice(1)}.` : ''}`,
+    });
+  };
+
+  const handleBulkDelete = async () => {
+    setBulkBusy('delete');
+    setBulkResult(null);
+    const deleted: string[] = [];
+    try {
+      for (const ids of chunks(selected, DELETE_CHUNK)) {
+        const res = await axios.post<{ deleted: string[]; missing: string[] }>('/api/movies/bulk-delete', { ids });
+        deleted.push(...res.data.deleted);
+      }
+    } catch (err) {
+      const done = deleted.length ? ` ${deleted.length} deleted before it stopped.` : '';
+      finishBulk({ type: 'error', message: `${serverErrorMessage(err) ?? 'Delete failed'}.${done}` });
+      return;
+    }
+    // A missing id was already gone (another tab): same end state, not worth a warning.
+    finishBulk({ type: 'success', message: `Deleted ${selected.length} ${selected.length === 1 ? 'movie' : 'movies'}.` });
+  };
 
   const filteredMovies = useMemo<Movie[]>(() => {
     return movies.filter((movie) => {
@@ -182,9 +262,31 @@ const Movies: React.FC = () => {
               Filters
             </Button>
           </Badge>
+          {selected.length > 0 && (
+            <>
+              <Button icon={<SyncOutlined />} loading={bulkBusy === 'refresh'} disabled={bulkBusy === 'delete'} onClick={() => void handleBulkRefresh()}>
+                Refresh from TMDB ({selected.length})
+              </Button>
+              <Popconfirm
+                title={`Delete ${selected.length} ${selected.length === 1 ? 'movie' : 'movies'}?`}
+                description="Removes them from src/movies.csv. The file before the delete is kept in src/.backups/."
+                okText="Delete"
+                okType="danger"
+                onConfirm={() => void handleBulkDelete()}
+              >
+                <Button danger icon={<DeleteOutlined />} loading={bulkBusy === 'delete'} disabled={bulkBusy === 'refresh'}>
+                  Delete ({selected.length})
+                </Button>
+              </Popconfirm>
+            </>
+          )}
           <Segmented
             value={view}
-            onChange={(val) => setView(val as 'table' | 'grid')}
+            onChange={(val) => {
+              setView(val as 'table' | 'grid');
+              // The grid has no checkboxes, so a selection there would be invisible.
+              setSelectedIds([]);
+            }}
             options={[
               { label: 'Table', value: 'table' },
               { label: 'Grid', value: 'grid' },
@@ -209,11 +311,27 @@ const Movies: React.FC = () => {
             </Button>
           </Tooltip>
           <span id="export-csv-hint" className="visually-hidden">{EXPORT_HINT}</span>
+          <Tooltip title={CATALOGUE_FILE_HINT}>
+            <Button icon={<SaveOutlined />} href="/api/catalogue/file" download aria-describedby="catalogue-file-hint">
+              Download catalogue file
+            </Button>
+          </Tooltip>
+          <span id="catalogue-file-hint" className="visually-hidden">{CATALOGUE_FILE_HINT}</span>
           <Button icon={<PlusOutlined />} onClick={() => setAddMovieOpen(true)}>
             Add Movie
           </Button>
         </div>
       </div>
+
+      {bulkResult && (
+        <Alert
+          type={bulkResult.type}
+          title={bulkResult.message}
+          showIcon
+          closable={{ onClose: () => setBulkResult(null) }}
+          style={{ marginBottom: 16 }}
+        />
+      )}
 
       <ActiveFilters filters={filters} onChange={setFilters} onClearAll={() => setFilters(DEFAULT_FILTERS)} />
 
@@ -226,7 +344,14 @@ const Movies: React.FC = () => {
       />
 
       {view === 'table' ? (
-        <MovieTable movies={filteredMovies} onRowClick={setSelectedMovie} filtersKey={filtersKey} onDisplayedChange={handleDisplayedChange} />
+        <MovieTable
+          movies={filteredMovies}
+          onRowClick={setSelectedMovie}
+          filtersKey={filtersKey}
+          onDisplayedChange={handleDisplayedChange}
+          selectedIds={selected}
+          onSelectionChange={setSelectedIds}
+        />
       ) : (
         <MovieCardGrid movies={filteredMovies} onRowClick={setSelectedMovie} filtersKey={filtersKey} onDisplayedChange={handleDisplayedChange} />
       )}

@@ -92,8 +92,8 @@ describe('Request handler failures do not crash the server', () => {
     });
   }
 
-  it('a null credits body still imports, with no director or cast', async () => {
-    const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb({ '/movie/77/credits': null }) });
+  it('a null credits part still imports, with no director or cast', async () => {
+    const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb({ '/movie/77': tmdbDetails(77, { credits: null }) }) });
     const res = await postJson<MovieJson>(s.baseUrl, '/api/tmdb/import', { movieId: 77 });
     assert.equal(res.status, 201);
     assert.equal(res.body.Name, 'Movie 77');

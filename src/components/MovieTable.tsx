@@ -12,6 +12,9 @@ interface MovieTableProps {
   filtersKey?: string;
   /** Receives the rows in the order currently shown (for Export CSV). */
   onDisplayedChange?: (rows: Movie[]) => void;
+  /** Checked rows' `Movie ID`s (bulk refresh/delete). The checkbox column shows only with onSelectionChange. */
+  selectedIds?: readonly string[];
+  onSelectionChange?: (ids: string[]) => void;
 }
 
 interface SortState {
@@ -118,7 +121,7 @@ const columns: ColumnsType<Movie> = [
   },
 ];
 
-const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey, onDisplayedChange }) => {
+const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey, onDisplayedChange, selectedIds, onSelectionChange }) => {
   const screens = Grid.useBreakpoint();
   // Sort and pagination are controlled (not Ant-internal) so they survive a catalogue refresh,
   // the page can reset on filter change, and the sorted order can be reported for export.
@@ -174,6 +177,13 @@ const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey,
           setPageSize(pagination.pageSize ?? pageSize);
         }}
         rowKey="Movie ID"
+        rowSelection={onSelectionChange && {
+          selectedRowKeys: selectedIds as React.Key[] | undefined,
+          onChange: (keys) => onSelectionChange(keys.map(String)),
+          // Named per movie: antd's default is the same "Select" on every row. antd stops the
+          // checkbox click from reaching the row, so ticking doesn't open the drawer.
+          getCheckboxProps: (record) => ({ 'aria-label': `Select ${record.Name}` }),
+        }}
         onRow={(record) => ({
           onClick: () => onRowClick(record),
           style: { cursor: 'pointer' },

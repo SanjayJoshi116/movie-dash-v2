@@ -2,6 +2,7 @@
 // directly with injected dependencies (no child processes, real signals, or process.exit).
 import type http from 'http';
 import type { Express } from 'express';
+import { hostnameOf, LOCAL_HOSTNAMES } from './hostCheck';
 
 /** One-line, secret-free description of an error for logs. */
 export function describeError(err: unknown): string {
@@ -45,6 +46,25 @@ export function parseTrustProxy(raw: string | undefined): number | string | unde
   }
   if (/^\d+$/.test(value)) return Number(value);
   return value;
+}
+
+/** ALLOWED_HOSTS: comma-separated host names (ports and case ignored); blanks dropped. */
+export function parseAllowedHosts(raw: string | undefined): string[] {
+  return (raw ?? '').split(',').map((h) => hostnameOf(h)).filter((h) => h !== '');
+}
+
+const WILDCARD_HOSTS = new Set(['0.0.0.0', '[::]']);
+
+/**
+ * The host names the server answers to: the local names, its own listen address when that is a
+ * specific one, and ALLOWED_HOSTS. `null` (check off) when it listens on every interface and no
+ * extra names are configured: LAN clients' IPs and mDNS names can't be guessed.
+ */
+export function resolveAllowedHosts(listenHost: string, extra: readonly string[]): Set<string> | null {
+  const own = hostnameOf(listenHost);
+  const wildcard = WILDCARD_HOSTS.has(own);
+  if (wildcard && extra.length === 0) return null;
+  return new Set([...LOCAL_HOSTNAMES, ...(wildcard ? [] : [own]), ...extra]);
 }
 
 /** The --production flag (what `npm run server:prod` passes) or NODE_ENV=production. */

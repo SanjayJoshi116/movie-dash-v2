@@ -187,13 +187,14 @@ describe('Common hand-edited file shapes are tolerated', () => {
     assert.deepEqual(await ids(s), ['2', '603']);
   });
 
-  it('a file the app creates has no BOM, LF endings, and the CATALOGUE_COLUMNS header', async () => {
+  it('a file the app creates has no BOM, LF endings, and the CATALOGUE_COLUMNS header + Keywords/Tags', async () => {
     const s = await start({ fixture: 'empty', ...importOpts() });
     assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
     const text = fs.readFileSync(s.csvPath, 'utf8');
     assert.ok(!text.startsWith(BOM));
     assert.ok(!text.includes('\r'));
-    assert.equal(text.split('\n')[0], CATALOGUE_COLUMNS.join(','));
+    assert.equal(text.split('\n')[0], [...CATALOGUE_COLUMNS, 'Keywords/Tags'].join(','));
+    assert.equal((await readCsvRows(s.csvPath))[0]['Keywords/Tags'], 'heist, new york');
   });
 
   it('no trailing newline: the previous last row is intact and the import is its own row', async () => {
@@ -224,7 +225,7 @@ describe('Stored values round-trip faithfully and safely', () => {
   });
 
   it('a movie with no credited director is stored with an empty Director, not a placeholder', async () => {
-    const s = await start(importOpts(stubTmdb({ '/movie/42/credits': { cast: [{ name: 'Solo Actor' }], crew: [] } })));
+    const s = await start(importOpts(stubTmdb({ '/movie/42': tmdbDetails(42, { credits: { cast: [{ name: 'Solo Actor' }], crew: [] } }) })));
     assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 42 })).status, 201);
     const stored = (await readCsvRows(s.csvPath)).find((r) => r['Movie ID'] === '42');
     assert.equal(stored?.Director, '');
@@ -355,12 +356,68 @@ describe('Imported rows are served as stored', () => {
     const res = await postJson<MovieJson>(s.baseUrl, '/api/tmdb/import', { movieId: 603 });
     assert.equal(res.status, 201);
     assert.ok(!('Poster URL' in res.body));
-    assert.equal(res.body['Keywords/Tags'], '');
+    assert.equal(res.body['Keywords/Tags'], 'heist, new york');
     const served = (await request<MovieJson[]>(s.baseUrl, '/api/movies')).body.find((m) => m['Movie ID'] === '603');
     assert.deepEqual(served, res.body);
 
     const restarted = await start({ dir: s.dir });
     const reloaded = (await request<MovieJson[]>(restarted.baseUrl, '/api/movies')).body.find((m) => m['Movie ID'] === '603');
     assert.deepEqual(reloaded, res.body);
+  });
+});
+
+describe('All writers store the same values for the same movie', () => {
+  it('one TMDB request per import, with credits and keywords appended', async () => {
+    const tmdb = stubTmdb();
+    const s = await start(importOpts(tmdb));
+    assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
+    assert.deepEqual(tmdb.calls, [{ path: '/movie/603', params: { append_to_response: 'credits,keywords' } }]);
+  });
+
+  it('fills Keywords/Tags when the header has the column', async () => {
+    const s = await start(importOpts());
+    assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
+    const stored = (await readCsvRows(s.csvPath)).find((r) => r['Movie ID'] === '603');
+    assert.equal(stored?.['Keywords/Tags'], 'heist, new york');
+  });
+
+  it('a header without Keywords/Tags is left unchanged and stores no keywords', async () => {
+    const header = HEADER.replace(',Keywords/Tags', '');
+    const s = await start(importOpts());
+    fs.writeFileSync(s.csvPath, header + '\n', 'utf8');
+    const res = await postJson<MovieJson>(s.baseUrl, '/api/tmdb/import', { movieId: 603 });
+    assert.equal(res.status, 201);
+    assert.ok(!('Keywords/Tags' in res.body));
+    const lines = fs.readFileSync(s.csvPath, 'utf8').split('\n');
+    assert.equal(lines[0], header);
+    assert.doesNotMatch(lines[1], /heist/);
+  });
+
+  for (const [label, keywords] of [['missing', undefined], ['null', null], ['malformed', { keywords: 'heist' }]] as const) {
+    it(`a ${label} keywords part imports with an empty Keywords/Tags`, async () => {
+      const s = await start(importOpts(stubTmdb({ '/movie/42': tmdbDetails(42, { keywords }) })));
+      const res = await postJson<MovieJson>(s.baseUrl, '/api/tmdb/import', { movieId: 42 });
+      assert.equal(res.status, 201);
+      assert.equal(res.body['Keywords/Tags'], '');
+      assert.equal(res.body.Director, 'Some Director');
+    });
+  }
+
+  it('malformed credits still import, with no director or cast', async () => {
+    const s = await start(importOpts(stubTmdb({ '/movie/42': tmdbDetails(42, { credits: { crew: 'x', cast: 7 } }) })));
+    const res = await postJson<MovieJson>(s.baseUrl, '/api/tmdb/import', { movieId: 42 });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.Director, '');
+    assert.equal(res.body['Actors/Actresses'], '');
+    assert.equal(res.body['Keywords/Tags'], 'heist, new york');
+  });
+
+  it('whole-number popularity and vote average keep their ".0", as movie-search.py writes them', async () => {
+    const s = await start(importOpts(stubTmdb({ '/movie/42': tmdbDetails(42, { vote_average: 7, popularity: 0 }) })));
+    const res = await postJson<MovieJson>(s.baseUrl, '/api/tmdb/import', { movieId: 42 });
+    assert.equal(res.status, 201);
+    assert.equal(res.body['Vote Average'], '7.0');
+    assert.equal(res.body['Popularity Score'], '0.0');
+    assert.equal(res.body['Vote Count'], '100');
   });
 });

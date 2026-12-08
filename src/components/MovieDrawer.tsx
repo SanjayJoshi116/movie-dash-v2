@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { Drawer, Descriptions, Tag, Typography, Grid, Image, Button, Popconfirm, Alert } from 'antd';
-import { FireOutlined, LikeOutlined, DeleteOutlined } from '@ant-design/icons';
+import React, { useMemo, useState } from 'react';
+import { Drawer, Descriptions, Tag, Typography, Grid, Image, Button, Popconfirm, Alert, notification } from 'antd';
+import { FireOutlined, LikeOutlined, DeleteOutlined, SyncOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import type { Movie } from '../types/movie';
 import { getLanguageName } from '../utils/languages';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
 import { POSTER_FALLBACK } from '../utils/poster';
+import { posterSrc } from '../utils/posterSize';
 import { useTheme } from '../contexts/ThemeContext';
 import { useMovies } from '../hooks/useMovies';
 import { useLatest } from '../hooks/useLatest';
@@ -15,39 +16,105 @@ import { splitNames } from '../utils/statsHelpers';
 
 const { Title } = Typography;
 
+/** How long the delete notice offers Undo (the server remembers the last 20 deletes until restart). */
+const UNDO_SECONDS = 10;
+
 interface MovieDrawerProps {
   movie: Movie | null;
   onClose: () => void;
 }
 
-const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie, onClose }) => {
+const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose }) => {
   const { isDark } = useTheme();
   const screens = Grid.useBreakpoint();
-  const { refetch } = useMovies();
+  const { movies, refetch } = useMovies();
+  // The catalogue's current copy of the selected row, so a refresh (here or a refetch from
+  // anywhere) shows new values without the page re-selecting it. Falls back to the given row once
+  // it's gone (a delete closes the drawer anyway).
+  const movie = useMemo(
+    () => (selectedMovie ? movies.find((m) => m['Movie ID'] === selectedMovie['Movie ID']) ?? selectedMovie : null),
+    [selectedMovie, movies],
+  );
+  const [refreshing, setRefreshing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [lastMovieId, setLastMovieId] = useState<string | null>(null);
+  // Hook form, so notices get the app's theme. Its holder is rendered outside the Drawer, and this
+  // component stays mounted while closed, so the notice outlives the drawer closing.
+  const [notify, notificationHolder] = notification.useNotification();
 
   const currentId = movie?.['Movie ID'] ?? null;
   if (currentId !== lastMovieId) {
     setLastMovieId(currentId);
-    if (deleteError) setDeleteError(null);
-    // A delete still running for the previous movie isn't this movie's delete.
+    if (actionError) setActionError(null);
+    // A delete/refresh still running for the previous movie isn't this movie's.
     if (deleting) setDeleting(false);
+    if (refreshing) setRefreshing(false);
   }
   // The id the drawer shows now, read by a delete after its await.
   const currentIdRef = useLatest(currentId);
 
+  const handleUndo = async (id: string, name: string, key: string) => {
+    notify.destroy(key);
+    try {
+      await axios.post(`/api/movies/${encodeURIComponent(id)}/restore`);
+      notify.success({ title: `Restored “${name}”`, duration: 3 });
+    } catch (err) {
+      notify.error({ title: 'Undo failed', description: serverErrorMessage(err) ?? 'Restore failed', duration: 6 });
+    }
+    refetch();
+  };
+
+  const showUndo = (id: string, name: string) => {
+    const key = `undo-delete-${id}`;
+    notify.open({
+      key,
+      title: `Deleted “${name}”`,
+      duration: UNDO_SECONDS,
+      showProgress: true,
+      pauseOnHover: true,
+      actions: (
+        <Button type="primary" size="small" onClick={() => void handleUndo(id, name, key)}>
+          Undo
+        </Button>
+      ),
+    });
+  };
+
+  const handleRefresh = async () => {
+    if (!movie) return;
+    const id = movie['Movie ID'];
+    const stillShown = () => currentIdRef.current === id;
+    setRefreshing(true);
+    setActionError(null);
+    let error: string | null = null;
+    try {
+      const res = await axios.post<{ results: { id: string; status: string }[] }>('/api/movies/refresh', { ids: [id] });
+      const status = res.data.results[0]?.status;
+      if (status === 'not_found') error = 'TMDB has no movie with this id';
+      else if (status !== 'refreshed') error = 'TMDB refresh failed — try again';
+    } catch (err) {
+      error = serverErrorMessage(err) ?? 'Refresh failed';
+    }
+    refetch();
+    if (!stillShown()) return;
+    setRefreshing(false);
+    if (error) setActionError(error);
+  };
+
   const handleDelete = async () => {
     if (!movie) return;
     const id = movie['Movie ID'];
+    const name = movie.Name;
     // UI effects apply only while the drawer still shows the movie this delete was started for.
     const stillShown = () => currentIdRef.current === id;
     setDeleting(true);
-    setDeleteError(null);
+    setActionError(null);
     let error: string | null = null;
     try {
       await axios.delete(`/api/movies/${encodeURIComponent(id)}`);
+      // Offered even if the drawer moved on: the notice is about this movie, not what's shown.
+      showUndo(id, name);
     } catch (err) {
       // 404 = already gone (e.g. deleted in another tab) — same end state as a successful delete.
       if (!hasStatus(err, 404)) error = serverErrorMessage(err) ?? 'Delete failed';
@@ -56,7 +123,7 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie, onClose }) => {
     if (!stillShown()) return;
     setDeleting(false);
     if (error === null) onClose();
-    else setDeleteError(error);
+    else setActionError(error);
   };
 
   const headerBg = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.85)';
@@ -83,6 +150,8 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie, onClose }) => {
   const popularity = movie?.['Popularity Score'];
 
   return (
+    <>
+    {notificationHolder}
     <Drawer
       title={
         <Title level={5} style={{ margin: 0, color: isDark ? '#fff' : '#1e1e3f' }}>
@@ -95,10 +164,13 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie, onClose }) => {
       onClose={onClose}
       footer={
         movie && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <Button icon={<SyncOutlined />} loading={refreshing} disabled={deleting} onClick={() => void handleRefresh()}>
+              Refresh from TMDB
+            </Button>
             <Popconfirm
               title="Delete this movie?"
-              description="Removes it from src/movies.csv. This can't be undone."
+              description={`Removes it from src/movies.csv. You can undo it for ${UNDO_SECONDS} seconds.`}
               okText="Delete"
               okType="danger"
               onConfirm={handleDelete}
@@ -128,18 +200,21 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie, onClose }) => {
     >
       {movie && (
         <>
-        {deleteError && (
+        {actionError && (
           <Alert
             type="error"
-            title={deleteError}
+            title={actionError}
             showIcon
-            closable={{ onClose: () => setDeleteError(null) }}
+            closable={{ onClose: () => setActionError(null) }}
             style={{ marginBottom: 16 }}
           />
         )}
         <div style={{ display: 'flex', gap: 14, marginBottom: 16 }}>
+          {/* One src sized for 2x screens (no srcSet: antd's fallback swaps only src); the
+              click-to-enlarge preview loads the stored full size. */}
           <Image
-            src={movie['Poster URL'] || POSTER_FALLBACK}
+            src={posterSrc(movie['Poster URL'] || POSTER_FALLBACK, 90 * 2).src}
+            preview={movie['Poster URL'] ? { src: movie['Poster URL'] } : undefined}
             alt={`${movie.Name} poster`}
             width={90}
             height={135}
@@ -206,6 +281,7 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie, onClose }) => {
         </>
       )}
     </Drawer>
+    </>
   );
 };
 
