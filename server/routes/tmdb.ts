@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import type { Movie } from '../../src/types/movie';
 import { CatalogueChangedError, type CatalogueStore, type Logger } from '../catalogueStore';
-import { buildImportRow, isTitledDetails, mergeRefreshed, TMDB_IMAGE_BASE, TMDB_IMAGE_ORIGIN, type ImportRow } from '../tmdbRow';
+import {
+  buildImportRow, DATE_ADDED_COLUMN, formatDateAdded, isTitledDetails, mergeRefreshed, TMDB_APPEND, TMDB_IMAGE_BASE,
+  TMDB_IMAGE_ORIGIN, type ImportRow,
+} from '../tmdbRow';
 import { mapWithConcurrency } from '../pool';
 import { parseIdList } from './catalogue';
 import { TmdbRequestError, tmdbErrorStatus, type TmdbClient } from '../tmdb';
@@ -82,13 +85,14 @@ export interface TmdbRoutesOptions {
   tmdb: TmdbClient;
   tmdbApiKey?: string;
   logger: Logger;
+  /** The clock behind an import's `Date Added`. */
+  now: () => Date;
 }
 
 // TMDB import — lets the Movies page pull new rows into the CSV without leaving the browser
-// (replaces the standalone movie-search.py Tkinter tool for the common case; the script stays for
-// bulk/offline use). Same TMDB_API_KEY env var as the script; the key never reaches the client since
-// all TMDB calls happen server-side.
-export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger }: TmdbRoutesOptions): Router {
+// (it replaced the standalone Tk search script, retired since). The key (TMDB_API_KEY) never reaches
+// the client since all TMDB calls happen server-side.
+export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, now }: TmdbRoutesOptions): Router {
   const router = Router();
 
   router.get('/api/tmdb/search', async (req, res) => {
@@ -188,8 +192,8 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger }: 
       let row: Movie;
       try {
         // Network I/O happens outside the op queue so a slow/retrying TMDB call never blocks
-        // other imports, deletes, or list requests. One request, like movie-search.py's save.
-        const details = await tmdb.get<unknown>(`/movie/${movieId}`, { append_to_response: 'credits,keywords' });
+        // other imports, deletes, or list requests. One request per movie.
+        const details = await tmdb.get<unknown>(`/movie/${movieId}`, { append_to_response: TMDB_APPEND });
         // A 200 that isn't a titled movie record (null body, a proxy's HTML page) must not be
         // stored as a blank row. Missing credits/keywords parts only cost those columns.
         if (!isTitledDetails(details)) {
@@ -197,9 +201,11 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger }: 
           res.status(502).json({ error: 'TMDB request failed' });
           return;
         }
-        // Carries Keywords/Tags too: the append maps it onto the header on disk by name, so a
-        // file without that column stores no keywords and is never given the column.
-        row = buildImportRow(movieId, details);
+        // Carries Keywords/Tags and the other extended columns too: the append maps them onto the
+        // header on disk by name, so a file without a column stores no value for it and is never
+        // given the column.
+        // Date Added is the import time; a refresh builds no such key, so it never changes it.
+        row = { ...buildImportRow(movieId, details), [DATE_ADDED_COLUMN]: formatDateAdded(now()) } as Movie;
       } catch (err) {
         if (tmdbErrorStatus(err) === 404) {
           res.status(404).json({ error: 'Movie not found on TMDB' });
@@ -254,7 +260,7 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger }: 
       // Not in the catalogue, or not a TMDB id: nothing to refresh, no TMDB call spent.
       if (!store.has(id) || !/^[1-9]\d*$/.test(id)) return { status: 'not_found' };
       try {
-        const details = await tmdb.get<unknown>(`/movie/${id}`, { append_to_response: 'credits,keywords' });
+        const details = await tmdb.get<unknown>(`/movie/${id}`, { append_to_response: TMDB_APPEND });
         if (!isTitledDetails(details)) {
           logger.error(`TMDB refresh failed: /movie/${id} returned no usable movie record`);
           return { status: 'failed' };

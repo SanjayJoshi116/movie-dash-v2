@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   serverPool, request, postJson, readCsvRows, deferred, stubTmdb, tmdbError, tmdbDetails,
-  csvRow, errnoError, reached, HEADER, BOM, type TestServer,
+  csvRow, errnoError, reached, HEADER, BOM, EXTENDED_VALUES, type TestServer,
 } from './helpers';
-import { CATALOGUE_COLUMNS } from '../../src/types/movie';
+import { NEW_FILE_COLUMNS } from '../catalogueStore';
+import { TMDB_APPEND } from '../tmdbRow';
 
 type MovieJson = Record<string, string>;
 
@@ -187,14 +188,19 @@ describe('Common hand-edited file shapes are tolerated', () => {
     assert.deepEqual(await ids(s), ['2', '603']);
   });
 
-  it('a file the app creates has no BOM, LF endings, and the CATALOGUE_COLUMNS header + Keywords/Tags', async () => {
-    const s = await start({ fixture: 'empty', ...importOpts() });
+  it('a file the app creates has no BOM, LF endings, and the full NEW_FILE_COLUMNS header', async () => {
+    const s = await start({ fixture: 'empty', ...importOpts(), now: () => new Date(2026, 11, 1, 19, 28, 59) });
     assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
     const text = fs.readFileSync(s.csvPath, 'utf8');
     assert.ok(!text.startsWith(BOM));
     assert.ok(!text.includes('\r'));
-    assert.equal(text.split('\n')[0], [...CATALOGUE_COLUMNS, 'Keywords/Tags'].join(','));
-    assert.equal((await readCsvRows(s.csvPath))[0]['Keywords/Tags'], 'heist, new york');
+    assert.equal(text.split('\n')[0], NEW_FILE_COLUMNS.join(','));
+    const stored = (await readCsvRows(s.csvPath))[0];
+    assert.equal(stored['Keywords/Tags'], 'heist, new york');
+    // Every extended column is filled from the one response, and Date Added is the import time (local).
+    for (const [column, value] of Object.entries(EXTENDED_VALUES)) assert.equal(stored[column], value, column);
+    assert.equal(stored['Original Title'], 'Original 603');
+    assert.equal(stored['Date Added'], '2026-12-01 19:28');
   });
 
   it('no trailing newline: the previous last row is intact and the import is its own row', async () => {
@@ -366,12 +372,24 @@ describe('Imported rows are served as stored', () => {
   });
 });
 
-describe('All writers store the same values for the same movie', () => {
+describe('Imports store keywords only when the file has the column', () => {
   it('one TMDB request per import, with credits and keywords appended', async () => {
     const tmdb = stubTmdb();
     const s = await start(importOpts(tmdb));
     assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
-    assert.deepEqual(tmdb.calls, [{ path: '/movie/603', params: { append_to_response: 'credits,keywords' } }]);
+    assert.deepEqual(tmdb.calls, [{ path: '/movie/603', params: { append_to_response: TMDB_APPEND } }]);
+    assert.equal(TMDB_APPEND, 'credits,keywords,videos,release_dates,watch/providers');
+  });
+
+  it('a file without the extended columns keeps its header and stores none of them', async () => {
+    const s = await start(importOpts());
+    fs.writeFileSync(s.csvPath, [HEADER, csvRow('1', 'One')].join('\n') + '\n', 'utf8');
+    const res = await postJson<MovieJson>(s.baseUrl, '/api/tmdb/import', { movieId: 603 });
+    assert.equal(res.status, 201);
+    assert.equal(fs.readFileSync(s.csvPath, 'utf8').split('\n')[0], HEADER);
+    for (const column of [...Object.keys(EXTENDED_VALUES), 'Original Title', 'Date Added']) {
+      assert.ok(!(column in res.body), column);
+    }
   });
 
   it('fills Keywords/Tags when the header has the column', async () => {
@@ -412,7 +430,7 @@ describe('All writers store the same values for the same movie', () => {
     assert.equal(res.body['Keywords/Tags'], 'heist, new york');
   });
 
-  it('whole-number popularity and vote average keep their ".0", as movie-search.py writes them', async () => {
+  it('whole-number popularity and vote average keep their ".0", as the stored catalogue has them', async () => {
     const s = await start(importOpts(stubTmdb({ '/movie/42': tmdbDetails(42, { vote_average: 7, popularity: 0 }) })));
     const res = await postJson<MovieJson>(s.baseUrl, '/api/tmdb/import', { movieId: 42 });
     assert.equal(res.status, 201);

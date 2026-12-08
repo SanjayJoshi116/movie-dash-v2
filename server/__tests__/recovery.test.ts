@@ -116,6 +116,16 @@ describe('A deleted movie can be restored', () => {
     assert.equal((await restore(s.baseUrl, '2')).status, 404);
   });
 
+  it('a restored movie keeps its Date Added', async () => {
+    const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb(), now: () => new Date(2026, 11, 1, 9, 5) });
+    fs.writeFileSync(s.csvPath, `${HEADER},Date Added\n`, 'utf8');
+    assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
+    assert.equal((await del(s.baseUrl, '603')).status, 200);
+    const res = await restore(s.baseUrl, '603');
+    assert.equal(res.status, 201);
+    assert.equal(res.body['Date Added'], '2026-12-01 09:05');
+  });
+
   it('404 for an id that was never deleted, or after a restart', async () => {
     const s = await start();
     assert.equal((await restore(s.baseUrl, '1')).status, 404);

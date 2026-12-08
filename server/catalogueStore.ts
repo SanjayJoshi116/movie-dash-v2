@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import csv from 'csv-parser';
-import { CATALOGUE_COLUMNS, type Movie } from '../src/types/movie';
+import type { Movie } from '../src/types/movie';
 import { escapeCsvField, sanitizeCsvValue, unsanitizeCsvValue } from '../src/utils/csvEscape';
 import { describeError } from './bootstrap';
 
@@ -32,7 +32,7 @@ const DEFAULT_FILE_FORMAT: FileFormat = { bom: false, eol: '\n' };
 const UTF8_BOM = String.fromCharCode(0xfeff);
 const UTF8_BOM_BYTES = Buffer.from(UTF8_BOM, 'utf8');
 
-// Excel's "CSV UTF-8" writes a BOM and Python's csv module writes CRLF: rewrites and appends
+// Excel's "CSV UTF-8" writes a BOM and many tools write CRLF: rewrites and appends
 // reproduce whatever the file had, so saving from the app never changes how other tools read it.
 export function detectFileFormat(head: Buffer): FileFormat {
   const nl = head.indexOf(0x0a);
@@ -53,10 +53,10 @@ function sameFingerprint(a: FileFingerprint | null, b: FileFingerprint | null): 
   return a.mtimeMs === b.mtimeMs && a.size === b.size;
 }
 
-// Values written with sanitizeCsvValue() (here or by the Python tools) carry a leading `'` so
+// Values written with sanitizeCsvValue() carry a leading `'` so
 // spreadsheets don't evaluate them; unsanitizeCsvValue() strips it on read.
 
-// Older movie-search.py versions wrote the literal placeholder "N/A" for missing values; read it
+// Older tools (a Tk search script, since retired) wrote the literal placeholder "N/A" for missing values; read it
 // as empty so it never shows up as a director/year/etc. in charts, filters, or drill-downs.
 const LEGACY_MISSING = 'N/A';
 
@@ -130,14 +130,31 @@ export function toCsvLine(row: Movie, headers: readonly (string | null)[]): stri
 }
 
 /**
+ * The header of a catalogue file the app creates (`catalog-data-format`): every column the import
+ * can fill, in the order of the catalogue the app grew up with. `CATALOGUE_COLUMNS` is only the
+ * subset the UI reads. An existing file's header is never changed to match this.
+ */
+export const NEW_FILE_COLUMNS: readonly string[] = [
+  'Movie ID', 'Name', 'Language', 'Runtime', 'Release Year', 'Genres', 'Director', 'Actors/Actresses',
+  'Production Company', 'Production Country', 'Box Office Revenue', 'Budget', 'Popularity Score',
+  'Vote Average', 'Vote Count', 'Keywords/Tags', 'Release Date', 'Date Added', 'IMDb ID', 'Original Title',
+  'Overview', 'Collection', 'Music Director', 'Writer', 'Tagline', 'Spoken Languages', 'Poster URL',
+  'Trailer URL', 'Certification', 'Streaming (IN)',
+];
+
+/** One name as a multi-valued cell stores it: trimmed, a comma (and the spaces around it) made one space. */
+export function cleanName(name: string): string {
+  return name.replace(/\s*,\s*/g, ' ').trim();
+}
+
+/**
  * A multi-valued catalogue cell (`catalog-data-format`): every name joined with ", ". The list has no
  * escaping, so a comma inside one name ("Example Films, Inc.") is replaced by a space first, or the
  * charts would split it into two fake categories (B147). Blank names are left out.
- * `catalogue_io.join_names()` (used by movie-search.py) applies the same rule.
  */
 export function joinNames(items: readonly { name?: string | null }[] | null | undefined): string {
   return (items ?? [])
-    .map((item) => (item.name ?? '').replace(/\s*,\s*/g, ' ').trim())
+    .map((item) => cleanName(item.name ?? ''))
     .filter((name) => name !== '')
     .join(', ');
 }
@@ -232,7 +249,7 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
   // a validator cached from an earlier process could match different data after a restart.
   const bootId = crypto.randomUUID().slice(0, 8);
 
-  // The CSV is also written by movie-search.py / backfill_posters.py while the server may be
+  // The CSV can also be changed by a hand edit or another program (Excel) while the server is
   // running, so the in-memory copy is only trusted while the file's stat fingerprint is unchanged.
   let fingerprint: FileFingerprint | null = null;
   let fileFormat: FileFormat = DEFAULT_FILE_FORMAT;
@@ -337,11 +354,10 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
     if (size > 0 && csvHeaders.length === 0) {
       throw new Error('CSV file exists but its header could not be read; refusing to append');
     }
-    // A new file: the catalogue columns in order, then the row's other keys (Keywords/Tags), the
-    // same header catalogue_io.append_row gives a file it creates.
+    // A new file: the full column set in order, then any other keys the row has.
     const newHeader = (): string[] => {
-      const known = new Set<string>(CATALOGUE_COLUMNS);
-      return [...CATALOGUE_COLUMNS, ...Object.keys(row).filter((k) => !known.has(k))];
+      const known = new Set<string>(NEW_FILE_COLUMNS);
+      return [...NEW_FILE_COLUMNS, ...Object.keys(row).filter((k) => !known.has(k))];
     };
     const headers = size > 0 ? csvLayout : newHeader();
     // A missing or empty file probed as DEFAULT_FILE_FORMAT, so fileFormat is right for a new file too.
@@ -394,8 +410,8 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
   // CatalogueChangedError (temp file removed, target untouched) if another tool changed the file
   // since it was last read. Memory is swapped only after the rename succeeds.
   async function rewriteFile(rows: Movie[]): Promise<void> {
-    const headers = csvHeaders.length ? csvHeaders : [...CATALOGUE_COLUMNS];
-    // No duplicate-header check here: loadCatalogue already rejects one, and CATALOGUE_COLUMNS can't repeat.
+    const headers = csvHeaders.length ? csvHeaders : [...NEW_FILE_COLUMNS];
+    // No duplicate-header check here: loadCatalogue already rejects one, and NEW_FILE_COLUMNS can't repeat.
     const lines = [headers.map(escapeCsvField).join(',')];
     for (const movie of rows) lines.push(toCsvLine(movie, headers));
     const { bom, eol } = fileFormat;

@@ -87,13 +87,13 @@ Server tests SHALL wait for the server to reach a point by observing an event at
 - **WHEN** the server suite runs as the root user in a container
 - **THEN** the write-failure tests still see their writes fail and pass
 
-### Requirement: Offline tools use the server's formula rule, checked by tests
-The test suites SHALL fail when the set of leading characters that the bundled scripts escape against formula injection differs from the set the server and the export escape. The escaping rule SHALL be tested to round-trip: un-escaping an escaped value gives back the original.
-
-#### Scenario: Prefix added on one side only
-- **WHEN** a leading character is added to the server's formula rule but not to the scripts' rule
-- **THEN** the Python test suite fails, naming the difference
+### Requirement: Formula escaping is one rule, tested to round-trip
+The server's catalogue writes and the browser's CSV export SHALL escape the same set of leading characters against formula injection, taken from a single definition. The escaping rule SHALL be tested to round-trip: un-escaping an escaped value gives back the original.
 
 #### Scenario: Round trip
 - **WHEN** the unit tests escape and then un-escape each value in the shared case table
 - **THEN** every value comes back unchanged
+
+#### Scenario: One definition
+- **WHEN** a leading character is added to the formula rule
+- **THEN** both the server's stored rows and the exported CSV escape it, with no second list to update

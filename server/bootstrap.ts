@@ -1,6 +1,8 @@
 // Entry-point helpers for server.ts, kept free of import-time side effects so tests can call them
 // directly with injected dependencies (no child processes, real signals, or process.exit).
+import fs from 'fs';
 import type http from 'http';
+import path from 'path';
 import type { Express } from 'express';
 import { hostnameOf, LOCAL_HOSTNAMES } from './hostCheck';
 
@@ -28,6 +30,47 @@ export function parsePort(raw: string | undefined, fallback = DEFAULT_PORT): num
     throw new ConfigError(`Invalid PORT "${raw}": expected a whole number from 1 to 65535`);
   }
   return port;
+}
+
+/**
+ * MOVIES_CSV → the catalogue file's absolute path. Unset or blank → `<cwd>/src/movies.csv`,
+ * returned unchecked (today's behaviour). A set value is resolved against `cwd` and must not be a
+ * directory; a file that doesn't exist yet is fine (empty catalogue, created by the first import)
+ * as long as its folder exists — a missing folder is nearly always a typo, and would otherwise only
+ * surface as a 500 on the first import. Other stat errors are left to the catalogue load to report.
+ */
+export function resolveCsvPath(
+  raw: string | undefined,
+  cwd: string,
+  statSync: (p: string) => { isDirectory(): boolean } = fs.statSync,
+): string {
+  const value = raw?.trim() ?? '';
+  if (value === '') return path.join(cwd, 'src', 'movies.csv');
+  const resolved = path.resolve(cwd, value);
+  const isDirectory = (p: string): boolean | 'missing' | 'unknown' => {
+    try {
+      return statSync(p).isDirectory();
+    } catch (err) {
+      // A path under a regular file is ENOTDIR on POSIX (ENOENT on Windows): missing either way.
+      const code = (err as NodeJS.ErrnoException).code;
+      return code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'unknown';
+    }
+  };
+  const target = isDirectory(resolved);
+  if (target === true) {
+    throw new ConfigError(`MOVIES_CSV "${value}" is a directory (${resolved}); it must name the catalogue file, e.g. ${path.join(resolved, 'movies.csv')}`);
+  }
+  if (target === 'missing') {
+    const folder = path.dirname(resolved);
+    const parent = isDirectory(folder);
+    if (parent === 'missing') {
+      throw new ConfigError(`MOVIES_CSV "${value}": the folder ${folder} does not exist; create it or fix the path`);
+    }
+    if (parent === false) {
+      throw new ConfigError(`MOVIES_CSV "${value}": ${folder} is a file, not a folder; fix the path`);
+    }
+  }
+  return resolved;
 }
 
 /**

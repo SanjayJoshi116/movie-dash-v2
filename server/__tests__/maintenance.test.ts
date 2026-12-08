@@ -3,12 +3,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
-  serverPool, postJson, request, readCsvRows, stubTmdb, tmdbDetails, tmdbError, csvRow, HEADER,
+  serverPool, postJson, request, readCsvRows, stubTmdb, tmdbDetails, tmdbError, csvRow, HEADER, EXTENDED_VALUES,
   type TestServer,
 } from './helpers';
 import { REFRESH_MAX, REFRESH_CONCURRENCY } from '../routes/tmdb';
 import { BULK_DELETE_MAX } from '../routes/catalogue';
 import { mergeRefreshed, type ImportRow } from '../tmdbRow';
+import { NEW_FILE_COLUMNS } from '../catalogueStore';
 import type { Movie } from '../../src/types/movie';
 
 type MovieJson = Record<string, string>;
@@ -52,6 +53,27 @@ describe('Movies can be refreshed from TMDB', () => {
     assert.equal(rows[0]['Vote Average'], '7.1', 'unlisted rows are untouched');
     const served = (await request<MovieJson>(s.baseUrl, '/api/movies/604')).body;
     assert.equal(served['Vote Average'], '7.4');
+  });
+
+  it('fills blank extended columns, never touches Date Added, and adds no column', async () => {
+    const header = NEW_FILE_COLUMNS.join(',');
+    const blankRow = (id: string, cells: Record<string, string>) =>
+      NEW_FILE_COLUMNS.map((c) => (c === 'Movie ID' ? id : c === 'Name' ? `Movie ${id}` : cells[c] ?? '')).join(',');
+    const tmdb = stubTmdb({ '/movie/604': tmdbDetails(604, { 'watch/providers': { results: {} } }) });
+    const s = await start({ tmdbApiKey: 'k', tmdb });
+    fs.writeFileSync(s.csvPath, [
+      header,
+      blankRow('603', { 'Date Added': '2026-12-01 19:28' }),
+      blankRow('604', { 'Streaming (IN)': 'Old Service' }),
+    ].join('\n') + '\n', 'utf8');
+    assert.equal((await postJson(s.baseUrl, '/api/movies/refresh', { ids: ['603', '604'] })).status, 200);
+    assert.equal(fs.readFileSync(s.csvPath, 'utf8').split('\n')[0], header);
+    const [first, second] = await readCsvRows(s.csvPath);
+    for (const [column, value] of Object.entries(EXTENDED_VALUES)) assert.equal(first[column], value, column);
+    assert.equal(first['Date Added'], '2026-12-01 19:28');
+    assert.equal(second['Date Added'], '', 'an empty Date Added stays empty');
+    assert.equal(second['Streaming (IN)'], 'Old Service', 'no provider on TMDB keeps the stored value');
+    assert.equal(second['Trailer URL'], EXTENDED_VALUES['Trailer URL']);
   });
 
   it('a value TMDB no longer reports does not erase the stored one', async () => {

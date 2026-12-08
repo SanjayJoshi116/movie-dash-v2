@@ -25,6 +25,8 @@ export interface CreateAppOptions {
   /** Test seam: awaited before the initial CSV load, so requests can be made while not ready. */
   onBeforeLoad?: () => Promise<void>;
   logger?: Logger;
+  /** Test seam: the clock an import stamps `Date Added` from. Defaults to the system clock. */
+  now?: () => Date;
   /** Test seam: replace the file-system calls that tests need to fail or intercept. */
   fsHooks?: Partial<FsHooks>;
   /**
@@ -73,6 +75,7 @@ export function createApp(options: CreateAppOptions): CreatedApp {
     rateLimitPerMinute = 300,
     onBeforeLoad,
     logger = console,
+    now = () => new Date(),
     fsHooks,
     staticDir,
     trustProxy,
@@ -119,7 +122,7 @@ export function createApp(options: CreateAppOptions): CreatedApp {
   });
 
   app.use(catalogueRoutes(store, logger));
-  app.use(tmdbRoutes(store, { tmdb, tmdbApiKey, logger }));
+  app.use(tmdbRoutes(store, { tmdb, tmdbApiKey, logger, now }));
 
   // Unknown API paths get JSON, never the SPA's HTML (a typo'd fetch would otherwise "succeed").
   app.use('/api', (_req: Request, res: Response) => {

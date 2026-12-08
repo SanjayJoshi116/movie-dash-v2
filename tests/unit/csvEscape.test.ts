@@ -2,8 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { escapeCsvField, sanitizeCsvValue, unsanitizeCsvValue } from '../../src/utils/csvEscape';
 
-// [raw value, stored (sanitized) form]. tests/python/test_catalogue_io.py checks the Python
-// writer's prefix list against this file's source, so both writers apply one rule.
+// [raw value, stored (sanitized) form].
 const CASES: [string, string][] = [
   ['=SUM(A1)', "'=SUM(A1)"],
   ['+1', "'+1"],

@@ -3,6 +3,33 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+## [0.14.0] - 2026-12-08
+
+IDEAS.md Batch B, OpenSpec changes `import-extended-columns`, `retire-python-tools` and `movies-csv-path`, all archived 2026-12-08. Verified: lint, type-check, build, `check:bundle`, 219 server tests, 64 unit tests and the full e2e suite (161, against the template through `MOVIES_CSV`; e2e ran before the review fixes below, which touch only server code it mocks). Checked by hand: the import's new columns against 5 rows the Tk app stored (29 of 30 values equal; one `Writer` list differs only in order, following TMDB's current crew order) and `MOVIES_CSV` set to a file, a directory, a missing folder and unset. A `/simplify` pass and a `/code-review` (high) of the diff followed; its findings are B221–B226 (BUG_BACKLOG §3z), all fixed.
+
+### Added
+- **Import and Refresh fill the 12 optional catalogue columns.** `IMDb ID`, `Original Title`, `Overview`, `Tagline`, `Collection`, `Spoken Languages`, `Writer`, `Music Director`, `Trailer URL`, `Certification` and `Streaming (IN)` are built from the same single TMDB request (`append_to_response=credits,keywords,videos,release_dates,watch/providers`); the import also stamps `Date Added` (local time, `YYYY-MM-DD HH:mm`), which a refresh never changes. Each column is stored only when the file's header has it. A missing or malformed part of the response leaves only its own columns blank.
+- **`MOVIES_CSV`**: optional path of the catalogue file (default `src/movies.csv`; a relative path is resolved against the working directory). Backups, temp files and the raw download follow it. A directory, or a file in a folder that doesn't exist, stops the server at startup with a one-line message; a file that doesn't exist yet is an empty catalogue. The server logs the resolved file when the variable is set. `data/` is gitignored as the suggested in-repo location.
+
+- 31 server tests (188 → 219): the new `tmdbRow.test.ts` (row builder, column set, template header), `MOVIES_CSV` path checks in `bootstrap.test.ts`, and extended-column cases in the import, refresh and restore tests.
+
+### Changed
+- A catalogue file the app creates now has all 30 columns (`NEW_FILE_COLUMNS`, `server/catalogueStore.ts`) instead of the 17 UI columns plus `Keywords/Tags`; `public/movies.template.csv` has the same header. Existing files are not changed.
+
+### Removed
+- **The Python tools are retired; the web app is the only catalogue writer.** Deleted: `movie-search.py`, `backfill_posters.py`, `catalogue_io.py`, `tests/python/` (43 tests), `requirements.txt`, `requirements-dev.txt`, `server/__tests__/printImportRow.ts`, and CI's Python setup, `ruff` and `unittest` steps. Add Movie and Refresh from TMDB cover their jobs; the scripts stay in git history (0.13.0). Not carried over: the language-filtered TMDB scan and saving several results from one listing.
+- Specs: the 12 offline-tool requirements in `catalog-persistence`, the two-writer parity requirement in `catalog-data-format` (its keyword rules remain) and the Python half of the formula-rule gate in `dev-quality-gates`.
+- The server's reload-if-changed, fingerprint and BOM/line-ending handling are unchanged: hand edits and Excel still change the file under it.
+
+### Fixed
+- **On Linux and macOS a `MOVIES_CSV` under a regular file got past the startup check** (B221). `stat` reports `ENOTDIR` there (`ENOENT` on Windows), which was treated as an unknown error, so the server started and the catalogue routes answered 500. It is now a one-line startup error naming the file that should be a folder.
+- **`Writer`, `Music Director` and `Streaming (IN)` could repeat a name** (B222): names were de-duplicated before being trimmed, so `"Ann"` and `"Ann "` both took one of the three `Writer` slots. Names are now cleaned the way the cell stores them (`cleanName()`, `server/catalogueStore.ts`) before de-duplicating.
+- `IMDb ID`, `Original Title`, `Tagline` and `Collection` are stored on one line, like `Overview`, so a TMDB value ending in a line break no longer makes a two-line CSV cell (B223). The trailer key is URL-encoded (B224). `MOVIES_CSV` errors quote the trimmed value (B225).
+- Two new tests asserted the wrong thing (B219, B220): the backup-name regex had lost its backslashes, and the malformed-part test treated a string as malformed for plain-text fields.
+- Docs: BUG_BACKLOG §6 no longer tracks the deleted `printImportRow.ts` and `test_catalogue_io.py` and gains row 116 (`tmdbRow.test.ts`); the server test count is updated (B226).
+
 ## [0.13.0] - 2026-12-08
 
 Six feature changes from `IDEAS.md` Batch A (server runtime), each an OpenSpec change archived 2026-12-08: `split-catalogue-store`, `catalogue-safety-net`, `import-keywords-parity`, `server-access-control`, `tmdb-search-and-images`, `catalogue-maintenance-ops`. Verified by a targeted run: lint, type-check, all server, unit and Python tests, and 36 of the 161 e2e tests (Add/Delete/Bulk/Refresh/Export/Grid). `build`, `check:bundle` and the full e2e suite were **not** re-run for this release, and the new modules have had no `/code-review` or `/security-review` yet (BUG_BACKLOG §6 Batch P).

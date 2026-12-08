@@ -3,7 +3,7 @@ import path from 'path';
 import { createApp } from './app';
 import {
   ConfigError, installShutdown, isProductionMode, listen, loadEnvFile, parseAllowedHosts, parsePort, parseTrustProxy,
-  resolveAllowedHosts,
+  resolveAllowedHosts, resolveCsvPath,
 } from './bootstrap';
 
 // Loopback by default: the API has no authentication, so it must not be reachable from the LAN
@@ -39,10 +39,12 @@ async function main(): Promise<void> {
     else console.error(`${indexHtml} not found — run \`npm run build\`; serving the API only`);
   }
 
-  // Resolved from process.cwd(), not __dirname: __dirname is server/ under `tsx watch` but
-  // server/dist/server/ once compiled, while both dev and server:prod run from the repo root.
+  // MOVIES_CSV, else src/movies.csv. Resolved from process.cwd(), not __dirname: __dirname is
+  // server/ under `tsx watch` but server/dist/server/ once compiled, while both dev and
+  // server:prod run from the repo root. A directory or a missing folder is a ConfigError.
+  const csvPath = resolveCsvPath(process.env.MOVIES_CSV, process.cwd());
   const { app, drain } = createApp({
-    csvPath: path.join(process.cwd(), 'src', 'movies.csv'),
+    csvPath,
     tmdbApiKey: process.env.TMDB_API_KEY,
     clientOrigin: process.env.CLIENT_ORIGIN,
     trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
@@ -60,6 +62,7 @@ async function main(): Promise<void> {
     throw err;
   }
   console.log(`Server running on http://${host}:${port}${staticDir ? ' (API + built app)' : ' (API only)'}`);
+  if (process.env.MOVIES_CSV?.trim()) console.log(`Catalogue file: ${csvPath}`);
   installShutdown(server, { drain });
 }
 

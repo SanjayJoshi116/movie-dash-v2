@@ -1,422 +1,164 @@
-# IDEAS — Batch A · Server runtime
-
-Scope: `BUG_BACKLOG.md` §6 Batch A — rows 1 (`server/app.ts`), 2 (`server/server.ts`),
-3 (`server/tmdb.ts`), 69 (`server/bootstrap.ts`). All four are CR/SR/Fix ☑, so these are
-improvement ideas, not open bugs. Explored 2026-12-03. The six changes kept by the 2026-12-08
-review below are implemented (lint, server tests and targeted e2e pass; archived 2026-12-08, not yet
-committed); the ideas they cover are marked ✅ Done. Any other idea would go through
-`/opsx:propose` before any code.
-
-```
-            ┌──────────── server.ts (entry) ─────────────┐
-            │ loadEnvFile · parsePort · listen · shutdown│  ← bootstrap.ts
-            └──────────────────────┬─────────────────────┘
-                                   ▼
- ┌──────────────────────────── createApp() (app.ts, 760 lines) ───────────────────────────┐
- │ helmet · cors · compression · json · rateLimit                                          │
- │ ┌───────────────┐   ┌──────────────────────────────┐   ┌─────────────────────────────┐ │
- │ │ readiness mw  │──▶│ catalogue routes             │──▶│ in-memory store + op queue  │ │
- │ └───────────────┘   │ GET list/:id · DELETE · POST │   │ load · append · rewrite     │ │
- │                     └──────────────┬───────────────┘   └──────────────┬──────────────┘ │
- │                                    ▼                                  ▼                │
- │                       tmdb.ts (axios, retries)             src/movies.csv ◀── Python   │
- │ static SPA + fallback · JSON 404 · error mw                              tools write too│
- └─────────────────────────────────────────────────────────────────────────────────────────┘
-```
-
----
-
-## Review 2026-12-08: which Batch A changes stay
-
-Single-user, loopback-by-default app, ~2k rows. Checked against the code and the real CSV.
-
-| Change | Verdict | Status | Covers |
-|---|---|---|---|
-| `split-catalogue-store` | kept | ✅ implemented | P2.2, P3.9 |
-| `import-keywords-parity` | kept | ✅ implemented | P1.3 (1276/1989 rows have tags; in-app imports leave them blank) |
-| `tmdb-search-and-images` | kept | ✅ implemented | P3.4, poster sizes (P3.10 without a format change) |
-| `catalogue-safety-net` | trimmed | ✅ implemented | P1.1, P1.2 + raw download. Dropped P1.4 (0 duplicate / 0 empty ids in the CSV) and P2.7 audit log (nothing reads it) |
-| `catalogue-maintenance-ops` | trimmed | ✅ implemented | P3.5, bulk delete. Dropped bulk import (movies are added one at a time) |
-| `server-access-control` | trimmed | ✅ implemented | P3.1 Host allowlist only. Dropped P2.5 read-only/token (no multi-user deployment) |
-| `cross-process-catalogue-lock` | deleted | — | P3.2: guards a sub-ms gap; a second server on :5000 already fails at boot (`EADDRINUSE`) |
-| `live-catalogue-updates` | deleted | — | P2.1, P2.4: SSE + watcher + cache too heavy; refetch on window focus would do if ever needed |
-| `server-request-timing` | deleted | — | P3.8: no reported slowness to diagnose |
-| `tmdb-client-resilience` | deleted | — | P2.3, P2.6, P3.3, P3.7: search runs on Enter (cache adds little), breaker overkill for one user, a missing key already gets a clear `503` |
-
-Python Batch B P2.7 (Python writes join the audit log) lapses with the audit log.
-
-## P1 — worth doing next (data safety, writer consistency)
-
-### P1.1 Keep a backup before every full rewrite — ✅ Done
-*Implemented 2026-12-08 (`catalogue-safety-net`).*
-`DELETE` regenerates the whole CSV from parsed memory (`rewriteCsvFile`). That rewrite is lossy
-by design: blank header columns are dropped, stray cells past the header are dropped, legacy
-`N/A` becomes `''`, and `Language` is lower-cased. The file is the user's only copy (gitignored),
-and deletes can't be undone.
-- Before the first rewrite in a process (or every rewrite), copy the current file to
-  `movies.csv.bak` (or keep a ring of the last N in `src/.backups/`, gitignored).
-- Cheap: one `copyFile` inside the queue, before the temp-file write. It goes in the same
-  `catch → unlink` path.
-- Optional: `GET /api/movies.csv` streams the raw file so the UI can offer "Download backup".
-
-### P1.2 Undo for delete — ✅ Done
-*Implemented 2026-12-08 (`catalogue-safety-net`).*
-The server already returns the removed row. Add a restore route (`POST /api/movies/restore`
-with the row, or an id plus a short-lived server-side "trash" entry). The client could then show
-a few seconds of "Deleted X · Undo" in place of the Popconfirm-only flow.
-- The trash route is safer than accepting an arbitrary row body: the server keeps the last N
-  deleted rows in memory (or in `movies.deleted.csv`) and restore re-appends by id.
-- Re-append goes through the same `enqueue` + `reloadIfChanged` + `appendMovieToCsv` path, so it
-  gets the duplicate check for free.
-
-### P1.3 Import fills `Keywords/Tags` the way `movie-search.py` does — ✅ Done
-*Implemented 2026-12-08 (`import-keywords-parity`).*
-The two writers disagree: `movie-search.py:235` writes `"Keywords/Tags": join_names(keywords)`,
-but the in-app import leaves that column blank (`app.ts:663`, and
-`persistence.test.ts:358` asserts `''`). Rows look different depending on which tool added them.
-- Use one TMDB call: `/movie/{id}?append_to_response=credits,keywords`, which the Python save
-  already does. That gives the same data and halves the requests (two calls today).
-- Map `keywords.keywords[]` through `joinNames()` and write it only when the header has the
-  column (append is header-driven, so this works as-is).
-- It needs a `catalog-data-format` spec line, plus a Python test that checks both writers
-  produce the same keywords cell, like the existing `join_names` parity test.
-
-### P1.4 Detect duplicate `Movie ID` rows at load
-`loadCatalogue` rejects duplicate *headers* but not duplicate *ids*. A hand edit, or a Python
-append that races the server's fingerprint window, can leave two rows with one id. Then:
-- `DELETE` removes only the first `find()` match, so the movie "comes back" after refetch.
-- React list keys collide on the client.
-- Options: log a warning with the ids at load, have `DELETE` remove every row with that id, and
-  have `/api/health` report `duplicateIds: n`. Rows with an empty `Movie ID` are the same kind of
-  case, since they can never be deleted.
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 Live catalogue updates (SSE)
-The Python tools write the CSV while the app is open. Today the UI only notices on the next
-`refetch()`. Add `GET /api/events` (Server-Sent Events) that sends `catalogueVersion` whenever it
-is bumped. The client refetches, and the ETag makes that a cheap `304` when nothing changed.
-- Trigger: an `fs.watch` on the CSV (debounced) runs `reloadForRead()`, plus the existing
-  `markWritten`.
-- `connect-src 'self'` already allows it. The compression middleware must not buffer the stream
-  (flush per event, or exclude the route).
-
-### P2.2 Split `app.ts` into store / routes / hosting — ✅ Done
-*Implemented 2026-12-08 (`split-catalogue-store`).*
-At 760 lines, `createApp` mixes the CSV store (load, fingerprint, queue, append, rewrite), the
-TMDB routes and the static hosting.
-```
-server/catalogueStore.ts   createCatalogueStore({ csvPath, fsHooks, logger })
-                           → { snapshot(), reloadForRead(), enqueue(), append(), rewrite(), drain() }
-server/routes/catalogue.ts DELETE / GET list / GET :id
-server/routes/tmdb.ts      search / import (needs store + TmdbClient)
-server/hosting.ts          static + SPA fallback
-server/app.ts              middleware wiring only
-```
-- The store becomes unit-testable without HTTP, and a future backend swap stays local to it.
-- `router.param('id', …)` removes the copied `!id || id.length > 32` check.
-
-### P2.3 Report TMDB readiness in `/api/health`; check the key at boot
-The client finds out the key is missing or invalid only when a search returns `503` or `502`.
-- `/api/health` → `{ status, movies, tmdb: 'missing' | 'ok' | 'invalid' | 'unknown' }`. The Add
-  Movie button can then be disabled with a tooltip that explains why.
-- At boot, if a key is set: one `GET /configuration`. On a 401, log "TMDB_API_KEY rejected"
-  once. Don't block startup on it.
-- *(From `.env.example` P2.2.)* At boot, also print one masked config line, for example
-  `HOST=127.0.0.1 PORT=5000 TMDB_API_KEY=set(…a3f9) CLIENT_ORIGIN=default TRUST_PROXY=off`,
-  and say which `.env` file was loaded.
-- *(From `.env.example` P1.1/P1.4.)* Treat the `.env.example` placeholder value as missing, and
-  name a pasted v4 `eyJ…` token as the wrong credential instead of reporting a plain `401`.
-
-### P2.4 Serialize and compress the list once per version
-Each `GET /api/movies` that isn't a `304` re-runs `JSON.stringify` and gzip over the whole
-catalogue. Cache `{ version, json, gzip }` and send the bytes straight away. This is small for
-today's catalogue size, but free once P2.1 makes refetches more frequent.
-- Also: use Express's `req.fresh` instead of `if-none-match === etag`. It handles lists
-  (`W/"a", W/"b"`) and `*`.
-
-### P2.5 Optional read-only mode / write token
-`dev:lan` and a `HOST=0.0.0.0` production deployment expose DELETE and import to the whole
-network.
-- `READ_ONLY=1`: mutation routes return `403` and `/api/health` reports it, so the UI hides
-  Add/Delete. Good for a demo or a family-TV deployment.
-- Or `API_TOKEN=…`: mutations require `Authorization: Bearer`. The UI asks once and keeps it in
-  sessionStorage.
-- This also raises the bar for DNS rebinding (see P3.1).
-
-### P2.6 TMDB v4 bearer token
-Support `TMDB_READ_ACCESS_TOKEN` sent as an `Authorization: Bearer` header. Then the credential
-never appears in a URL that a proxy, an AV inspection log, or an axios error message could
-record. Keep `api_key` as the fallback. `TmdbRequestError` redaction stays as defence in depth.
-- *(From `.env.example` P2.3, Batch B P2.5.)* Python's `requests` takes the same header, so both
-  sides change together.
-
-### P2.7 Audit log of mutations
-Append one JSON line per import or delete (`time, op, id, name, result`) to
-`src/movies.audit.log` (gitignored). It answers "where did film X go?", and P1.2's trash could
-read from it. Log rotation isn't needed at this scale.
-
----
-
-## P3 — nice to have / speculative
-
-### P3.1 Host header allowlist (DNS-rebinding guard) — ✅ Done
-*Implemented 2026-12-08 (`server-access-control`).*
-Under `npm start`, port 5000 serves the SPA *and* the write API on one origin. A rebound domain
-pointing at 127.0.0.1 would be same-origin, with no CORS in the way. The 2026-11-04 security
-review scored this 3/10 and left it unfixed by decision (`BUG_BACKLOG.md:164`). Reopen only if
-LAN or production use grows. The fix is small: reject requests whose `Host` isn't
-`localhost`/`127.0.0.1`/`ALLOWED_HOSTS`, mirroring Vite's own host check.
-
-### P3.2 Shared lock file with the Python tools
-`catalogue_io` and the server accept a sub-millisecond gap between the fingerprint check and the
-write. A `movies.csv.lock` (O_EXCL create, holder pid, stale-lock timeout) held around each
-write, by both sides, would close that gap. The same pid file could warn at boot that "another
-server is already serving this catalogue" (the orphaned `tsx watch` gotcha).
-
-### P3.3 TMDB circuit breaker plus a small search cache
-- When TMDB is down, every search waits up to 15 s (`TMDB_DEADLINE_MS`). After N consecutive
-  failures, fail fast for about 30 s with `503 "TMDB unavailable"`.
-- An LRU with a TTL of a few minutes for `/search/*` and `/person/*/movie_credits`, so retyping
-  in the Add Movie modal doesn't spend requests.
-
-### P3.4 Better actor search — ✅ Done
-*Implemented 2026-12-08 (`tmdb-search-and-images`).*
-- Today it takes `results[0]` of `/search/person`. Ambiguous names pick the wrong person. Return
-  the top 3 people (name, known_for, profile) and let the modal choose.
-- Add search by director (`movie_credits.crew` with `job === 'Director'`).
-
-### P3.5 "Refresh from TMDB" — ✅ Done
-*Implemented 2026-12-08 (`catalogue-maintenance-ops`; on demand, no `Last Synced` column).*
-Votes, popularity and revenue go stale. Add `POST /api/movies/:id/refresh` (one row) or a
-throttled background "refresh oldest N" job that re-fetches and rewrites. It needs a
-`Last Synced` column, so it is a data-format change. Batch the work into one rewrite per run.
-
-### P3.6 Bulk operations — ✅ Done (bulk delete only)
-*Implemented 2026-12-08 (`catalogue-maintenance-ops`). Bulk import was dropped on review.*
-Bulk delete (one rewrite for N ids) and bulk import (a list of TMDB ids, run with limited
-concurrency, one queued append batch). Useful together with multi-select in `MovieTable`.
-
-### P3.7 Abort in-flight TMDB work on shutdown
-`SHUTDOWN_TIMEOUT_MS` (10 s) is shorter than `TMDB_DEADLINE_MS` (15 s), so a slow import can be
-force-exited. Pass a shutdown `AbortSignal` into `tmdb.get()` and answer `503` before the write
-is queued, so shutdown never cuts off half-finished work.
-
-### P3.8 Request timing / access log
-Add a `Server-Timing` header (stat, reload, tmdb, serialize) plus an opt-in `LOG_REQUESTS=1`
-access line. It makes "why is the list slow" answerable without a profiler.
-
-### P3.9 `id → row` index — ✅ Done
-*Implemented 2026-12-08 (`split-catalogue-store`).*
-Keep a `Map<Movie ID, Movie>` rebuilt on each load or write, used by `GET /:id`, delete,
-import's duplicate check and search's `alreadyImported` (the last of these runs
-`movies.some(...)` per result, 20 × n). Pairs with P1.4: building the map is where duplicates
-show up.
-
-### P3.10 Store `poster_path`, choose the size per view — ✅ Done (sizes only)
-*Implemented 2026-12-08 (`tmdb-search-and-images`): the size is chosen per view on the client; the stored `Poster URL` format is unchanged.*
-`Poster URL` hardcodes `w500`. Grid thumbnails could use `w185`/`w342`, which saves bandwidth on
-mobile. This is a data-format change: keep the full URL for compatibility and derive the size on
-the client by rewriting `/w500/`. The drawer's antd `Image` preview should request `original`
-(or `w780`) instead of the same `w500` file.
-
----
-
-## Open questions
-- P1.1: one `.bak`, or a ring of N? Before every rewrite, or once per process?
-- P1.2: trash in memory only (lost on restart), or a `movies.deleted.csv` file?
-- P1.3: should the in-app import also *add* the `Keywords/Tags` column to a file that lacks it?
-  (Today append never adds columns.)
-- P2.5: read-only flag, token, or both?
-
----
----
-
 # IDEAS — Batch B · Python CSV writers
 
 Scope: `BUG_BACKLOG.md` §6 Batch B. Rows 4 (`movie-search.py`, 457 lines), 5
 (`backfill_posters.py`, 166 lines) and 82 (`catalogue_io.py`, 301 lines). Tests:
-`tests/python/test_catalogue_io.py` (42 tests). All three rows are CR/SR/Fix ☑, so these are
-improvement ideas, not open bugs. Explored 2026-12-03; nothing implemented.
+`tests/python/test_catalogue_io.py` (43 tests). All three rows are CR/SR/Fix ☑, so these are
+improvement ideas, not open bugs. Explored 2026-12-03, reviewed 2026-12-08 (table below). P1.6 and
+P1.5 and P3.5 are implemented (2026-12-08, tests not yet run). Idea numbers are unchanged from the first pass (other sections point at them), so
+the gaps are the removed ideas; P1.5 and P1.6 are new.
 
-Already covered by Batch A changes (not repeated below):
-- Lock shared with the server → `cross-process-catalogue-lock`.
-- Python ↔ server row parity incl. `Keywords/Tags` → `import-keywords-parity`.
+**Decided 2026-12-08 (owner):** retire the Tk GUI and the poster backfill; the web app is the
+only writer from then on
+(the external Tk app included). New imports fill the 12 extra columns the real CSV has.
 
 ```
-  movie-search.py (Tk GUI)         backfill_posters.py (CLI)
-  ┌──────────────────────┐         ┌──────────────────────┐
-  │ list_job / save_job  │         │ fetch_poster_path    │
-  │ build_row  (untested)│         │ save_checkpoint      │
-  │ Tk widgets @ import  │         │ main (tested)        │
-  └─────────┬────────────┘         └─────────┬────────────┘
-            │  add_row_if_new                │  read + rewrite_catalogue
-            ▼                                ▼
-  ┌──────────────────────────────────────────────────────────┐
-  │ catalogue_io.py  read · append · rewrite · TMDB session  │
-  └───────────────┬──────────────────────────┬───────────────┘
-                  ▼                          ▼
-           src/movies.csv  ◀── same file ──  server (Node)
+  TODAY                                        AFTER P1.5 + P1.6
+  movie-search.py   backfill_posters.py
+        │                  │                   (Python tools gone)
+        ▼                  ▼
+  ┌─────────────────────────────┐
+  │ catalogue_io.py             │
+  └──────────────┬──────────────┘
+                 ▼
+          src/movies.csv ◀── server            src/movies.csv ◀── server only
+          30 columns         writes 18         30 columns         writes all it can
 ```
 
 ---
+
+## Review 2026-12-08: which Batch B ideas stay
+
+Checked against the code, the real CSV (1989 rows, 30 columns) and what Batch A shipped in 0.13.0.
+The web app now does what these tools were for: search by title/actor/director/year, import with
+keywords, and **Refresh from TMDB**, which fills blank cells of stored columns.
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 testable `movie-search.py` | removed | The script is being retired (P1.5) |
+| P1.2 Python backups | removed | No Python rewrites are left after P1.5 |
+| P1.3 generalised backfill | removed | Refresh from TMDB already fills blank `Keywords/Tags` (713 rows), `Poster URL` (30), `Release Date` (17) from the UI, with one rewrite and a backup |
+| P1.4 "In catalogue" in the Tk list | removed | Tk GUI retired |
+| **P1.5 retire the Python tools** | **new, kept** | Owner decision; removes a second implementation of every CSV rule |
+| **P1.6 fill the extra columns** | **new, kept** | Owner decision; 12 columns stop at the old rows today |
+| P2.1 CLI bulk import | removed | Batch A's review already dropped bulk import: movies are added one at a time |
+| P2.2 write through the server | removed | Only made sense with P2.1; it also cites `API_TOKEN`/`READ_ONLY`, which were dropped |
+| P2.3 catalogue doctor | removed | The real CSV has 0 duplicate ids, 0 padded ids; the server already normalises `N/A`/`Language` on read |
+| P2.4 shared conformance fixtures | removed | One implementation after P1.5: nothing to keep in step |
+| P2.5 TMDB request policy | removed | It was about Python's `requests` session |
+| P2.6 reproducible, audited deps | removed | No Python dependencies after P1.5. Sections that point here (`requirements`, package-lock P1.2, Batch O P1.4) lose their Python half |
+| P2.7 audit log | removed | Lapsed with the audit log (Batch A review) |
+| P3.1 faster backfill | removed | Backfill retired |
+| P3.2 verify posters | removed | Refresh from TMDB rewrites `Poster URL` for the rows you pick |
+| P3.3 Tk search parity | removed | Tk GUI retired |
+| P3.4 drop `python-dotenv` | removed | No Python tools left to use it |
+| P3.5 `MOVIES_CSV` override | kept, server only | Batch C P1.1 (hermetic e2e), `.env.example` and `.gitignore` all need it |
+| P3.6 language list from TMDB | removed | Tk GUI retired |
 
 ## P1 — worth doing next
 
-### P1.1 Make `movie-search.py` testable, then test it
-Importing it has side effects: it runs `load_dotenv()`, raises `SystemExit` without a key, and
-builds `tk.Tk()` plus every widget at module level. The hyphenated file name also can't be
-imported as a module. As a result, `list_job`, `scan_title_pages`, `save_job` and `build_row`
-(paging, the language scan, partial-save outcomes, the "never store a partial row" rule) have
-**zero tests**. They are exactly the parts with history (B79–B93).
-- Move the pure logic into `movie_search_core.py` (takes `tmdb` as an argument). Leave
-  `movie-search.py` as a thin Tk shell that builds the window in `main()`.
-- Tests: the scan stops at 20 matches / last page / 10 pages; a failed page keeps earlier pages;
-  save with a missing credits/keywords part → `failed`, nothing written; a write error stops the
-  save and reports what was saved; `build_row` from fixtures.
-- It unblocks P2.1 / P2.2 (CLI import), which reuse the same core.
+### P1.5 Retire the Python tools — ✅ Done
+*Implemented 2026-12-08 (`retire-python-tools`).*
+`movie-search.py`, `backfill_posters.py` and `catalogue_io.py` re-implement the server's CSV rules
+(header layout, BOM/EOL, formula guard, `join_names`, fingerprint checks, row builder) and need
+parity tests to stay equal. The web app covers their jobs now.
+- Delete: the three scripts, `tests/python/`, `requirements.txt`, `requirements-dev.txt`,
+  `server/__tests__/printImportRow.ts` (it exists only for `WriterParityTests`), and CI's `ruff`
+  and `python -m unittest` steps (plus the Python setup step, if nothing else uses it).
+- Update: README (tool sections, setup, the column mapping table's "writers"), `CLAUDE.md`
+  (Stack test counts, Data, CI, the `catalogue_io.py` block), `features.txt`,
+  `BUG_BACKLOG.md` §6 rows 4, 5, 82, and the `catalog-data-format` / `catalog-persistence` specs
+  where they name three writers or "another writer (`movie-search.py`…)".
+- Keep in the server: reload-if-changed, fingerprints and `CatalogueChangedError`. Hand edits and
+  Excel still change the file under it.
+- What is lost: the language-filtered scan and saving several results from one listing. If
+  either is missed later, add it to the Add Movie modal instead.
+- Delete outright, no `legacy/` folder (decided 2026-12-08); git history keeps the scripts.
+- Lands after P1.6 (decided 2026-12-08), so the app can fill every column before the tools go.
+- Moot afterwards: the whole `requirements.txt` IDEAS section, `.env.example` P2.4 (two `.env`
+  parsers), and the Python halves of package-lock P1.2 and Batch O P1.4.
 
-### P1.2 Python rewrites keep the same backups as the server
-Batch A's `catalogue-safety-net` adds a ring of 5 backups in `src/.backups/` before every
-*server* rewrite. The Python tools rewrite the whole file too: `backfill_posters` checkpoints
-every 100 rows, and `add_row_if_new` rewrites when it migrates the header. Those rewrites would
-bypass the backups.
-- `rewrite_catalogue` copies the current file into the same `.backups/` ring (same naming and
-  pruning rule) before its temp write. A failed backup means no rewrite.
-- A shared-rule test checks the backup folder name, count and filename pattern match the server
-  (like the column and formula-prefix parity tests).
+### P1.6 Import and Refresh fill the columns the file already has — ✅ Done
+*Implemented 2026-12-08 (`import-extended-columns`); `Date Added` stays local time.*
+The real CSV has 30 columns; `buildImportRow` produces 18. The other 12 come from a separate,
+richer Tk app outside the repo (`G:\Anaconda 2\Machine Learning\AllEntertainment\movie-search.py`
++ `movie_search/movie_library.py`, read 2026-12-08). `src/movies.csv` is a byte-identical copy of
+that app's `movies.csv` (last written 2026-12-01). Rows added by the app leave them blank, and Refresh from TMDB can't fill them
+because the fetched row has no such keys.
 
-### P1.3 Generalise backfill: fill any blank TMDB column, not only posters
-After `import-keywords-parity`, every row added earlier has an empty `Keywords/Tags`. Old rows
-also lack `Release Date`, or still have legacy `N/A` cells that read as empty. The backfill
-machinery (checkpoints that re-read and merge by id, 401 stop, Ctrl+C save) is already the hard
-part.
-- `backfill.py --columns poster,keywords,release-date,runtime,…` fills only cells that are
-  blank (or legacy `N/A`), using `append_to_response=credits,keywords` and the same row builder
-  as `movie-search` / the server import, so the values are identical.
-- It keeps `backfill_posters.py` as a thin alias (`--columns poster`) for the README and muscle
-  memory.
-- Never overwrites a non-empty cell. Refreshing stale values is the server's `Refresh from TMDB`
-  (`catalogue-maintenance-ops`).
+| Column | Blank rows | TMDB source | Stored format (from the file) |
+|---|---|---|---|
+| `IMDb ID` | 67 | details `imdb_id` | `tt0076752` |
+| `Original Title` | 2 | details `original_title` | text |
+| `Overview` | 20 | details `overview` | text |
+| `Tagline` | 928 | details `tagline` | text |
+| `Collection` | 1361 | details `belongs_to_collection.name` | `James Bond Collection` |
+| `Spoken Languages` | 54 | details `spoken_languages[].english_name` | names, `, `-joined |
+| `Writer` | 253 | `credits.crew` (writing jobs) | names, `, `-joined |
+| `Music Director` | 190 | `credits.crew` (`Original Music Composer`) | names, `, `-joined |
+| `Trailer URL` | 647 | `videos` (YouTube, type Trailer) | `https://www.youtube.com/watch?v=…` |
+| `Certification` | 284 | `release_dates` | `UA (IN)`, else `PG-13 (US)` |
+| `Streaming (IN)` | 428 | `watch/providers` → `IN.flatrate` | provider names, `, `-joined |
+| `Date Added` | 1968 | none: the import time | `2026-12-01 19:28` (local) |
 
-### P1.4 Mark results already in the catalogue
-The web Add Movie shows "Added" for results already in the catalogue (`alreadyImported`); the
-Tk list doesn't. Users only find out from a "Duplicate Entry" dialog after a full TMDB fetch.
-- Read the catalogue's id set once per listing, through the existing read helper, and add an
-  "In catalogue" column. Skip those ids on Save without fetching them, and report them as
-  "Already in the CSV".
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 Command-line bulk import (the real "bulk/offline" use case)
-`movie-search.py` is kept for "bulk/offline use", but a Treeview where you select rows by hand
-isn't a bulk tool.
-- `python -m movietools import ids.txt` (TMDB ids, one per line), `--titles titles.txt` (best
-  match by title + optional year, with a confirmation table), and `--imdb export.csv`
-  (IMDb/Letterboxd exports, mapped through TMDB `/find/{imdb_id}?external_source=imdb_id`).
-- It reuses the P1.1 core, `add_row_if_new`, and the 5-worker fetch pool, and ends with the
-  same added/duplicate/failed summary. `--dry-run` prints the rows without writing.
-
-### P2.2 Go through the server when it's running (single writer)
-Most of the concurrency machinery (fingerprints, re-reads, the coming lock) exists because two
-programs write one file. If `GET http://127.0.0.1:5000/api/health` answers, the tools could send
-`POST /api/tmdb/import` (and the server's bulk routes) instead of touching the file. The server
-then stays the only writer and its memory never goes stale. Direct file writes remain the
-fallback when no server is up.
-- It must handle `server-access-control` (`API_TOKEN` from `.env`; `READ_ONLY` → say so and
-  stop) and match the outcomes (`201` added, `409` duplicate).
-- Trade-off: two code paths. It only makes sense together with P2.1.
-
-### P2.3 Catalogue doctor: `python -m catalogue_io check [--fix]`
-One report of everything the loaders quietly tolerate:
-- duplicate / empty `Movie ID`s (Batch A P1.4), ids with surrounding spaces (backfill would
-  request `/movie/ 42`)
-- legacy `N/A` cells, upper-case `Language` codes, ISO country codes instead of names, comma
-  lists with blanks or stray spaces
-- rows with stray cells past the header (dropped on the next rewrite!), blank header columns
-- values missing their formula guard, or with a doubled `''`
-`--fix` applies only the safe normalisations (the ones the server already does on read), after a
-backup (P1.2), and prints a diff summary. It is useful before a first in-app delete, which would
-otherwise persist these fixes silently.
-
-### P2.4 Shared conformance fixtures for Node and Python
-Parity is tested piecemeal (columns, formula prefixes, `join_names`). A single
-`tests/conformance/cases.json` with input bytes as **base64** (so `core.autocrlf` can't touch
-them), an operation (`read` / `append row` / `rewrite`) and expected bytes or rows would be run by
-both `node:test` and `unittest`. It covers BOM, CRLF, blank header cells, a missing trailing
-newline, stray cells, formula escaping, `N/A`, duplicate headers. A new rule is then tested on
-both sides by adding one case.
-
-### P2.5 TMDB request policy parity with the server
-- Python's `urllib3.Retry(total=3, backoff_factor=2)` with a `timeout=10` per attempt has no
-  overall deadline, and by default honours `Retry-After` up to 120 s. One request can stall the
-  GUI's busy state for minutes. The server caps it at 15 s and fails at once on a long
-  `Retry-After`. Mirror that: an overall deadline with `respect_retry_after_header` plus a cap.
-- The `User-Agent: Mozilla/5.0` impersonates a browser; the server sends `movie-dash`. Use an
-  honest, shared value.
-- Support `TMDB_READ_ACCESS_TOKEN` (bearer header, no `api_key` in URLs), like the server's
-  `tmdb-client-resilience`.
-
-### P2.6 Reproducible, audited Python dependencies
-`requirements.txt` is unpinned (`requests`, `python-dotenv`), and CI installs whatever is latest
-on every run. `npm audit` gates CI, but nothing audits the Python side. The `tuple | None`
-annotations need Python ≥ 3.10, which is stated nowhere.
-- Add a `pyproject.toml` (`requires-python = ">=3.10"`, deps with lower bounds, ruff config
-  moved there), a hashed lock file (`pip-compile --generate-hashes`) used by CI, and a
-  `pip-audit` step next to `npm audit`.
-
-### P2.7 Python writes join the audit log
-`catalogue-safety-net` logs server imports, deletes and restores to `movies.audit.log`. Python
-appends and checkpoints should add the same JSON lines (`tool: "movie-search"` /
-`"backfill"`), so "where did this row come from?" has one answer.
+- One request still: add `videos,release_dates,watch/providers` to
+  `append_to_response=credits,keywords`. A missing or malformed part leaves its columns blank,
+  like credits/keywords today.
+- No format change and no new rule: append already maps by header name and drops keys the file
+  lacks, so a file without these columns (the template) is unaffected, and `mergeRefreshed`
+  already keeps a stored value when the fetched one is blank.
+- `Date Added` is set on import only; Refresh must never touch it (give `mergeRefreshed` a
+  "never overwrite" list, or leave the key out of refreshed rows).
+- Many blanks are real ("no collection", "no tagline"), so the blank counts won't reach 0.
+- **Exact rules, from `movie_library.py` `new_fields()`** (copy these; test against stored rows):
+  - `Overview`: whitespace runs collapsed to one space (one line).
+  - `Writer`: crew with job in `Screenplay, Writer, Story, Dialogue, Author, Novel`; names
+    de-duplicated in crew order, **first 3**.
+  - `Music Director`: crew with job in `Original Music Composer, Music, Music Director,
+    Composer`; same de-dupe, first 3.
+  - `Spoken Languages`: `english_name`, else `name`, `, `-joined.
+  - `Trailer URL`: YouTube videos with a key, sorted type `Trailer` first, then `official`
+    first; the first one. `''` if none.
+  - `Certification`: release dates for `IN`, else `US`; the first non-blank `certification`,
+    trimmed, written `"<cert> (<country>)"`.
+  - `Streaming (IN)`: `watch/providers` → `IN` → `flatrate`, then `free`, then `ads`; provider
+    names de-duplicated. No rent/buy.
+  - `Date Added`: local time, `%Y-%m-%d %H:%M`, on save only.
+  - Names in the list columns must still go through `joinNames` (comma → space); the external
+    app doesn't do that, and it has no formula guard either.
+- **The external app is the source of the legacy `N/A` cells**, and still writes them: a missing
+  director, year, runtime, revenue etc. is stored as `N/A`. The server already reads `N/A` as
+  blank, so nothing breaks, but new rows from that app keep arriving with them.
+- **A brand-new file gets all 30 columns** (decided 2026-12-08), in the real CSV's order, where
+  today it gets `CATALOGUE_COLUMNS` + `Keywords/Tags`. `public/movies.template.csv` gains the
+  columns too, and the tests that pin the new-file header change with it. `CATALOGUE_COLUMNS`
+  itself stays the list of columns the UI reads (the `Movie` type), unless the drawer starts
+  showing the new ones.
+- Out of scope here: showing any of them in the app (the drawer could show overview, tagline,
+  trailer, certification). Batch H P1.1 "The drawer hides data the catalogue has" is that idea.
 
 ---
 
 ## P3 — nice to have / speculative
 
-### P3.1 Faster backfill
-It fetches one row at a time with a 50 ms sleep, so a few thousand rows take many minutes. A
-4-worker pool (TMDB allows about 40 req/s), `--limit N`, and `--dry-run` (report what would be
-filled) would help, keeping the checkpoint rule.
-
-### P3.2 Verify posters still exist
-`backfill --verify-posters`: `HEAD` each stored poster URL and re-fetch `poster_path` for ones
-that 404 (TMDB replaces images, and the web UI then shows the fallback forever).
-
-### P3.3 Tk search parity with the web modal
-Add a release-year field (the web modal has one, passed as `primary_release_year`), pick the
-person when a name is ambiguous, search by director (both mirror Batch A
-`tmdb-search-and-images`), and add a poster thumbnail column. A bounded `details_cache` (it
-grows for the whole session today).
-
-### P3.4 Drop `python-dotenv` (stdlib-only tools)
-`.env` parsing for one key is a few lines (or `os.environ` only). That leaves `requests` as the
-single runtime dependency, or none if the TMDB calls move to `urllib.request` plus a small retry
-loop.
-- *(From `requirements` P3.2.)* A stdlib `.env` reader should parse exactly the subset Node's
-  `process.loadEnvFile` reads (`.env.example` P2.4), which removes the two-parsers drift by
-  construction. Trade-off: the hand-written retry loop vs urllib3's, which is well tested.
-
-### P3.5 `MOVIES_CSV` override, shared with the server
-Let all three tools and the server read an optional `MOVIES_CSV` path. Running against a copy
-(`MOVIES_CSV=/tmp/try.csv python backfill.py`) becomes safe and easy; today `CSV_PATH` is fixed
-to `src/movies.csv`.
+### P3.5 `MOVIES_CSV` override — ✅ Done
+*Implemented 2026-12-08 (`movies-csv-path`). Batch C P1.1, `.env.example` P3.1 and `.gitignore` P1.2 can build on it.*
+Let the server read an optional `MOVIES_CSV` path; today it is fixed to
+`process.cwd()/src/movies.csv`. Running against a copy becomes safe and easy.
 - *(From `.env.example` P3.1, `.gitignore` P1.2.)* The same variable lets the catalogue live
   outside the repo (a `data/` dir or anywhere), which is also safer than a gitignored file inside
   it. Document it in `.env.example`.
-
-### P3.6 Language list from TMDB
-`LANGUAGES` is a hardcoded list of 15. It could come from TMDB `/configuration/languages`
-(cached), or at least share the web app's `getLanguageName` table so the names match.
+- Batch C P1.1 (hermetic e2e server on a copy of the template) needs it.
+- The backups folder (`.backups/` beside the file) and the raw download follow the path for free:
+  both derive from `csvPath`.
 
 ## Open questions (Batch B)
-- P1.3: one `backfill.py` with `--columns`, or keep separate scripts per column?
-- P2.1 vs Tk GUI: keep both, or retire the Tk GUI once the CLI and the web modal cover its uses?
-- P2.2: worth the second code path, or rely on the shared lock?
+- **Decided 2026-12-08: the web app is the only writer from now on.** P1.6 is required. The
+  external Tk app's `movies.csv` is no longer copied into `src/` (a copy would overwrite the web
+  app's adds and deletes). Not carried over, and not planned: its browse lists (Top Rated,
+  Hidden Gems…), "Surprise me" and "More like this". Propose them for the Add Movie modal if
+  they are missed.
+- ~~P1.6: `Date Added` local time or UTC / ISO?~~ Decided 2026-12-08: local time, the form the
+  stored rows already use, so the column stays one format.
 
 ---
 ---
@@ -1143,8 +885,8 @@ text says which ("Genre: all of Action, Comedy").
 
 ### P2.5 A data-quality filter
 "Missing: poster / director / runtime / revenue / rating / release date", plus "duplicate id"
-when Batch A P1.4 lands. It answers "what needs fixing?" inside the app, and pairs with Batch B's
-`backfill --columns` and Batch A's `Refresh from TMDB` (select the filtered rows → refresh). The
+when Batch A P1.4 lands. It answers "what needs fixing?" in the app, and pairs with
+Batch A's `Refresh from TMDB` (select the filtered rows → refresh). The
 0 = unknown rules already define "missing" for each field.
 
 ### P2.6 Helpful empty results
@@ -1330,7 +1072,7 @@ plain text fields first.
 Choose all columns or visible columns only (P2.6), filtered rows or the whole catalogue, and
 CSV, TSV (copy to clipboard for pasting into a sheet) or JSON. Add the date to the filename
 (`movies-filtered-42-2026-12-03.csv`). Optionally offer a **Letterboxd-compatible** CSV
-(`Title, Year, tmdbID`) to move a list into Letterboxd, the mirror of Batch B's import idea.
+(`Title, Year, tmdbID`) to move a list into Letterboxd (Batch B's matching import idea was removed on review 2026-12-08).
 - "Export for spreadsheets" (today's: formula guard, BOM) vs "Export raw data" (no `'` guard, no
   BOM). The guard is right for Excel/Sheets, but pandas, scripts and other apps read the
   apostrophe as part of the value ("'-Ism"). The stored file keeps the guard either way.
@@ -2547,7 +2289,7 @@ is specific to its own module. Numbering is unchanged, so old references still r
 |---|---|---|
 | TMDB status in `/api/health`, key check at boot, masked config log | Batch A P2.3 | `.env.example` P2.2 |
 | TMDB v4 bearer token | Batch A P2.6 | `.env.example` P2.3 (B P2.5 already pointed there) |
-| Stdlib-only Python tools (no `python-dotenv` / `requests`) | Batch B P3.4 | `requirements` P3.2 |
+| Stdlib-only Python tools (no `python-dotenv` / `requests`) | Batch B P3.4 (removed on review 2026-12-08) | `requirements` P3.2 |
 | Catalogue path override (`MOVIES_CSV`) | Batch B P3.5 | `.env.example` P3.1 bullet, `.gitignore` P1.2 option |
 | About / diagnostics / "What's new" panel | Batch D P3.6 | `features.txt` P3.1 |
 | One catalogue column schema (+ shipped data dictionary) | Batch K P2.2 | template P2.4 |
@@ -2847,8 +2589,8 @@ Today the knowledge is split three ways: the parsers in `bootstrap.ts`, the comm
 
 ### P2.2 Show the effective config at boot (secrets masked)
 **→ Merged into Batch A P2.3** (TMDB status in `/api/health`, key check at boot, plus the masked
-config line). The "run it first" command is Batch B P2.3's doctor: extend it to check the key, the
-port and the CSV, and expose it as `npm run doctor`.
+config line). A "run it first" command (`npm run doctor`) would check the key, the
+port and the CSV; Batch B P2.3's catalogue doctor was removed on review 2026-12-08.
 
 ### P2.3 Accept the v4 Read Access Token (Bearer)
 **→ Merged into Batch A P2.6** (v4 bearer token). What this section adds: `.env.example`
@@ -3050,6 +2792,8 @@ repo directory.
 
 # IDEAS — `requirements.txt` / `requirements-dev.txt`
 
+> **Moot since 2026-12-08:** both files were deleted with the Python tools (`retire-python-tools`). Kept for history only. The same applies to `.env.example` P2.4 and the Python halves of package-lock P1.2 and Batch O P1.4.
+
 Scope: the Python dependency files. `requirements.txt` is 2 unpinned lines (`requests`,
 `python-dotenv`). `requirements-dev.txt` is 3 comment lines plus `ruff==0.17.3`. Neither is in the
 §6 tracker. Explored 2026-12-04; nothing implemented. **(verify)** = checked locally.
@@ -3130,9 +2874,8 @@ cached, isolated env on the fly. That means no venv step, no global install, and
 Python. `requirements.txt` stays for pip users, or gets generated from the headers.
 
 ### P3.2 Zero runtime dependencies
-**→ Merged into Batch B P3.4** (stdlib-only tools). That entry now also carries the
-"parse the same `.env` subset as Node" point. If it lands, `requirements.txt` becomes empty and
-most of this section (P1.1, P1.3, P3.1, P3.3) becomes moot.
+**Removed.** Was merged into Batch B P3.4 (stdlib-only tools), which the 2026-12-08 review
+dropped: it trades one small dependency for a hand-written `.env` parser and retry loop.
 
 ### P3.3 Generate the requirements from one source
 If `pyproject.toml` lands (Batch B), `requirements*.txt` become *outputs* (`uv export` /
@@ -4753,3 +4496,243 @@ tables here can go away (BUG_BACKLOG P2.3's Batch P adds the missing rows).
 - Commit it (P1.3)? If so, to `main`, or keep ideas on a side branch?
 - One file with an index (P1.4), or split per section (P2.1)?
 - Who ranks the global "Now" list (P1.1): you, or a first draft from me for you to edit?
+
+---
+---
+
+# ✅ Done
+
+Sections whose ideas are all implemented or dropped on review, moved here from the top.
+
+# IDEAS — Batch A · Server runtime
+
+Scope: `BUG_BACKLOG.md` §6 Batch A — rows 1 (`server/app.ts`), 2 (`server/server.ts`),
+3 (`server/tmdb.ts`), 69 (`server/bootstrap.ts`). All four are CR/SR/Fix ☑, so these are
+improvement ideas, not open bugs. Explored 2026-12-03. The six changes kept by the 2026-12-08
+review below are implemented (lint, server tests and targeted e2e pass; archived 2026-12-08, not yet
+committed); the ideas they cover are marked ✅ Done. Any other idea would go through
+`/opsx:propose` before any code.
+
+```
+            ┌──────────── server.ts (entry) ─────────────┐
+            │ loadEnvFile · parsePort · listen · shutdown│  ← bootstrap.ts
+            └──────────────────────┬─────────────────────┘
+                                   ▼
+ ┌──────────────────────────── createApp() (app.ts, 760 lines) ───────────────────────────┐
+ │ helmet · cors · compression · json · rateLimit                                          │
+ │ ┌───────────────┐   ┌──────────────────────────────┐   ┌─────────────────────────────┐ │
+ │ │ readiness mw  │──▶│ catalogue routes             │──▶│ in-memory store + op queue  │ │
+ │ └───────────────┘   │ GET list/:id · DELETE · POST │   │ load · append · rewrite     │ │
+ │                     └──────────────┬───────────────┘   └──────────────┬──────────────┘ │
+ │                                    ▼                                  ▼                │
+ │                       tmdb.ts (axios, retries)             src/movies.csv ◀── Python   │
+ │ static SPA + fallback · JSON 404 · error mw                              tools write too│
+ └─────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Review 2026-12-08: which Batch A changes stay
+
+Single-user, loopback-by-default app, ~2k rows. Checked against the code and the real CSV.
+
+| Change | Verdict | Status | Covers |
+|---|---|---|---|
+| `split-catalogue-store` | kept | ✅ implemented | P2.2, P3.9 |
+| `import-keywords-parity` | kept | ✅ implemented | P1.3 (1276/1989 rows have tags; in-app imports leave them blank) |
+| `tmdb-search-and-images` | kept | ✅ implemented | P3.4, poster sizes (P3.10 without a format change) |
+| `catalogue-safety-net` | trimmed | ✅ implemented | P1.1, P1.2 + raw download. Dropped P1.4 (0 duplicate / 0 empty ids in the CSV) and P2.7 audit log (nothing reads it) |
+| `catalogue-maintenance-ops` | trimmed | ✅ implemented | P3.5, bulk delete. Dropped bulk import (movies are added one at a time) |
+| `server-access-control` | trimmed | ✅ implemented | P3.1 Host allowlist only. Dropped P2.5 read-only/token (no multi-user deployment) |
+| `cross-process-catalogue-lock` | deleted | — | P3.2: guards a sub-ms gap; a second server on :5000 already fails at boot (`EADDRINUSE`) |
+| `live-catalogue-updates` | deleted | — | P2.1, P2.4: SSE + watcher + cache too heavy; refetch on window focus would do if ever needed |
+| `server-request-timing` | deleted | — | P3.8: no reported slowness to diagnose |
+| `tmdb-client-resilience` | deleted | — | P2.3, P2.6, P3.3, P3.7: search runs on Enter (cache adds little), breaker overkill for one user, a missing key already gets a clear `503` |
+
+Python Batch B P2.7 (Python writes join the audit log) lapses with the audit log.
+
+## P1 — worth doing next (data safety, writer consistency)
+
+### P1.1 Keep a backup before every full rewrite — ✅ Done
+*Implemented 2026-12-08 (`catalogue-safety-net`).*
+`DELETE` regenerates the whole CSV from parsed memory (`rewriteCsvFile`). That rewrite is lossy
+by design: blank header columns are dropped, stray cells past the header are dropped, legacy
+`N/A` becomes `''`, and `Language` is lower-cased. The file is the user's only copy (gitignored),
+and deletes can't be undone.
+- Before the first rewrite in a process (or every rewrite), copy the current file to
+  `movies.csv.bak` (or keep a ring of the last N in `src/.backups/`, gitignored).
+- Cheap: one `copyFile` inside the queue, before the temp-file write. It goes in the same
+  `catch → unlink` path.
+- Optional: `GET /api/movies.csv` streams the raw file so the UI can offer "Download backup".
+
+### P1.2 Undo for delete — ✅ Done
+*Implemented 2026-12-08 (`catalogue-safety-net`).*
+The server already returns the removed row. Add a restore route (`POST /api/movies/restore`
+with the row, or an id plus a short-lived server-side "trash" entry). The client could then show
+a few seconds of "Deleted X · Undo" in place of the Popconfirm-only flow.
+- The trash route is safer than accepting an arbitrary row body: the server keeps the last N
+  deleted rows in memory (or in `movies.deleted.csv`) and restore re-appends by id.
+- Re-append goes through the same `enqueue` + `reloadIfChanged` + `appendMovieToCsv` path, so it
+  gets the duplicate check for free.
+
+### P1.3 Import fills `Keywords/Tags` the way `movie-search.py` does — ✅ Done
+*Implemented 2026-12-08 (`import-keywords-parity`).*
+The two writers disagree: `movie-search.py:235` writes `"Keywords/Tags": join_names(keywords)`,
+but the in-app import leaves that column blank (`app.ts:663`, and
+`persistence.test.ts:358` asserts `''`). Rows look different depending on which tool added them.
+- Use one TMDB call: `/movie/{id}?append_to_response=credits,keywords`, which the Python save
+  already does. That gives the same data and halves the requests (two calls today).
+- Map `keywords.keywords[]` through `joinNames()` and write it only when the header has the
+  column (append is header-driven, so this works as-is).
+- It needs a `catalog-data-format` spec line, plus a Python test that checks both writers
+  produce the same keywords cell, like the existing `join_names` parity test.
+
+### P1.4 Detect duplicate `Movie ID` rows at load
+`loadCatalogue` rejects duplicate *headers* but not duplicate *ids*. A hand edit, or a Python
+append that races the server's fingerprint window, can leave two rows with one id. Then:
+- `DELETE` removes only the first `find()` match, so the movie "comes back" after refetch.
+- React list keys collide on the client.
+- Options: log a warning with the ids at load, have `DELETE` remove every row with that id, and
+  have `/api/health` report `duplicateIds: n`. Rows with an empty `Movie ID` are the same kind of
+  case, since they can never be deleted.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 Live catalogue updates (SSE)
+The Python tools write the CSV while the app is open. Today the UI only notices on the next
+`refetch()`. Add `GET /api/events` (Server-Sent Events) that sends `catalogueVersion` whenever it
+is bumped. The client refetches, and the ETag makes that a cheap `304` when nothing changed.
+- Trigger: an `fs.watch` on the CSV (debounced) runs `reloadForRead()`, plus the existing
+  `markWritten`.
+- `connect-src 'self'` already allows it. The compression middleware must not buffer the stream
+  (flush per event, or exclude the route).
+
+### P2.2 Split `app.ts` into store / routes / hosting — ✅ Done
+*Implemented 2026-12-08 (`split-catalogue-store`).*
+At 760 lines, `createApp` mixes the CSV store (load, fingerprint, queue, append, rewrite), the
+TMDB routes and the static hosting.
+```
+server/catalogueStore.ts   createCatalogueStore({ csvPath, fsHooks, logger })
+                           → { snapshot(), reloadForRead(), enqueue(), append(), rewrite(), drain() }
+server/routes/catalogue.ts DELETE / GET list / GET :id
+server/routes/tmdb.ts      search / import (needs store + TmdbClient)
+server/hosting.ts          static + SPA fallback
+server/app.ts              middleware wiring only
+```
+- The store becomes unit-testable without HTTP, and a future backend swap stays local to it.
+- `router.param('id', …)` removes the copied `!id || id.length > 32` check.
+
+### P2.3 Report TMDB readiness in `/api/health`; check the key at boot
+The client finds out the key is missing or invalid only when a search returns `503` or `502`.
+- `/api/health` → `{ status, movies, tmdb: 'missing' | 'ok' | 'invalid' | 'unknown' }`. The Add
+  Movie button can then be disabled with a tooltip that explains why.
+- At boot, if a key is set: one `GET /configuration`. On a 401, log "TMDB_API_KEY rejected"
+  once. Don't block startup on it.
+- *(From `.env.example` P2.2.)* At boot, also print one masked config line, for example
+  `HOST=127.0.0.1 PORT=5000 TMDB_API_KEY=set(…a3f9) CLIENT_ORIGIN=default TRUST_PROXY=off`,
+  and say which `.env` file was loaded.
+- *(From `.env.example` P1.1/P1.4.)* Treat the `.env.example` placeholder value as missing, and
+  name a pasted v4 `eyJ…` token as the wrong credential instead of reporting a plain `401`.
+
+### P2.4 Serialize and compress the list once per version
+Each `GET /api/movies` that isn't a `304` re-runs `JSON.stringify` and gzip over the whole
+catalogue. Cache `{ version, json, gzip }` and send the bytes straight away. This is small for
+today's catalogue size, but free once P2.1 makes refetches more frequent.
+- Also: use Express's `req.fresh` instead of `if-none-match === etag`. It handles lists
+  (`W/"a", W/"b"`) and `*`.
+
+### P2.5 Optional read-only mode / write token
+`dev:lan` and a `HOST=0.0.0.0` production deployment expose DELETE and import to the whole
+network.
+- `READ_ONLY=1`: mutation routes return `403` and `/api/health` reports it, so the UI hides
+  Add/Delete. Good for a demo or a family-TV deployment.
+- Or `API_TOKEN=…`: mutations require `Authorization: Bearer`. The UI asks once and keeps it in
+  sessionStorage.
+- This also raises the bar for DNS rebinding (see P3.1).
+
+### P2.6 TMDB v4 bearer token
+Support `TMDB_READ_ACCESS_TOKEN` sent as an `Authorization: Bearer` header. Then the credential
+never appears in a URL that a proxy, an AV inspection log, or an axios error message could
+record. Keep `api_key` as the fallback. `TmdbRequestError` redaction stays as defence in depth.
+- *(From `.env.example` P2.3, Batch B P2.5.)* Python's `requests` takes the same header, so both
+  sides change together.
+
+### P2.7 Audit log of mutations
+Append one JSON line per import or delete (`time, op, id, name, result`) to
+`src/movies.audit.log` (gitignored). It answers "where did film X go?", and P1.2's trash could
+read from it. Log rotation isn't needed at this scale.
+
+---
+
+## P3 — nice to have / speculative
+
+### P3.1 Host header allowlist (DNS-rebinding guard) — ✅ Done
+*Implemented 2026-12-08 (`server-access-control`).*
+Under `npm start`, port 5000 serves the SPA *and* the write API on one origin. A rebound domain
+pointing at 127.0.0.1 would be same-origin, with no CORS in the way. The 2026-11-04 security
+review scored this 3/10 and left it unfixed by decision (`BUG_BACKLOG.md:164`). Reopen only if
+LAN or production use grows. The fix is small: reject requests whose `Host` isn't
+`localhost`/`127.0.0.1`/`ALLOWED_HOSTS`, mirroring Vite's own host check.
+
+### P3.2 Shared lock file with the Python tools
+`catalogue_io` and the server accept a sub-millisecond gap between the fingerprint check and the
+write. A `movies.csv.lock` (O_EXCL create, holder pid, stale-lock timeout) held around each
+write, by both sides, would close that gap. The same pid file could warn at boot that "another
+server is already serving this catalogue" (the orphaned `tsx watch` gotcha).
+
+### P3.3 TMDB circuit breaker plus a small search cache
+- When TMDB is down, every search waits up to 15 s (`TMDB_DEADLINE_MS`). After N consecutive
+  failures, fail fast for about 30 s with `503 "TMDB unavailable"`.
+- An LRU with a TTL of a few minutes for `/search/*` and `/person/*/movie_credits`, so retyping
+  in the Add Movie modal doesn't spend requests.
+
+### P3.4 Better actor search — ✅ Done
+*Implemented 2026-12-08 (`tmdb-search-and-images`).*
+- Today it takes `results[0]` of `/search/person`. Ambiguous names pick the wrong person. Return
+  the top 3 people (name, known_for, profile) and let the modal choose.
+- Add search by director (`movie_credits.crew` with `job === 'Director'`).
+
+### P3.5 "Refresh from TMDB" — ✅ Done
+*Implemented 2026-12-08 (`catalogue-maintenance-ops`; on demand, no `Last Synced` column).*
+Votes, popularity and revenue go stale. Add `POST /api/movies/:id/refresh` (one row) or a
+throttled background "refresh oldest N" job that re-fetches and rewrites. It needs a
+`Last Synced` column, so it is a data-format change. Batch the work into one rewrite per run.
+
+### P3.6 Bulk operations — ✅ Done (bulk delete only)
+*Implemented 2026-12-08 (`catalogue-maintenance-ops`). Bulk import was dropped on review.*
+Bulk delete (one rewrite for N ids) and bulk import (a list of TMDB ids, run with limited
+concurrency, one queued append batch). Useful together with multi-select in `MovieTable`.
+
+### P3.7 Abort in-flight TMDB work on shutdown
+`SHUTDOWN_TIMEOUT_MS` (10 s) is shorter than `TMDB_DEADLINE_MS` (15 s), so a slow import can be
+force-exited. Pass a shutdown `AbortSignal` into `tmdb.get()` and answer `503` before the write
+is queued, so shutdown never cuts off half-finished work.
+
+### P3.8 Request timing / access log
+Add a `Server-Timing` header (stat, reload, tmdb, serialize) plus an opt-in `LOG_REQUESTS=1`
+access line. It makes "why is the list slow" answerable without a profiler.
+
+### P3.9 `id → row` index — ✅ Done
+*Implemented 2026-12-08 (`split-catalogue-store`).*
+Keep a `Map<Movie ID, Movie>` rebuilt on each load or write, used by `GET /:id`, delete,
+import's duplicate check and search's `alreadyImported` (the last of these runs
+`movies.some(...)` per result, 20 × n). Pairs with P1.4: building the map is where duplicates
+show up.
+
+### P3.10 Store `poster_path`, choose the size per view — ✅ Done (sizes only)
+*Implemented 2026-12-08 (`tmdb-search-and-images`): the size is chosen per view on the client; the stored `Poster URL` format is unchanged.*
+`Poster URL` hardcodes `w500`. Grid thumbnails could use `w185`/`w342`, which saves bandwidth on
+mobile. This is a data-format change: keep the full URL for compatibility and derive the size on
+the client by rewriting `/w500/`. The drawer's antd `Image` preview should request `original`
+(or `w780`) instead of the same `w500` file.
+
+---
+
+## Open questions
+- P1.1: one `.bak`, or a ring of N? Before every rewrite, or once per process?
+- P1.2: trash in memory only (lost on restart), or a `movies.deleted.csv` file?
+- P1.3: should the in-app import also *add* the `Keywords/Tags` column to a file that lacks it?
+  (Today append never adds columns.)
+- P2.5: read-only flag, token, or both?

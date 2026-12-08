@@ -7,7 +7,7 @@ Keeps a catalogue current and tidy at scale: refresh rows from TMDB, and delete 
 ## Requirements
 
 ### Requirement: Movies can be refreshed from TMDB
-`POST /api/movies/refresh` SHALL accept 1 to 50 movie ids, re-fetch each from TMDB and replace that row's TMDB-derived values with the fetched ones, keeping the row's position, its `Movie ID` and every column the import does not produce. A value TMDB returns as missing SHALL NOT replace an existing non-empty value. All refreshed rows SHALL be written in a single file rewrite, and the response SHALL report each id as `refreshed`, `not_found` (not in the catalogue or not on TMDB) or `failed`. Ids that fail SHALL leave their rows unchanged.
+`POST /api/movies/refresh` SHALL accept 1 to 50 movie ids, re-fetch each from TMDB and replace that row's TMDB-derived values with the fetched ones, the extended columns (`IMDb ID`, `Original Title`, `Overview`, `Tagline`, `Collection`, `Spoken Languages`, `Writer`, `Music Director`, `Trailer URL`, `Certification`, `Streaming (IN)`) included, keeping the row's position, its `Movie ID`, its `Date Added` and every column the import does not produce. A value TMDB returns as missing SHALL NOT replace an existing non-empty value. A refresh SHALL NOT add a column to the file. All refreshed rows SHALL be written in a single file rewrite, and the response SHALL report each id as `refreshed`, `not_found` (not in the catalogue or not on TMDB) or `failed`. Ids that fail SHALL leave their rows unchanged.
 
 #### Scenario: Vote average updated
 - **WHEN** a movie's stored vote average is 7.1, TMDB now reports 7.4, and the user refreshes it
@@ -24,6 +24,18 @@ Keeps a catalogue current and tidy at scale: refresh rows from TMDB, and delete 
 #### Scenario: Too many ids
 - **WHEN** 51 ids are sent
 - **THEN** the response is `400` and nothing is fetched
+
+#### Scenario: Blank extended columns are filled
+- **WHEN** a stored row has an empty `Trailer URL` and `Writer`, the file's header has both columns, TMDB has a trailer and writers for the movie, and the user refreshes it
+- **THEN** the stored row's `Trailer URL` and `Writer` are filled
+
+#### Scenario: Date Added is never changed
+- **WHEN** a row whose `Date Added` is `2026-12-01 19:28` is refreshed a week later
+- **THEN** its `Date Added` is still `2026-12-01 19:28`, and a row whose `Date Added` is empty stays empty
+
+#### Scenario: Streaming no longer offered
+- **WHEN** a movie has a stored `Streaming (IN)` value and TMDB now lists no Indian subscription, free or ad-supported provider
+- **THEN** the stored value is kept
 
 ### Requirement: Many movies can be deleted at once
 `POST /api/movies/bulk-delete` SHALL accept 1 to 200 ids, remove every row with those ids in a single file rewrite, and respond with the ids deleted and the ids not found. If the rewrite fails, no row SHALL be removed.

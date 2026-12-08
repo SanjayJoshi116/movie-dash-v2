@@ -4,7 +4,7 @@ const TMDB_BASE = 'https://api.themoviedb.org/3';
 
 export const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 export const TMDB_MAX_ATTEMPTS = 3;
-export const TMDB_RETRY_BACKOFF_MS = 500; // doubles each attempt: 500ms, 1000ms — mirrors movie-search.py's Retry(backoff_factor=2)
+export const TMDB_RETRY_BACKOFF_MS = 500; // doubles each attempt: 500ms, 1000ms
 const TMDB_ATTEMPT_TIMEOUT_MS = 10000;
 export const TMDB_DEADLINE_MS = 15000;
 
@@ -61,9 +61,8 @@ function defaultSleep(ms: number): Promise<void> {
 
 // Uses axios (Node's classic http/https core adapter), not the built-in fetch (undici) — on some
 // Windows setups undici's TLS stack gets reset mid-handshake by AV/proxy HTTPS inspection even
-// when the network is otherwise fine (curl and movie-search.py's requests/urllib3 are unaffected
-// since neither goes through undici). Retries network errors and 429/5xx on top, mirroring
-// movie-search.py's Retry(total=3, backoff_factor=2, status_forcelist=[429,500,502,503,504]).
+// when the network is otherwise fine (curl and Python's requests/urllib3 are unaffected
+// since neither goes through undici). Retries network errors and 429/5xx on top (3 attempts).
 //
 // The whole call, retries and waits included, is bounded by `deadlineMs`: each attempt's timeout
 // shrinks to the time left, and a wait that would reach the deadline fails the call instead.

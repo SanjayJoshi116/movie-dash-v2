@@ -27,7 +27,7 @@ export const FIXTURES = {
   basic: () => fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n'),
   bom: () => BOM + [HEADER, csvRow('1', 'One'), csvRow('2', 'Two')].join('\n') + '\n',
   noTrailingNewline: () => [HEADER, csvRow('1', 'One'), csvRow('2', 'Two')].join('\n'),
-  /** Stored in escaped form, the way sanitizeCsvValue()/movie-search.py write it. */
+  /** Stored in escaped form, the way sanitizeCsvValue() writes it. */
   formulaValues: () => [HEADER, csvRow('1', "'+1"), csvRow('2', "'-Ism"), csvRow('3', 'Plain')].join('\n') + '\n',
   empty: () => '',
 } as const;
@@ -182,19 +182,74 @@ export function tmdbDetails(id: number, overrides: Record<string, unknown> = {})
     vote_average: 7.5,
     vote_count: 100,
     poster_path: '/p.jpg',
-    // The import asks for these in the same request (append_to_response=credits,keywords).
+    imdb_id: 'tt0000001',
+    original_title: `Original ${id}`,
+    overview: 'A crew plans\n  one last   job.',
+    tagline: 'One last job.',
+    belongs_to_collection: { id: 1, name: 'Heist Collection' },
+    spoken_languages: [{ english_name: 'English', name: 'English' }, { english_name: '', name: 'Français' }],
+    // The import asks for these in the same request (TMDB_APPEND in server/tmdbRow.ts).
     credits: TMDB_CREDITS,
     keywords: TMDB_KEYWORDS,
+    videos: TMDB_VIDEOS,
+    release_dates: TMDB_RELEASE_DATES,
+    'watch/providers': TMDB_PROVIDERS,
     ...overrides,
   };
 }
 
 export const TMDB_CREDITS = {
   cast: [{ name: 'Actor One' }, { name: 'Actor Two' }],
-  crew: [{ name: 'Some Director', job: 'Director' }],
+  crew: [
+    { name: 'Some Director', job: 'Director' },
+    { name: 'Writer One', job: 'Screenplay' },
+    { name: 'Writer Two', job: 'Story' },
+    { name: 'A Composer', job: 'Original Music Composer' },
+  ],
 };
 
 export const TMDB_KEYWORDS = { keywords: [{ name: 'heist' }, { name: 'new york' }] };
+
+export const TMDB_VIDEOS = {
+  results: [
+    { site: 'YouTube', key: 'teaser1', type: 'Teaser', official: true },
+    { site: 'YouTube', key: 'fanmade', type: 'Trailer', official: false },
+    { site: 'YouTube', key: 'official1', type: 'Trailer', official: true },
+    { site: 'Vimeo', key: 'vimeo1', type: 'Trailer', official: true },
+  ],
+};
+
+export const TMDB_RELEASE_DATES = {
+  results: [
+    { iso_3166_1: 'US', release_dates: [{ certification: 'PG-13' }] },
+    { iso_3166_1: 'IN', release_dates: [{ certification: '' }, { certification: ' UA ' }] },
+  ],
+};
+
+export const TMDB_PROVIDERS = {
+  results: {
+    IN: {
+      flatrate: [{ provider_name: 'Netflix' }],
+      free: [{ provider_name: 'Free Service' }, { provider_name: 'Netflix' }],
+      rent: [{ provider_name: 'Rent Store' }],
+    },
+    US: { flatrate: [{ provider_name: 'US Only' }] },
+  },
+};
+
+/** What the canned details store in the extended columns (see tmdbDetails). */
+export const EXTENDED_VALUES: Record<string, string> = {
+  'IMDb ID': 'tt0000001',
+  'Overview': 'A crew plans one last job.',
+  'Collection': 'Heist Collection',
+  'Music Director': 'A Composer',
+  'Writer': 'Writer One, Writer Two',
+  'Tagline': 'One last job.',
+  'Spoken Languages': 'English, Français',
+  'Trailer URL': 'https://www.youtube.com/watch?v=official1',
+  'Certification': 'UA (IN)',
+  'Streaming (IN)': 'Netflix, Free Service',
+};
 
 export type StubRoute = unknown | Error | ((params: Record<string, string>) => unknown);
 
@@ -203,8 +258,8 @@ export interface StubTmdb extends TmdbClient {
 }
 
 /**
- * TMDB client stub. Unknown `/movie/:id` paths fall back to canned details (credits and keywords
- * included, as the import's append_to_response asks), so imports work for any id unless a route
+ * TMDB client stub. Unknown `/movie/:id` paths fall back to canned details (credits, keywords,
+ * videos, release dates and providers included, as the import's append_to_response asks), so imports work for any id unless a route
  * overrides them. An Error value is thrown; a function is called with the params. `delayMs` keeps requests in flight (for races).
  */
 export function stubTmdb(routes: Record<string, StubRoute> = {}, delayMs = 0): StubTmdb {

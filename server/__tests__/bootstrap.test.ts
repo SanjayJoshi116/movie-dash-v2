@@ -6,9 +6,13 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import express from 'express';
 import {
   ConfigError, DEFAULT_PORT, installShutdown, listen, loadEnvFile, parseAllowedHosts, parsePort, resolveAllowedHosts,
+  resolveCsvPath,
 } from '../bootstrap';
 import { deferred, errnoError as errno, sleep as tick } from './helpers';
 
@@ -35,6 +39,74 @@ describe('parsePort', () => {
       assert.throws(() => parsePort(bad), (err: unknown) => err instanceof ConfigError && err.message.includes(`"${bad}"`));
     });
   }
+});
+
+describe('resolveCsvPath', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'movie-dash-csvpath-'));
+  fs.mkdirSync(path.join(cwd, 'data'));
+  fs.writeFileSync(path.join(cwd, 'data', 'movies.csv'), 'Movie ID\n', 'utf8');
+  const isConfigError = (...parts: string[]) => (err: unknown) =>
+    err instanceof ConfigError && parts.every((p) => err.message.includes(p));
+
+  it('unset, blank or whitespace: src/movies.csv under the working directory, unchecked', () => {
+    const neverStat = () => { throw new Error('the default path must not be checked'); };
+    for (const raw of [undefined, '', '   ']) {
+      assert.equal(resolveCsvPath(raw, cwd, neverStat), path.join(cwd, 'src', 'movies.csv'));
+    }
+  });
+
+  it('a relative path is resolved against the working directory', () => {
+    assert.equal(resolveCsvPath(' data/movies.csv ', cwd), path.join(cwd, 'data', 'movies.csv'));
+  });
+
+  it('an absolute path is used as given', () => {
+    const file = path.join(cwd, 'data', 'movies.csv');
+    assert.equal(resolveCsvPath(file, path.join(cwd, 'elsewhere')), file);
+  });
+
+  it('a file that does not exist yet is accepted when its folder exists', () => {
+    assert.equal(resolveCsvPath('data/new.csv', cwd), path.join(cwd, 'data', 'new.csv'));
+  });
+
+  it('a directory is a ConfigError naming the value', () => {
+    assert.throws(() => resolveCsvPath('data', cwd), isConfigError('"data"', 'is a directory'));
+  });
+
+  it('a missing folder is a ConfigError naming the folder', () => {
+    assert.throws(() => resolveCsvPath('nope/movies.csv', cwd), isConfigError(path.join(cwd, 'nope'), 'does not exist'));
+  });
+
+  it('a folder that is really a file is a ConfigError, on the real file system', () => {
+    assert.throws(() => resolveCsvPath('data/movies.csv/x.csv', cwd), isConfigError(path.join(cwd, 'data', 'movies.csv'), 'not a folder'));
+  });
+
+  it('a folder that is really a file is a ConfigError whether stat says ENOENT (Windows) or ENOTDIR (POSIX)', () => {
+    for (const code of ['ENOENT', 'ENOTDIR']) {
+      assert.throws(() => resolveCsvPath('data/movies.csv/x.csv', cwd, (p) => {
+        if (p.endsWith('x.csv')) throw errno(code);
+        return { isDirectory: () => false };
+      }), isConfigError('not a folder'), code);
+    }
+  });
+
+  it('a missing folder under ENOTDIR is reported as missing', () => {
+    assert.throws(() => resolveCsvPath('nope/movies.csv', cwd, () => { throw errno('ENOTDIR'); }), isConfigError('does not exist'));
+  });
+
+  it('messages quote the trimmed value', () => {
+    assert.throws(() => resolveCsvPath('  data  ', cwd), (err: unknown) =>
+      err instanceof ConfigError && err.message.includes('"data"') && !err.message.includes('"  data  "'));
+  });
+
+  it('another stat error is left for the catalogue load to report', () => {
+    const denied = () => { throw errno('EACCES'); };
+    assert.equal(resolveCsvPath('locked/movies.csv', cwd, denied), path.join(cwd, 'locked', 'movies.csv'));
+  });
+
+  it('a Windows drive path keeps its drive', { skip: process.platform !== 'win32' }, () => {
+    const ok = () => ({ isDirectory: () => false });
+    assert.equal(resolveCsvPath('C:\\Data\\movies.csv', cwd, ok), 'C:\\Data\\movies.csv');
+  });
 });
 
 describe('parseAllowedHosts', () => {

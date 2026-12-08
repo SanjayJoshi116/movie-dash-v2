@@ -104,4 +104,21 @@ describe('catalogue store', () => {
     assert.deepEqual(order, ['first', 'second']);
     await store.drain();
   });
+
+  // catalog-persistence "The catalogue file's location is configurable": everything derives from csvPath.
+  it('a catalogue under any file name keeps its backups and temp files beside it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'movie-dash-store-'));
+    dirs.push(dir);
+    const csvPath = path.join(dir, 'my films.csv');
+    fs.writeFileSync(csvPath, twoRows(), 'utf8');
+    const store = createCatalogueStore({ csvPath, logger: { log: () => undefined, error: () => undefined } });
+    await store.ready;
+    assert.equal(store.filePath, csvPath);
+    await store.enqueue((tx) => tx.rewrite([row('2', 'Two')]));
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['.backups', 'my films.csv']);
+    const [backup] = fs.readdirSync(path.join(dir, '.backups'));
+    assert.match(backup, /^my films\.\d{8}-\d{6}-\d{3}\.csv$/);
+    assert.equal(fs.readFileSync(path.join(dir, '.backups', backup), 'utf8'), twoRows());
+    await store.drain();
+  });
 });
