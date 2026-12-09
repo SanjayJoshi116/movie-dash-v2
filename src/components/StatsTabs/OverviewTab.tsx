@@ -6,6 +6,7 @@ import LineChart from '../Charts/LineChart';
 import ChartBlock from './ChartBlock';
 import { getCardStyle, CHART_PALETTE, CHART_PRIMARY, withAlpha } from '../../utils/chartTheme';
 import { groupByField, topNWithOther, isDrillableLabel, drillableLabelAt, continuousYears, splitNames } from '../../utils/statsHelpers';
+import { movieNumbers } from '../../utils/movieNumbers';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { getLanguageName } from '../../utils/languages';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -52,7 +53,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
   const intervalsRef = useRef<Record<string, ReturnType<typeof setInterval>>>({});
   const prevTargetsRef = useRef<StatsCounters | null>(null);
 
-  const validRuntimes   = useMemo(() => movies.map(m => parseFloat(m.Runtime)).filter(r => !isNaN(r) && r > 0), [movies]);
+  const validRuntimes   = useMemo(() => movies.map(m => movieNumbers(m).runtime).filter((r): r is number => r !== null), [movies]);
   const totalMovies     = useMemo(() => movies.length, [movies]);
   const avgRuntime      = useMemo(() => validRuntimes.length ? validRuntimes.reduce((a, b) => a + b, 0) / validRuntimes.length : 0, [validRuntimes]);
   const longestRuntime  = useMemo(() => validRuntimes.reduce((a, b) => Math.max(a, b), 0), [validRuntimes]);
@@ -78,8 +79,8 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
     let earliest: number | null = null;
     let latest: number | null = null;
     for (const m of movies) {
-      const y = parseInt(m['Release Year'], 10);
-      if (isNaN(y)) continue;
+      const y = movieNumbers(m).year;
+      if (y === null) continue;
       byYear.set(y, (byYear.get(y) ?? 0) + 1);
       if (earliest === null || y < earliest) earliest = y;
       if (latest === null || y > latest) latest = y;

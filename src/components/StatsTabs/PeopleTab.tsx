@@ -4,7 +4,8 @@ import type { ChartData } from 'chart.js';
 import HorizontalBarChart from '../Charts/HorizontalBarChart';
 import DoughnutChart from '../Charts/DoughnutChart';
 import ChartBlock from './ChartBlock';
-import { groupByField, topNWithOther, makeDoughnut, drillableLabelAt, parseVote, averagesBy, splitNames, topN, topAverages } from '../../utils/statsHelpers';
+import { movieNumbers } from '../../utils/movieNumbers';
+import { groupByField, topNWithOther, makeDoughnut, drillableLabelAt, averagesBy, splitNames, topN, topAverages } from '../../utils/statsHelpers';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { CHART_PALETTE, CHART_PRIMARY } from '../../utils/chartTheme';
@@ -45,7 +46,7 @@ const PeopleTab: React.FC<PeopleTabProps> = ({ movies }) => {
 
   const avgVoteByDirectorData = useMemo<ChartData<'bar'>>(() => {
     // Unrated films neither lower the average nor count toward MIN_FILMS.
-    const avgs = averagesBy(movies, (m) => (m.Director ? [m.Director] : []), (m) => parseVote(m['Vote Average']));
+    const avgs = averagesBy(movies, (m) => (m.Director ? [m.Director] : []), (m) => movieNumbers(m).vote);
     const top = topAverages(qualifying(avgs), 15);
     return {
       labels: top.map(([d]) => d),
@@ -54,7 +55,7 @@ const PeopleTab: React.FC<PeopleTabProps> = ({ movies }) => {
   }, [movies]);
 
   const avgVoteByActorData = useMemo<ChartData<'bar'>>(() => {
-    const avgs = averagesBy(movies, (m) => splitNames(m['Actors/Actresses']), (m) => parseVote(m['Vote Average']));
+    const avgs = averagesBy(movies, (m) => splitNames(m['Actors/Actresses']), (m) => movieNumbers(m).vote);
     const top = topAverages(qualifying(avgs), 15);
     return {
       labels: top.map(([a]) => a),

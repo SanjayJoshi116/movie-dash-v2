@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router';
 import { normalizePath } from '../utils/path';
-import { NAV_ITEMS } from './navItems';
+import { NAV_ITEMS, navTarget } from './navItems';
 
 // The theme's accent for the active item: darker on the light theme for contrast (B209).
 const ACCENT = 'var(--accent-text)';
@@ -32,7 +32,7 @@ const BottomNav: React.FC = () => {
         return (
           <Link
             key={item.to}
-            to={item.to}
+            to={navTarget(item, active, location)}
             aria-current={active ? 'page' : undefined}
             style={{
               flex: 1,

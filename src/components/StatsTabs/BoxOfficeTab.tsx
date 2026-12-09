@@ -3,7 +3,8 @@ import { Row, Col } from 'antd';
 import type { ChartData } from 'chart.js';
 import HorizontalBarChart from '../Charts/HorizontalBarChart';
 import ChartBlock from './ChartBlock';
-import { parseRevenue, formatRevenue, averagesBy, splitNames, topAverages } from '../../utils/statsHelpers';
+import { formatRevenue, averagesBy, splitNames, topAverages } from '../../utils/statsHelpers';
+import { movieNumbers } from '../../utils/movieNumbers';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { CHART_PALETTE, CHART_PRIMARY, CHART_POSITIVE, CHART_NEGATIVE } from '../../utils/chartTheme';
@@ -20,14 +21,14 @@ const BoxOfficeTab: React.FC<BoxOfficeTabProps> = ({ movies }) => {
 
   const topGrossingData = useMemo<ChartData<'bar'>>(() => {
     const top = [...movies]
-      .filter(m => parseRevenue(m['Box Office Revenue']) > 0)
-      .sort((a, b) => parseRevenue(b['Box Office Revenue']) - parseRevenue(a['Box Office Revenue']))
+      .filter(m => movieNumbers(m).revenue !== null)
+      .sort((a, b) => (movieNumbers(b).revenue ?? 0) - (movieNumbers(a).revenue ?? 0))
       .slice(0, 20);
     return {
       labels: top.map(m => m.Name),
       datasets: [{
         label: 'Box Office Revenue',
-        data: top.map(m => parseRevenue(m['Box Office Revenue'])),
+        data: top.map(m => movieNumbers(m).revenue ?? 0),
         backgroundColor: CHART_PALETTE[1],
       }],
     };
@@ -35,24 +36,21 @@ const BoxOfficeTab: React.FC<BoxOfficeTabProps> = ({ movies }) => {
 
   const topBudgetData = useMemo<ChartData<'bar'>>(() => {
     const top = [...movies]
-      .filter(m => parseRevenue(m['Budget']) > 0)
-      .sort((a, b) => parseRevenue(b['Budget']) - parseRevenue(a['Budget']))
+      .filter(m => movieNumbers(m).budget !== null)
+      .sort((a, b) => (movieNumbers(b).budget ?? 0) - (movieNumbers(a).budget ?? 0))
       .slice(0, 20);
     return {
       labels: top.map(m => m.Name),
       datasets: [{
         label: 'Budget',
-        data: top.map(m => parseRevenue(m['Budget'])),
+        data: top.map(m => movieNumbers(m).budget ?? 0),
         backgroundColor: CHART_PRIMARY,
       }],
     };
   }, [movies]);
 
   const avgRevenueByGenreData = useMemo<ChartData<'bar'>>(() => {
-    const avgs = averagesBy(movies, (m) => splitNames(m.Genres), (m) => {
-      const rev = parseRevenue(m['Box Office Revenue']);
-      return rev > 0 ? rev : null; // revenue ≤ 0 = unknown
-    });
+    const avgs = averagesBy(movies, (m) => splitNames(m.Genres), (m) => movieNumbers(m).revenue); // revenue ≤ 0 = unknown (null)
     const top = topAverages(avgs, 15);
     return {
       labels: top.map(([g]) => g),
@@ -66,7 +64,7 @@ const BoxOfficeTab: React.FC<BoxOfficeTabProps> = ({ movies }) => {
 
   const topProfitData = useMemo<ChartData<'bar'>>(() => {
     const top = movies
-      .map(m => ({ name: m.Name, revenue: parseRevenue(m['Box Office Revenue']), budget: parseRevenue(m['Budget']) }))
+      .map(m => ({ name: m.Name, revenue: movieNumbers(m).revenue ?? 0, budget: movieNumbers(m).budget ?? 0 }))
       .filter(m => m.revenue > 0 && m.budget > 0)
       .map(m => ({ name: m.name, profit: m.revenue - m.budget }))
       .sort((a, b) => b.profit - a.profit)
@@ -84,7 +82,7 @@ const BoxOfficeTab: React.FC<BoxOfficeTabProps> = ({ movies }) => {
 
   const topRoiData = useMemo<ChartData<'bar'>>(() => {
     const top = movies
-      .map(m => ({ name: m.Name, revenue: parseRevenue(m['Box Office Revenue']), budget: parseRevenue(m['Budget']) }))
+      .map(m => ({ name: m.Name, revenue: movieNumbers(m).revenue ?? 0, budget: movieNumbers(m).budget ?? 0 }))
       .filter(m => m.revenue > 0 && m.budget >= MIN_BUDGET_FOR_ROI)
       .map(m => ({ name: m.name, roi: m.revenue / m.budget }))
       .sort((a, b) => b.roi - a.roi)

@@ -4,6 +4,7 @@ import type { ColumnsType, ColumnType, SortOrder } from 'antd/es/table/interface
 import type { Movie } from '../types/movie';
 import { getLanguageName } from '../utils/languages';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
+import { compareByNumber } from '../utils/movieNumbers';
 
 interface MovieTableProps {
   movies: Movie[];
@@ -28,7 +29,7 @@ const columns: ColumnsType<Movie> = [
     dataIndex: 'Movie ID',
     key: 'Movie ID',
     width: 80,
-    sorter: (a, b) => (parseInt(a['Movie ID'], 10) || 0) - (parseInt(b['Movie ID'], 10) || 0),
+    sorter: compareByNumber('id'),
   },
   {
     title: 'Name',
@@ -56,14 +57,14 @@ const columns: ColumnsType<Movie> = [
     dataIndex: 'Runtime',
     key: 'Runtime',
     width: 120,
-    sorter: (a, b) => (parseFloat(a.Runtime) || 0) - (parseFloat(b.Runtime) || 0),
+    sorter: compareByNumber('runtime'),
   },
   {
     title: 'Year',
     dataIndex: 'Release Year',
     key: 'Release Year',
     width: 80,
-    sorter: (a, b) => (parseInt(a['Release Year'], 10) || 0) - (parseInt(b['Release Year'], 10) || 0),
+    sorter: compareByNumber('year'),
   },
   {
     title: 'Genres',
@@ -109,7 +110,7 @@ const columns: ColumnsType<Movie> = [
     dataIndex: 'Vote Average',
     key: 'Vote Average',
     width: 90,
-    sorter: (a, b) => (parseFloat(a['Vote Average']) || 0) - (parseFloat(b['Vote Average']) || 0),
+    sorter: compareByNumber('vote'),
   },
   {
     title: 'Release Date',

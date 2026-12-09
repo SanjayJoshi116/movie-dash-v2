@@ -1,6 +1,7 @@
 import {
   test,
   expect,
+  expectMoviesPage,
   closeFiltersDrawer,
   filterChip,
   makeMovie,
@@ -41,7 +42,7 @@ test('core flows work on mobile WebKit', async ({ page }) => {
 
   await test.step('bottom navigation reaches Movies', async () => {
     await nav.getByRole('link', { name: 'Movies', exact: true }).tap();
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(page.getByRole('heading', { name: 'Movies', exact: true })).toBeVisible();
     // Below the sm breakpoint the Movies page shows the card grid.
     await expect(cards).toHaveCount(ROWS.length);

@@ -6,7 +6,7 @@ import { normalizePath } from '../utils/path';
 import { useTheme } from '../contexts/ThemeContext';
 import { SPACING } from '../utils/chartTheme';
 import { ACCENT } from '../theme/tokens';
-import { NAV_ITEMS } from './navItems';
+import { NAV_ITEMS, navTarget } from './navItems';
 
 const { Sider } = Layout;
 
@@ -80,7 +80,7 @@ const Sidebar: React.FC<SidebarProps> = ({ collapsed, onCollapse }) => {
             <li key={item.to}>
               <Tooltip title={collapsed ? item.label : undefined} placement="right" trigger={['hover', 'focus']}>
                 <Link
-                  to={item.to}
+                  to={navTarget(item, path === item.to, location)}
                   className="side-nav-link"
                   aria-current={path === item.to ? 'page' : undefined}
                   aria-label={collapsed ? item.label : undefined}

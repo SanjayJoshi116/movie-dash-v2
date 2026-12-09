@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext } from 'react';
 import { useNavigate } from 'react-router';
-import type { FilterState } from '../types/movie';
+import { DEFAULT_FILTERS, type FilterState } from '../types/movie';
+import { filtersToSearch } from '../utils/filterUrl';
 
 type YearScope = [number, number] | null;
 
@@ -20,7 +21,9 @@ function intersect(a: [number, number], b: [number, number]): [number, number] |
 }
 
 /**
- * Navigates to /movies pre-filtered by `preset`, merged with the surrounding year scope (if any).
+ * Navigates to /movies pre-filtered by `preset`, merged with the surrounding year scope (if any). The
+ * filters travel in the address (`/movies?genre=…`), a new history entry, so Back returns to the chart
+ * and the result can be reloaded or bookmarked.
  * A preset that selects years itself (a year or decade click) is intersected with the scope;
  * an empty intersection means the chart couldn't have shown that element, so nothing happens.
  */
@@ -35,6 +38,6 @@ export function useDrillDown(): (preset: Partial<FilterState>) => void {
       if (!yearRange) return;
       presetFilters = { ...preset, yearRange };
     }
-    navigate('/movies', { state: { presetFilters } });
+    navigate({ pathname: '/movies', search: filtersToSearch({ ...DEFAULT_FILTERS, ...presetFilters }) });
   }, [navigate, scope]);
 }

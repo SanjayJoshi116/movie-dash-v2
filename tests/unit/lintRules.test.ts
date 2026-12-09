@@ -53,12 +53,11 @@ test('bare React.lazy is banned outside retryableLazy.ts', async () => {
   await fires('src/utils/retryableLazy.ts', "import { List } from 'antd';\nexport const x = List;", 'no-restricted-imports', 'plain-list');
 });
 
-test('presetFilters in navigate state only in DrilldownContext', async () => {
+test('presetFilters in navigate state: nowhere, filters travel in the address', async () => {
   const code = "declare const navigate: (to: string, o: object) => void;\ndeclare const presetFilters: object;\nnavigate('/movies', { state: { presetFilters } });";
   await fires(PAGE, code, 'no-restricted-syntax', 'useDrillDown');
-  await quiet('src/contexts/DrilldownContext.tsx', code, 'no-restricted-syntax');
-  // Exempt from that entry only.
-  await fires('src/contexts/DrilldownContext.tsx', "import React from 'react';\nexport const P = React.lazy(() => import('./P'));", 'no-restricted-syntax', 'retryableLazy');
+  // No exemption any more, DrilldownContext included (filters-in-url).
+  await fires('src/contexts/DrilldownContext.tsx', code, 'no-restricted-syntax', 'filtersToSearch');
   await quiet(PAGE, "declare const navigate: (to: string, o: object) => void;\nnavigate('/movies', { replace: true, state: null });", 'no-restricted-syntax');
 });
 

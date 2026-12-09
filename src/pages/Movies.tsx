@@ -5,7 +5,8 @@ import { useLocation, useNavigate } from 'react-router';
 import { DownloadOutlined, SearchOutlined, FilterOutlined, PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined } from '@ant-design/icons';
 import { useMovies } from '../hooks/useMovies';
 import { useDebounce } from '../hooks/useDebounce';
-import { usePersistedFilters } from '../hooks/usePersistedFilters';
+import { usePersistedFilters, filtersFromAddress } from '../hooks/usePersistedFilters';
+import { canonicalSearch, filtersToSearch } from '../utils/filterUrl';
 import FiltersDrawer from '../components/FiltersDrawer';
 import ActiveFilters from '../components/ActiveFilters';
 import MovieTable from '../components/MovieTable';
@@ -13,12 +14,13 @@ import MovieCardGrid from '../components/MovieCardGrid';
 import MovieDrawer from '../components/MovieDrawer';
 import AddMovieModal from '../components/AddMovieModal';
 import LoadingError from '../components/LoadingError';
-import { parseRevenue, splitNames } from '../utils/statsHelpers';
+import { splitNames } from '../utils/statsHelpers';
+import { movieNumbers } from '../utils/movieNumbers';
 import { isFiltersActive } from '../utils/filterChips';
 import { exportMoviesToCsv } from '../utils/exportCsv';
 import { matchesSearch } from '../utils/search';
 import { computeFilterSpans, clampFiltersToSpans } from '../utils/filterSpans';
-import { DEFAULT_FILTERS, type Movie, type FilterState } from '../types/movie';
+import { DEFAULT_FILTERS, type Movie } from '../types/movie';
 import PageTitle from '../components/PageTitle';
 import { serverErrorMessage } from '../utils/httpError';
 
@@ -47,10 +49,11 @@ const Movies: React.FC = () => {
   const screens = Grid.useBreakpoint();
   const location = useLocation();
   const navigate = useNavigate();
-  // A drill-down's filters (Dashboard/Stats chart clicks) are the page's initial filters, so the
-  // filters saved earlier in the session never render first; the clamp below then applies to them too.
-  const presetFilters = (location.state as { presetFilters?: Partial<FilterState> } | null)?.presetFilters ?? null;
-  const [filters, setFilters] = usePersistedFilters(DEFAULT_FILTERS, presetFilters);
+  // The filters the address carries (a drill-down, a bookmark, a reload) are the page's initial
+  // filters, so the filters saved earlier in the session never render first; the clamp below then
+  // applies to them too. Without filter parameters the session's saved filters are restored.
+  const [initialAddressFilters] = useState(() => filtersFromAddress(location.search, DEFAULT_FILTERS));
+  const [filters, setFilters] = usePersistedFilters(DEFAULT_FILTERS, initialAddressFilters);
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [view, setView] = useState<'table' | 'grid'>('table');
   const [viewDefaulted, setViewDefaulted] = useState(false);
@@ -78,20 +81,37 @@ const Movies: React.FC = () => {
     if (!screens.sm) setView('grid');
   }
 
-  // The preset was consumed as initial state; clear the router state once so a later re-render
-  // or back/forward doesn't re-apply it (syncing the URL is external-system work, hence an effect).
-  useEffect(() => {
-    if (presetFilters) navigate(location.pathname, { replace: true, state: null });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on arrival
-  }, []);
-
-  // Typing is debounced; clearing applies at once, so the old search never filters an empty box.
-  const debouncedSearch = useDebounce(filters.search, 300, isEmptySearch);
+  // Typing is debounced; clearing applies at once, so the old search never filters an empty box. A
+  // search taken from the address (Back/Forward, a link) applies at once too: otherwise the address
+  // sync below would write the previous search into that history entry for 300 ms.
+  const [addressSearch, setAddressSearch] = useState<string | null>(null);
+  const debouncedSearch = useDebounce(filters.search, 300, (v) => isEmptySearch(v) || v === addressSearch);
   // Surrounding whitespace never affects matching; the input keeps what the user typed.
   const searchTerm = debouncedSearch.trim();
   // Changes whenever the effective filters do (debounced search) — the views reset to page 1 on it.
   const filtersKey = useMemo(() => JSON.stringify({ ...filters, search: searchTerm }), [filters, searchTerm]);
   const filtersActive = isFiltersActive(filters);
+
+  // The address always shows the filters (`filters-in-url`), with the debounced search, so it can be
+  // bookmarked or reloaded. Address → state: an address this page didn't write (Back/Forward between
+  // two Movies entries, a link to /movies?… while here) applies its filters; a bare /movies keeps them.
+  const filtersSearch = filtersToSearch(filters, searchTerm);
+  const [prevAddress, setPrevAddress] = useState(location.search);
+  if (location.search !== prevAddress) {
+    setPrevAddress(location.search);
+    const fromAddress = canonicalSearch(location.search) !== filtersSearch ? filtersFromAddress(location.search, DEFAULT_FILTERS) : null;
+    if (fromAddress) {
+      setAddressSearch(fromAddress.search);
+      setFilters(movies.length > 0 ? clampFiltersToSpans(fromAddress, computeFilterSpans(movies)) : fromAddress);
+    }
+  }
+  // State → address: replace, so filter edits add no history entries (syncing the URL is
+  // external-system work, hence an effect — like Stats' ?tab=).
+  useEffect(() => {
+    if (canonicalSearch(location.search) === filtersSearch) return;
+    // The '?' is ours to add: React Router keeps an object's `search` as given (a bare one broke the URL).
+    navigate({ search: filtersSearch ? `?${filtersSearch}` : '' }, { replace: true });
+  }, [filtersSearch, location.search, navigate]);
 
   // A new search/filter clears the selection: ticked rows could otherwise be acted on unseen.
   const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
@@ -175,18 +195,20 @@ const Movies: React.FC = () => {
         return false;
       }
 
+      // Range filters: an unknown value (null — no year, unrated vote 0, runtime/revenue ≤ 0)
+      // never matches an active range.
+      const { year, vote, runtime, revenue } = movieNumbers(movie);
+
       // Year range filter
       if (filters.yearRange !== null) {
-        const year = parseInt(movie['Release Year'], 10);
-        if (isNaN(year) || year < filters.yearRange[0] || year > filters.yearRange[1]) {
+        if (year === null || year < filters.yearRange[0] || year > filters.yearRange[1]) {
           return false;
         }
       }
 
       // Vote range filter — 0 means unrated (charts skip it too), so it never matches a range
       if (filters.voteRange !== null) {
-        const vote = parseFloat(movie['Vote Average']);
-        if (isNaN(vote) || vote <= 0 || vote < filters.voteRange[0] || vote > filters.voteRange[1]) {
+        if (vote === null || vote < filters.voteRange[0] || vote > filters.voteRange[1]) {
           return false;
         }
       }
@@ -194,8 +216,7 @@ const Movies: React.FC = () => {
       // Runtime range filter — 0/blank means unknown (TMDB stores a missing runtime as 0), so like
       // an unrated vote it never matches a range
       if (filters.runtimeRange !== null) {
-        const runtime = parseInt(movie.Runtime, 10);
-        if (isNaN(runtime) || runtime <= 0 || runtime < filters.runtimeRange[0] || runtime > filters.runtimeRange[1]) {
+        if (runtime === null || runtime < filters.runtimeRange[0] || runtime > filters.runtimeRange[1]) {
           return false;
         }
       }
@@ -203,8 +224,7 @@ const Movies: React.FC = () => {
       // Revenue range filter — 0/blank means unknown (most of the dataset), so like a missing
       // runtime it's excluded while the filter is active rather than passing a range from $0
       if (filters.revenueRange !== null) {
-        const revenue = parseRevenue(movie['Box Office Revenue']);
-        if (revenue <= 0 || revenue < filters.revenueRange[0] || revenue > filters.revenueRange[1]) {
+        if (revenue === null || revenue < filters.revenueRange[0] || revenue > filters.revenueRange[1]) {
           return false;
         }
       }

@@ -21,4 +21,4 @@
 - [x] 4.1 CLAUDE.md: `check:bundle` command text (composition, route budgets, `--list`, summary, tsx) and the Chunking section's "`check:bundle` guards this config"
 - [x] 4.2 CI step name in `ci.yml` mentions composition + route budgets
 - [x] 4.3 `IDEAS.md` Batch C: mark P1.2 and P2.2 as this change
-- [ ] 4.4 `npm run lint`, `npm run type-check`, `npm run test:unit`, green CI
+- [x] 4.4 `npm run lint`, `npm run type-check`, `npm run test:unit`, green CI

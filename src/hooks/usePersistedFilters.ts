@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import type { FilterState } from '../types/movie';
+import { filtersFromSearch } from '../utils/filterUrl';
 
 const OLD_STORAGE_KEY = 'movieDash_filters_v1';
 /** The sessionStorage key of the saved Movies filters (exported for the e2e tests). */
@@ -38,26 +39,34 @@ export function sanitizeFilters(raw: unknown, defaults: FilterState): FilterStat
 }
 
 /**
- * Movies page filters, kept in sessionStorage for the tab. A drill-down `preset` (merged over
- * `defaults`) becomes the initial state and replaces the saved filters, so they never render first.
+ * The filters an address carries (`filtersFromSearch`), merged over `defaults` and sanitized (anyone
+ * can write an address); `null` when it has no filter parameter.
+ */
+export function filtersFromAddress(search: string, defaults: FilterState): FilterState | null {
+  const parsed = filtersFromSearch(search);
+  return parsed && sanitizeFilters({ ...defaults, ...parsed }, defaults);
+}
+
+/**
+ * Movies page filters, kept in sessionStorage for the tab. The filters the page's address carries
+ * (`filtersFromAddress`, e.g. a drill-down or a bookmark) become the initial state and replace the
+ * saved filters, so those never render first. Without any, the saved filters are restored.
  */
 export function usePersistedFilters(
   defaults: FilterState,
-  preset?: Partial<FilterState> | null,
+  addressFilters?: FilterState | null,
 ): [FilterState, (f: FilterState) => void] {
   const [filters, setFiltersRaw] = useState<FilterState>(() => {
     // Own try: a throwing localStorage (blocked site data) must not skip the sessionStorage read.
     try {
       localStorage.removeItem(OLD_STORAGE_KEY);
     } catch { /* localStorage blocked — nothing to clean up */ }
-    if (preset) {
-      // Sanitized: router state survives a reload in the history entry, so it isn't trusted.
-      const initial = sanitizeFilters({ ...defaults, ...preset }, defaults);
+    if (addressFilters) {
       // Idempotent, so StrictMode's double initializer call is harmless.
       try {
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(addressFilters));
       } catch { /* ignore quota errors */ }
-      return initial;
+      return addressFilters;
     }
     try {
       const stored = sessionStorage.getItem(STORAGE_KEY);

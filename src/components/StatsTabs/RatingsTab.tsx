@@ -7,13 +7,14 @@ import RadarChart from '../Charts/RadarChart';
 import LineChart from '../Charts/LineChart';
 import ScatterChart from '../Charts/ScatterChart';
 import ChartBlock from './ChartBlock';
-import { countIntoBuckets, bucketToRange, parseVote, continuousYears, VOTE_STEP, VOTE_MAX, averagesBy, splitNames, topAverages } from '../../utils/statsHelpers';
+import { countIntoBuckets, bucketToRange, continuousYears, VOTE_STEP, VOTE_MAX, averagesBy, splitNames, topAverages } from '../../utils/statsHelpers';
 import { VOTE_BUCKETS } from '../../utils/chartBuckets';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { getLanguageName } from '../../utils/languages';
 import { useTheme } from '../../contexts/ThemeContext';
 import { CHART_PALETTE, CHART_PRIMARY, withAlpha } from '../../utils/chartTheme';
 import type { Movie } from '../../types/movie';
+import { movieNumbers } from '../../utils/movieNumbers';
 
 interface RatingsTabProps { movies: Movie[] }
 
@@ -23,13 +24,13 @@ const RatingsTab: React.FC<RatingsTabProps> = ({ movies }) => {
 
   const voteDistData = useMemo<ChartData<'bar'>>(() => {
     // 0 = unrated: skipped here, and excluded by the Movies vote filter, so counts match drill-downs.
-    const votes = movies.map(m => parseVote(m['Vote Average'])).filter((v): v is number => v !== null);
+    const votes = movies.map(m => movieNumbers(m).vote).filter((v): v is number => v !== null);
     const counts = countIntoBuckets(votes, VOTE_BUCKETS);
     return { labels: VOTE_BUCKETS.map(b => b.label), datasets: [{ label: 'Movies', data: counts, backgroundColor: CHART_PRIMARY }] };
   }, [movies]);
 
   const avgVoteByGenreData = useMemo<ChartData<'bar'>>(() => {
-    const avgs = averagesBy(movies, (m) => splitNames(m.Genres), (m) => parseVote(m['Vote Average']));
+    const avgs = averagesBy(movies, (m) => splitNames(m.Genres), (m) => movieNumbers(m).vote);
     const top = topAverages(avgs, 15);
     return {
       labels: top.map(([g]) => g),
@@ -38,7 +39,7 @@ const RatingsTab: React.FC<RatingsTabProps> = ({ movies }) => {
   }, [movies]);
 
   const avgVoteByLanguageData = useMemo<ChartData<'radar'>>(() => {
-    const sums = averagesBy(movies, (m) => (m.Language ? [m.Language] : []), (m) => parseVote(m['Vote Average']));
+    const sums = averagesBy(movies, (m) => (m.Language ? [m.Language] : []), (m) => movieNumbers(m).vote);
     // Top 8 among languages with rated movies (most rated first, code for ties): every spoke is a
     // real average — no blank-language "Unknown" or unrated-only language plotted at 0.
     const top8 = Object.entries(sums)
@@ -62,9 +63,9 @@ const RatingsTab: React.FC<RatingsTabProps> = ({ movies }) => {
   // line breaks there (spanGaps stays false) and they aren't drill-down targets.
   const avgVoteByYearData = useMemo<ChartData<'line', (number | null)[]>>(() => {
     const avgs = averagesBy(movies, (m) => {
-      const y = parseInt(m['Release Year'], 10);
-      return isNaN(y) ? [] : [String(y)];
-    }, (m) => parseVote(m['Vote Average']));
+      const y = movieNumbers(m).year;
+      return y === null ? [] : [String(y)];
+    }, (m) => movieNumbers(m).vote);
     const rated = Object.keys(avgs).map(Number);
     const years = rated.length ? continuousYears(Math.min(...rated), Math.max(...rated)) : [];
     return {
@@ -82,9 +83,8 @@ const RatingsTab: React.FC<RatingsTabProps> = ({ movies }) => {
   const { voteScatterData, voteScatterLabels } = useMemo(() => {
     const points: { name: string; x: number; y: number }[] = [];
     movies.forEach(m => {
-      const voteCount = parseInt(m['Vote Count'], 10);
-      const voteAvg = parseVote(m['Vote Average']);
-      if (!isNaN(voteCount) && voteCount > 0 && voteAvg !== null) {
+      const { voteCount, vote: voteAvg } = movieNumbers(m);
+      if (voteCount !== null && voteCount > 0 && voteAvg !== null) {
         points.push({ name: m.Name, x: voteCount, y: voteAvg });
       }
     });

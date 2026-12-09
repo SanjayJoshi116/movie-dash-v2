@@ -2,8 +2,9 @@
 
 Scope: `BUG_BACKLOG.md` §6 Batch E, rows 17–22: `src/contexts/{MoviesContext,ThemeContext,
 DrilldownContext}.tsx`, `src/hooks/{useMovies,useDebounce,usePersistedFilters}.ts`. All are
-CR/SR/Fix ☑ (B102–B107, `fix-contexts-hooks-review`). Explored 2026-12-03; nothing
-implemented. **(verify)** = from reading the code, not checked at runtime.
+CR/SR/Fix ☑ (B102–B107, `fix-contexts-hooks-review`). Explored 2026-12-03, reviewed 2026-12-09
+(table below); nothing implemented. Idea numbers are unchanged from the first pass (other sections
+point at them), so the gaps are the removed ideas.
 
 ```
  MoviesContext ── GET /api/movies ──▶ normalizeMovie ──▶ movies (strings only)
@@ -11,7 +12,7 @@ implemented. **(verify)** = from reading the code, not checked at runtime.
         │ every page re-parses numbers (parseVote, Number(Runtime)…) from strings
         ▼
  Dashboard · Movies · Stats ── useDrillDown() ── navigate('/movies', state.presetFilters)
-                                                     │  (not in the URL: can't share/bookmark)
+                                                     │  (not in the URL: can't bookmark)
                                                      ▼
                               usePersistedFilters ── sessionStorage (per tab)
  ThemeContext ── saved choice | OS ── data-theme   (theme-init.js repeats the rule by hand)
@@ -19,130 +20,145 @@ implemented. **(verify)** = from reading the code, not checked at runtime.
 
 ---
 
+## Review 2026-12-09: which Batch E ideas stay
+
+**Proposed 2026-12-09** as four OpenSpec changes (independent; `movie-numbers-layer` and
+`filters-in-url` both touch `Movies.tsx`, so whichever lands second rebases):
+
+| Change | Ideas |
+|---|---|
+| `catalogue-load-resilience` (◐ implemented 2026-12-09) | P1.1, P1.2, P2.4, P2.6 (load-decision tests), P3.5 |
+| `theme-system-choice` (◐ implemented 2026-12-09) | P2.5, P2.6 (theme-parity test) |
+| `movie-numbers-layer` (◐ implemented 2026-12-09) | P2.2 |
+| `filters-in-url` (◐ implemented 2026-12-09) | P2.1 (the URL always reflects the filters) |
+
+Checked against the code as of 0.16.0. Same frame as the Batch D review: one user, server on the
+same machine (or a phone on the LAN via `dev:lan`), catalogue about 2,000 rows / 1.6 MB. Batch A's
+`live-catalogue-updates` (SSE) was deleted on review 2026-12-08, so ideas that leaned on it were
+re-judged without it.
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Load errors that say what to do | **kept, merged with P1.2** | Both rewrite the same `.catch` in `MoviesContext`. Proxy failures are an empty-body `502` (P1.2), so today's text is axios's "Request failed with status code 502". Also applies to `refreshError`: `tsx watch` restarting the server after a server edit makes the next add/delete refetch hit the same `502`. |
+| P1.2 Dev-race retry never fires | **kept, confirmed** | Ran Vite alone (`API_PORT` → a closed port) and requested `/api/movies`: **`502 Bad Gateway`, `text/plain`, empty body** (`http proxy error … ECONNREFUSED`). The retry is gated on `503`, so it never runs for the case it was written for. |
+| P1.3 Skip rebuild when nothing changed | **removed (ETag part moved to P2.4)** | Its main trigger was the SSE ping, now gone. The remaining refetches follow an add/delete/refresh, where the data *did* change. Structural sharing by `Movie ID` saves a re-render of ~2,000 rows that already finishes in a frame or two. The ETag check is only worth it for the focus refresh, so it lives there. |
+| P2.1 Filters in the URL | **kept** | Not for sharing (single user) but for bookmarks and reloads of a drill-down ("Dramas 2010–2015 rated 7+") and real Back/Forward over filter changes. Many other sections build on it (F P2.4, G P2.1, H P2.1, I1). Also replaces P3.3 (a bookmark *is* a saved view). Open question below still stands. |
+| P2.2 Parsed-numbers layer | **kept, confirmed** | Counted about 48 `Number(…)`/`parseFloat(…)` calls on Runtime/Revenue/Budget/Year/Vote/Popularity across 12 files (`MovieCardGrid` 14, `RuntimeTab` 8, `MovieTable` 6…). The unknown-value rules (vote 0, runtime 0, revenue ≤ 0) are re-applied at each. Batch K and H P1.2 point here. |
+| P2.3 Optimistic mutations | **removed** | The refetch after a delete/import is a local request; the row disappears a fraction of a second later. Patching state by hand adds a second code path for add, delete, bulk delete, refresh and undo that must agree with the server, for no visible gain. |
+| P2.4 Refresh when the tab comes back | **kept, trimmed** | Without SSE it's the only way a long-open tab sees a hand edit or an Excel save of the CSV (which CLAUDE.md says still happens). The Batch A review already named it ("refetch on window focus would do if ever needed"). Takes P1.3's ETag check so an unchanged catalogue costs nothing. |
+| P2.5 Theme "System" option + tab sync | **kept, trimmed** | Real gap: after the first toggle there is no way back to following the OS short of clearing site data. `theme-init.js` needs no change (no key = system already). `storage`-event sync is a few lines. Dropped `<meta name="theme-color">` (the page has none today; phone browser chrome colour is cosmetic). |
+| P2.6 Unit-test the state machines | **kept, trimmed** | `moviesLoadReducer` is extracted *as part of* P1.1/P1.2 (that change rewrites the logic anyway; test it there). The theme-parity test (`theme-init.js` in `node:vm` vs `resolveTheme`) stays on its own: it turns "keep all three in sync" into a check, and P2.5 touches that rule. |
+| P3.1 "Back to where you came from" | **removed** | A drill-down is a push navigation, so browser Back already returns to the chart and `?tab=` restores the tab. (Back does lose Stats' year range, which is component state; that's Batch I1 P2.4's job, not a breadcrumb's.) |
+| P3.2 Additive drill-down | **removed** | Modifier-click on a canvas is undiscoverable, and the one example (keep a search while drilling a genre) is two clicks today. |
+| P3.3 Saved views | **removed** | With P2.1 a browser bookmark is a saved view; a second store and dropdown adds nothing. |
+| P3.4 `useDeferredValue` | **removed** | Search over ~2,000 rows uses the per-row fold cache and the 300 ms debounce feels fine; the debounced value also drives the page-1 reset (`filtersKey`) and the export file name, which deferral would change. No measured problem to solve. |
+| P3.5 Small tidy-ups | **kept, trimmed** | Only `App.tsx` imports `useMoviesContext`; six files use `useMovies`. One name, ride-along with any Batch E change. Dropped the data/actions context split (no consumer suffers from it). |
+
+---
+
 ## P1 — worth doing next
 
-### P1.1 Load errors that say what to do
-The first-load error shows `serverErrorMessage(err) ?? err.message`. When Express isn't
-running, that is axios's generic "Request failed with status code 500/502" or "Network Error":
-it doesn't tell the user the API server is down. Map the failure kinds to actionable text:
-- no response / proxy `502`/`504` / proxy `500` with an empty body → "Can't reach the
-  catalogue server. Is it running? (`npm run dev` / `npm start`)"
-- `500` with `{ error }` → the server's text (today's behaviour, e.g. "Catalogue file could
-  not be loaded; see server log")
-- non-array `200` → today's "Unexpected response from the server", plus a hint that a proxy may
-  be in the way.
-Keep the status in state (not just a string), so `LoadingError` and TopBar can choose wording
-and icons.
+### P1.1 Load errors that say what to do (with P1.2: retry proxy failures)
+*◐ Implemented in `catalogue-load-resilience` (2026-12-09); not yet tested or archived.*
+**Confirmed 2026-12-09** (see P1.2). The first-load error shows `serverErrorMessage(err) ??
+err.message`. When Express isn't running, that is axios's generic "Request failed with status
+code 502" or "Network Error": it doesn't tell the user the API server is down. One change to the
+`MoviesContext` `.catch`, covering P1.1 and P1.2:
+- Classify the failure: *unreachable* (no response, or `502`/`504`, or `500` with an empty body —
+  Vite's proxy answers `502` with an empty `text/plain` body), *server error* (any status with
+  `{ error }` → the server's text, today's behaviour), *bad response* (non-array `200` → today's
+  "Unexpected response from the server").
+- First load, *unreachable* or `503`: keep the skeleton and retry with a short backoff (about
+  0.5 s, 1 s, 2 s, 4 s; ~7 s total) instead of one `503` retry. A server error with a body still
+  fails at once.
+- Then show "Can't reach the catalogue server. Is it running? (`npm run dev` / `npm start`)".
+  The same wording for a `refreshError` (a `tsx watch` restart mid-refetch), without the retries.
+- Keep the kind in state (not just a string), so `LoadingError` and TopBar can choose wording.
+- Extract the transitions as a pure `moviesLoadReducer(state, event)` (first load, retry, refresh
+  error, settle) and unit-test it with `node:test` (was half of P2.6).
+- Independent of Batch N P1.2 (drop axios); whichever lands second adapts the classifier.
 
-### P1.2 The dev-race retry may never fire (verify)
-The one automatic first-load retry is gated on `503` ("still loading"). The case it was written
-for is "Vite up before Express" (`FIRST_LOAD_RETRY_MS` comment). There, Express isn't listening
-yet, so Vite's proxy fails the connection (`ECONNREFUSED`), probably answering 500/502, **not**
-503. The user then sees a load error on `npm run dev` until a manual Retry.
-- Check it: start Vite alone and request `/api/movies`.
-- If confirmed, retry the first load on network errors / proxy failures too, with a short
-  backoff (e.g. 0.5 s, 1 s, 2 s, 4 s; about 7 s total) while the skeleton stays up. A real
-  server error with a body still fails at once.
-
-### P1.3 Don't rebuild everything when the catalogue didn't change
-Every `refetch()` (after add/delete, "Try Again", and soon every SSE ping from Batch A
-`live-catalogue-updates`) re-normalises the whole list and calls `setMovies(newArray)`. Every
-memoised grouping, chart dataset and table row on screen then recomputes, even when the server
-said nothing changed (the browser turns the server's `304` into a cached `200`).
-- Keep the last `ETag` response header. If it's unchanged, settle the refetch without
-  `setMovies`, so the array identity is stable and nothing downstream recomputes.
-- Better still, reuse unchanged row objects by `Movie ID` (structural sharing), so even a real
-  change only invalidates what changed. The per-object `WeakMap` search-fold cache keeps its
-  hits too.
+### P1.2 The dev-race retry never fires
+*◐ Implemented in `catalogue-load-resilience` (2026-12-09); not yet tested or archived.*
+*Merged into P1.1.* **Confirmed 2026-12-09:** with Vite up and Express down, `/api/movies`
+returns `502 Bad Gateway` with an empty body (Vite logs `http proxy error … ECONNREFUSED`), not
+`503`, so the `503`-only retry never runs and `npm run dev` can open on a load error.
 
 ---
 
 ## P2 — clear value, more design needed
 
-### P2.1 Filters in the URL (shareable drill-downs)
+### P2.1 Filters in the URL (bookmarkable drill-downs)
+*◐ Implemented in `filters-in-url` (2026-12-09); not yet tested or archived. `src/utils/filterUrl.ts` encodes the filters.*
 Drill-downs travel in `location.state`, and the Movies filters live in `sessionStorage`. A
-filtered view can't be bookmarked or sent ("Dramas 2010–2015 rated 7+"), and Back/Forward don't
-step through filter changes.
+filtered view can't be bookmarked ("Dramas 2010–2015 rated 7+"), and Back/Forward don't step
+through filter changes.
 - Make the URL the source of truth when it has filter params (`/movies?genre=Drama&year=2010-2015
   &vote=7-10`), and fall back to sessionStorage otherwise. Write it with `replace` on edits (no
   history spam) and `push` for drill-downs. `sanitizeFilters` already validates untrusted input.
 - `useDrillDown` then just builds a URL, and Stats' scope intersection stays as it is.
 - It must keep the "Filter Persistence" suite's reset behaviour: a new tab without params still
   starts clean.
+- Saved views (was P3.3) are browser bookmarks of these URLs; Batch G P3.2's presets can be
+  links too.
 
 ### P2.2 A parsed-numbers layer, computed once
-`normalizeMovie` guarantees strings. Every view then parses the same fields again
-(`parseVote`, `Number(Runtime)`, revenue parsing, year). The "vote 0 = unrated / runtime 0 =
+*◐ Implemented in `movie-numbers-layer` (2026-12-09); not yet tested or archived.*
+`normalizeMovie` guarantees strings. Every view then parses the same fields again: about 48
+`Number(…)`/`parseFloat(…)` calls across 12 files (counted 2026-12-09; `MovieCardGrid` 14,
+`RuntimeTab` 8, `MovieTable` 6). The "vote 0 = unrated / runtime 0 = unknown / revenue ≤ 0 =
 unknown" rules are applied at each call site.
 - Add a `movieNumbers(movie)` → `{ year, vote, voteCount, runtime, revenue, budget, releaseTime }`
   helper (`null` = unknown), cached per row object in a `WeakMap` like `foldForSearch`. One
-  parse per load, one place for the unknown-value rules, unit-testable. Existing helpers become
-  thin wrappers.
-
-### P2.3 Optimistic mutations
-After a delete or import, the UI waits for a full catalogue refetch before the change shows.
-The server already returns the removed or stored row.
-- `MoviesContext` gets `applyChange({ removedId? , added? })`. It patches `movies` at once,
-  then the background refetch reconciles (P1.3 makes that cheap). On a failed mutation nothing
-  was applied.
-- Pairs with Batch A's undo (restore → `applyChange({ added })`).
+  parse per load, one place for the unknown-value rules, unit-testable. Existing helpers
+  (`parseVote`, `parseRevenue`) become thin wrappers.
 
 ### P2.4 Refresh when the tab comes back
-Without SSE (or while it reconnects), a tab left open for hours shows old data. On
-`visibilitychange` → visible, with the last load more than about 60 s ago, call `refetch()`.
-P1.3 makes that a near-free 304. It is a small fallback alongside Batch A P2.1.
+*◐ Implemented in `catalogue-load-resilience` (2026-12-09); not yet tested or archived.*
+A tab left open shows old data after the CSV is edited by hand or in Excel (no SSE: Batch A's
+`live-catalogue-updates` was deleted). On `visibilitychange` → visible, with the last load more
+than about 60 s ago, call `refetch()`.
+- Make it cheap (was P1.3): keep the last `ETag` response header. The browser revalidates
+  (`no-cache` + ETag → `304`, handed to axios as a cached `200`); if the ETag is unchanged, settle
+  without `setMovies`, so nothing downstream recomputes.
+- Silent: a background check shouldn't flash TopBar's spinner or raise a `refreshError` banner for
+  a transient failure; show only a real change.
 
 ### P2.5 Theme: a real "System" option, synced across tabs
+*◐ Implemented in `theme-system-choice` (2026-12-09); not yet tested or archived.*
 - Today the first toggle locks the theme forever; going back to "follow the OS" means clearing
   site data. Offer three states, **System / Light / Dark** (storage holds `light`/`dark`, or no
-  key for system). The TopBar control becomes a small menu, or cycles through the three with the
-  state in its name.
-- Listen to the `storage` event so toggling in one tab updates the others.
-- Update `<meta name="theme-color">` as well, so mobile browser chrome matches.
+  key for system, so `theme-init.js` needs no change).
+- Recommended: the TopBar button **cycles** System → Light → Dark with the state in its name and
+  `title` (e2e selects it by `title*="light mode"`: update that selector). A menu would pull antd
+  `Dropdown` onto the landing route.
+- Listen to the `storage` event so a change in one tab updates the others.
 
-### P2.6 Unit-test the state machines without a browser
-The load/refresh/settle logic and the theme resolution rule are only covered through e2e.
-- Extract `moviesLoadReducer(state, event)` (first load, 503 retry, refresh error, settle) and
-  `resolveTheme(saved, osDark)` as pure functions with `node:test` cases.
-- Theme parity: a unit test runs `public/theme-init.js` in `node:vm` with fake
-  `localStorage`/`matchMedia` for every combination, and asserts it picks what `resolveTheme`
-  picks. That turns CLAUDE.md's "keep all three in sync" into a check.
+### P2.6 Theme-rule parity test
+*◐ Implemented in `theme-system-choice` (2026-12-09); not yet tested or archived.*
+*(The load reducer half moved into P1.1, implemented as pure decision helpers in `moviesLoad.ts`.)* The theme resolution rule exists twice: `ThemeContext`
+and `public/theme-init.js`. Extract `resolveTheme(saved, osDark)` and add a unit test that runs
+`theme-init.js` in `node:vm` with fake `localStorage`/`matchMedia` (including throwing ones) for
+every combination, asserting it picks what `resolveTheme` picks. That turns CLAUDE.md's "keep all
+three in sync" into a check. Do it with or before P2.5.
 
 ---
 
 ## P3 — nice to have / speculative
 
-### P3.1 "Back to where you came from" after a drill-down
-Carry `origin: { path: '/stats', tab: 'people', label: 'Top Directors' }` with the preset. Movies
-then shows "← Back to Stats › People" next to the chips. The user returns to the chart (and tab)
-they drilled from in one click instead of re-navigating.
-
-### P3.2 Drill-down that adds to the current filters
-Today a drill-down replaces every filter, search included. Modifier-click (or a "Narrow current
-view" option) would merge the preset into the saved filters, e.g. drill "Drama" while keeping a
-"Nolan" search.
-
-### P3.3 Saved views
-Named filter sets in `localStorage` ("90s Hindi hits"), applied from a dropdown next to Filters.
-Once P2.1 exists, a saved view is simply a stored query string.
-
-### P3.4 `useDeferredValue` instead of a fixed debounce
-React 19's `useDeferredValue(search)` keeps typing responsive and filters as soon as the
-browser is idle, instead of always waiting 300 ms. It suits a client-side filter. Keep the
-"clear applies immediately" rule (an empty value bypasses deferral). It needs a quick
-measurement on the real catalogue before switching.
-
-### P3.5 Small tidy-ups
-- `useMovies` is a bare re-export of `useMoviesContext`, and both names are used (`App.tsx` vs
-  `TopBar.tsx`). Pick one.
-- Splitting the context into data and actions would stop components that only call `refetch`
-  from re-rendering on every load. Low value today; revisit if consumers grow.
+### P3.5 Small tidy-up
+*◐ Implemented in `catalogue-load-resilience` (2026-12-09); not yet tested or archived.*
+`useMovies` is a bare re-export of `useMoviesContext`; only `App.tsx` uses the long name, six
+files use `useMovies`. Pick one. Ride-along with any Batch E change.
 
 ## Open questions (Batch E)
-- P1.2: confirm what the Vite proxy actually returns while Express is down.
-- P2.1: URL as the source of truth when it has params, or only for drill-downs (keeping the
-  sessionStorage-first model)?
-- P2.5: a three-state menu, or a cycle button?
+- ~~P1.2: confirm what the Vite proxy actually returns while Express is down.~~ Settled
+  2026-12-09: `502`, empty `text/plain` body.
+- ~~P2.1: URL as the source of truth when it has params, or only for drill-downs (keeping the
+  sessionStorage-first model)?~~ Settled 2026-12-09: the URL always reflects the filters;
+  sessionStorage is the fallback for a bare `/movies` (`filters-in-url`).
+- ~~P2.5: a three-state menu, or a cycle button?~~ Recommended 2026-12-09: a cycle button (no
+  `Dropdown` on the landing route). Proposed that way in `theme-system-choice`.
 
 ---
 ---
@@ -223,8 +239,8 @@ only.
 ### P2.4 "View all" for Recent Releases
 Add a "View all" link → `/movies` sorted by Release Date, newest first. Today Movies has no way
 to receive a sort from outside (its sort is internal state). With Batch E P2.1 (filters in the
-URL) a `sort=release-desc` param fits naturally. Until then, a `location.state.sort` hand-off
-like `presetFilters` would do.
+URL, ◐ `filters-in-url`) a `sort=release-desc` param fits naturally: add it to `src/utils/filterUrl.ts`.
+Drill-downs no longer use router state, so don't add a `location.state.sort` hand-off.
 
 ### P2.5 Keyboard focus on the clickable cards (verify)
 `StatCard` and `HighlightCard` are `role="button"` elements with `tabIndex=0`. `index.css` has
@@ -293,8 +309,8 @@ Scope: `BUG_BACKLOG.md` §6 Batch G. Rows 24 (`src/pages/Movies.tsx`), 30 (`Filt
 **(verify)** = from reading the code, not measured.
 
 Related ideas already logged elsewhere (not repeated): filters in the URL / shareable views
-(Batch E P2.1), saved views (E P3.3), external sort hand-off (F P2.4), bulk selection (Batch A
-`catalogue-maintenance-ops`), `useDeferredValue` (E P3.4).
+(Batch E P2.1; saved views are bookmarks of those URLs), external sort hand-off (F P2.4), bulk selection (Batch A
+`catalogue-maintenance-ops`). `useDeferredValue` (E P3.4) was dropped on review 2026-12-09.
 
 ```
  toolbar: [Search……]  [Filters•] [Table|Grid] [Export CSV] [Add Movie]
@@ -362,7 +378,8 @@ FACETS = [
 ]
 ```
 The drawer selects, chips, `isFiltersActive`, `sanitizeFilters`, the predicate (P1.2) and URL
-encoding (Batch E P2.1) are all generated from it. Do this **before** P2.2–P2.4, which then
+encoding (Batch E P2.1, ◐ `filters-in-url`: today the hand-written `LIST_PARAMS`/`RANGE_PARAMS` in
+`src/utils/filterUrl.ts`) are all generated from it. Do this **before** P2.2–P2.4, which then
 become one line each.
 
 ### P2.2 More facets: actor, country, company, keywords
@@ -421,7 +438,7 @@ on top of P1.1 + P2.1.
 
 ### P3.2 Quick filter presets
 A row of one-click chips above the list: "Rated 7+", "2020s", "Under 100 min", "Blockbusters
-($100M+)". Each just sets a range. Users can save their own once saved views (E P3.3) exist.
+($100M+)". Each just sets a range. Users can bookmark their own now that filters live in the URL (E P2.1, ◐ `filters-in-url`).
 
 ### P3.3 Highlight matches
 Mark the matched text in the Name/Director cells (and grid card titles) using the same folded
@@ -524,7 +541,7 @@ with separate state. Switching views loses the sort, and going to Stats and back
 page.
 - A shared `MOVIE_SORTS` table (key → comparator, with P1.2's unknowns-last) used by both views.
   One `{ key, dir }` state lifted into `Movies.tsx`, persisted in sessionStorage next to the
-  filters (and in the URL with Batch E P2.1). Export then simply follows it.
+  filters (and in the URL next to them: `src/utils/filterUrl.ts`, Batch E P2.1, ◐ `filters-in-url`). Export then simply follows it.
 
 ### P2.2 Drawer fields drill down
 Director, each genre tag, each actor, the company and the country become links/buttons. They
@@ -607,7 +624,7 @@ Scope: `BUG_BACKLOG.md` §6 Batch I1. Rows 25 (`pages/Stats.tsx`), 36 (`TopNExpl
 708 lines. All are CR/SR/Fix ☑ (B131–B135 + B4/B13/B24/B25/B34, `fix-stats-review`). Explored
 2026-12-03; nothing implemented. **(verify)** = from reading the code.
 
-Already logged elsewhere (not repeated): filters/scope in the URL (Batch E P2.1), future release
+Already logged elsewhere (not repeated): filters/scope in the URL (Batch E P2.1, ◐ `filters-in-url`: Movies filters only; Stats' year scope is P2.4 below), future release
 dates (F P1.2), automatic insights and facts (F P3.3), customisable layout (F P3.5), hardcoded accent hex on the light theme
 (F P1.1, D P2.3), Movies drawer browsing (H P2.3).
 
@@ -1033,7 +1050,7 @@ were open at review time, `fix-utils-types-review`). Explored 2026-12-03; nothin
 **(verify)** = from reading the code. Checked against the real CSV (1,989 rows): every
 `Language` code is in `LANGUAGE_MAP`, and no name collides with `Other`/`Unknown`/`constructor`.
 
-Already logged elsewhere (not repeated): parsed-numbers layer `movieNumbers()` (Batch E P2.2),
+Already logged elsewhere (not repeated): parsed-numbers layer `movieNumbers()` (Batch E P2.2, ◐ implemented in `movie-numbers-layer`),
 Bayesian rankings + medians (I2 P1.2, P2.2), single theme-token source (D P2.3), unknowns-last
 comparator (H P1.2), CPI table (I2 P2.1).
 

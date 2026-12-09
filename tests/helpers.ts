@@ -103,6 +103,11 @@ export function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** On the Movies page, with whatever filters its address carries (`filters-in-url`: drill-downs and restored filters add a query). */
+export async function expectMoviesPage(page: Page) {
+  await expect(page).toHaveURL(/\/movies(\?|$)/);
+}
+
 export async function waitForTable(page: Page) {
   await page.waitForSelector('.ant-table-row', { timeout: 30000 });
 }
@@ -148,6 +153,9 @@ export async function selectInDrawer(page: Page, label: string, option?: string)
   if (option !== undefined) expect(await activeTitle(), `option "${option}" in the ${label} list`).toBe(option);
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
+  // Wait out the close animation: a leaving dropdown still matches openDropdown, so the next
+  // selectInDrawer would see two.
+  await expect(dropdown).toHaveCount(0);
   // Report what the Select actually selected (its tag), not the option read before the click: the
   // virtual option list can scroll in between, so the click may land on a neighbouring row.
   // Not the responsive overflow tag ("+ 0 ..."): on a narrow Select antd shows it while measuring.
@@ -277,6 +285,15 @@ export async function mockDelete(page: Page, respond: (id: string) => DeleteRepl
     const ok = status >= 200 && status < 300;
     return route.fulfill({ status, json: json ?? (ok ? { ok: true } : { error: 'Mock error' }) });
   });
+}
+
+/** Makes the page's site storage throw on access, as when the browser blocks site data. */
+export async function blockStorage(page: Page, names: ('localStorage' | 'sessionStorage')[] = ['localStorage', 'sessionStorage']): Promise<void> {
+  await page.addInitScript((blocked) => {
+    for (const name of blocked) {
+      Object.defineProperty(window, name, { get() { throw new DOMException('blocked', 'SecurityError'); } });
+    }
+  }, names);
 }
 
 /**

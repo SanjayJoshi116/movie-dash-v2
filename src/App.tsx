@@ -1,7 +1,8 @@
 import React, { Suspense, useLayoutEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { Layout, Result, Button, Spin, ConfigProvider, Grid, theme as antdTheme } from 'antd';
-import { MoviesProvider, useMoviesContext } from './contexts/MoviesContext';
+import { MoviesProvider } from './contexts/MoviesContext';
+import { useMovies } from './hooks/useMovies';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import Sidebar from './components/Sidebar';
 import BottomNav from './components/BottomNav';
@@ -66,7 +67,7 @@ const AppContent: React.FC = () => {
     setChartAnimation(!reducedMotion);
   }, [reducedMotion]);
   const colours = THEME[isDark ? 'dark' : 'light'];
-  const { refetch } = useMoviesContext();
+  const { refetch } = useMovies();
   const screens = Grid.useBreakpoint();
   // antd 6.7's useBreakpoint() reads matchMedia in its first snapshot, so `screens` is real on the
   // first render. `=== false` is still defensive: an unknown value is treated as neither layout, so

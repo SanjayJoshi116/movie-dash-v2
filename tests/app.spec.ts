@@ -24,9 +24,11 @@ import {
   chooseOption,
   fetchMovies,
   movieTotal,
+  expectMoviesPage,
   expectTotal,
   makeMovie,
   mockDelete,
+  blockStorage,
   mockMovies,
   searchMatchCount,
   yearSpan,
@@ -115,7 +117,7 @@ test.describe('Dashboard', () => {
 
   test('CTA buttons navigate to Movies and Stats', async ({ page }) => {
     await page.getByRole('button', { name: 'Go to Movies' }).click();
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await page.goto('/');
     await page.getByRole('button', { name: 'Go to Stats' }).click();
     await expect(page).toHaveURL('/stats');
@@ -166,7 +168,7 @@ test.describe('Dashboard', () => {
     await page.mouse.move(x, box.y + box.height * 0.3);
     await expect.poll(() => canvas.evaluate((el) => (el as HTMLElement).style.cursor)).toBe('pointer');
     await page.mouse.click(x, box.y + box.height * 0.3);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(filterChip(page, 'Year: 2020–2020')).toBeVisible();
     await expectTotal(page, 1);
   });
@@ -188,7 +190,7 @@ test.describe('Dashboard', () => {
     await expect(page.getByText('Total Movies')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Highlights' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Go to Movies' }).click();
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
   });
 
   test('Top Rated needs enough votes and matches Stats › Explore Highest Rated #1', async ({ page }) => {
@@ -346,7 +348,7 @@ test.describe('Dashboard', () => {
     await expect(canvas).toBeVisible();
     const pt = await findPointer(page, canvas, 'x', 0.35);
     await page.mouse.click(pt.x, pt.y);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(filterChip(page, 'Comedy')).toBeVisible();
     await expectTotal(page, 2);
   });
@@ -1466,7 +1468,7 @@ test.describe('Navigation', () => {
     await page.goto('/');
     await page.waitForSelector('.ant-layout-sider');
     await page.getByRole('link', { name: 'Movies' }).click();
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(page.getByRole('heading', { name: 'Movies', exact: true })).toBeVisible();
   });
 
@@ -1741,7 +1743,7 @@ test.describe('Mobile', () => {
     await expect(nav.getByRole('link', { name: 'Dashboard', exact: true })).toHaveAttribute('aria-current', 'page');
 
     await nav.getByRole('link', { name: 'Movies', exact: true }).click();
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(nav.getByRole('link', { name: 'Movies', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'Dashboard', exact: true })).not.toHaveAttribute('aria-current', 'page');
     // Below the sm breakpoint the Movies page defaults to the card grid.
@@ -1967,7 +1969,7 @@ test.describe('Stats Page', () => {
     await expect(page.getByRole('slider')).toHaveCount(0);
     await expect(page.getByRole('tab')).toHaveCount(0);
     await page.getByRole('button', { name: 'Go to Movies' }).click();
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
   });
 
   /**
@@ -2065,7 +2067,7 @@ test.describe('Stats Page', () => {
     await expect(byCount).toBeVisible();
     const pt = await findPointer(page, byCount, 'y', 0.4);
     await page.mouse.click(pt.x, pt.y);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(filterChip(page, 'Mixed Bag')).toBeVisible();
     await expectTotal(page, 2);
   });
@@ -2110,7 +2112,7 @@ test.describe('Stats Page', () => {
     // Sweeping from the left, the first clickable column is 1962 (empty years aren't targets).
     const pt = await findPointer(page, line, 'x', 0.5);
     await page.mouse.click(pt.x, pt.y);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(filterChip(page, 'Year: 1962–1962')).toBeVisible();
     await expectTotal(page, 1);
   });
@@ -2231,6 +2233,44 @@ test.describe('Theme', () => {
     await expect(html(page)).toHaveAttribute('data-theme', 'light');
   });
 
+  const themeButton = (page: Page) => page.locator('button[title^="Theme:"]');
+
+  test('the theme control names its setting and its action', async ({ page }) => {
+    await page.goto('/');
+    await expect(themeButton(page)).toHaveAccessibleName('Theme: follows system (dark). Switch to light mode');
+    await themeButton(page).click();
+    await expect(themeButton(page)).toHaveAccessibleName('Theme: light. Switch to dark mode');
+    await themeButton(page).click();
+    await expect(themeButton(page)).toHaveAccessibleName('Theme: dark. Follow system theme');
+  });
+
+  test('the third click goes back to following the OS', async ({ page }) => {
+    await page.goto('/');
+    for (const expected of ['light', 'dark', 'dark']) {
+      await themeButton(page).click();
+      await expect(html(page)).toHaveAttribute('data-theme', expected);
+    }
+    await expect(themeButton(page)).toHaveAccessibleName(/^Theme: follows system/);
+    expect(await savedTheme(page)).toBeNull();
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(html(page)).toHaveAttribute('data-theme', 'light');
+    await page.reload();
+    await expect(html(page)).toHaveAttribute('data-theme', 'light');
+    expect(await savedTheme(page)).toBeNull();
+  });
+
+  test('a theme change reaches the other open tabs', async ({ page }) => {
+    await page.goto('/');
+    const other = await page.context().newPage();
+    await other.goto('/movies');
+    await expect(html(other)).toHaveAttribute('data-theme', 'dark');
+    await themeButton(page).click();
+    await expect(html(page)).toHaveAttribute('data-theme', 'light');
+    await expect(html(other)).toHaveAttribute('data-theme', 'light');
+    await expect(themeButton(other)).toHaveAccessibleName('Theme: light. Switch to dark mode');
+    await other.close();
+  });
+
   test('a bare "theme" key from another app on the same origin is ignored', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('theme', 'light'));
     await page.goto('/');
@@ -2305,11 +2345,7 @@ test.describe('Filter Persistence', () => {
   });
 
   test('with all site storage blocked the app loads and the theme toggle works', async ({ page }) => {
-    await page.addInitScript(() => {
-      for (const name of ['localStorage', 'sessionStorage']) {
-        Object.defineProperty(window, name, { get() { throw new DOMException('blocked', 'SecurityError'); } });
-      }
-    });
+    await blockStorage(page);
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto('/movies');
@@ -2324,11 +2360,7 @@ test.describe('Filter Persistence', () => {
   });
 
   test('filters restore with localStorage blocked; theme toggle still works', async ({ page }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'localStorage', {
-        get() { throw new DOMException('blocked', 'SecurityError'); },
-      });
-    });
+    await blockStorage(page, ['localStorage']);
     await page.goto('/movies');
     await waitForTable(page);
     await openFiltersDrawer(page);
@@ -2344,6 +2376,154 @@ test.describe('Filter Persistence', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page.locator('button[title*="light mode"]').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  });
+});
+
+// ── Filters in the address ─────────────────────────────────────────────────
+
+test.describe('Filters in the address', () => {
+  // Ten movies, 2001–2010: odd ids Drama, even ids Comedy (five each).
+  const rows = Array.from({ length: 10 }, (_, i) => makeMovie(i + 1, { Genres: i % 2 === 0 ? 'Drama' : 'Comedy' }));
+  const hasParam = (name: string, value: string) => new RegExp(`[?&]${name}=${escapeRegExp(value)}(&|$)`);
+
+  test('a bookmarked filtered view opens with the same filters in a fresh session', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    await waitForTable(page);
+    await openFiltersDrawer(page);
+    await selectInDrawer(page, 'Genre', 'Comedy');
+    await closeFiltersDrawer(page);
+    await searchBox(page).fill('Mock');
+    await expect(page).toHaveURL(hasParam('genre', 'Comedy'));
+    await expect(page).toHaveURL(hasParam('q', 'Mock'));
+    const bookmark = page.url();
+
+    // A fresh session: nothing saved, only the address.
+    await page.goto('/');
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto(bookmark);
+    await waitForTable(page);
+    await expect(filterChip(page, 'Genre: Comedy')).toBeVisible();
+    await expect(filterChip(page, 'Search: Mock')).toBeVisible();
+    await expect(searchBox(page)).toHaveValue('Mock');
+    await expectTotal(page, 5);
+  });
+
+  test('a drill-down keeps its filter after a reload', async ({ page }) => {
+    const movies = await fetchMovies(page);
+    const { counts, index } = tallestBucket(movies, RATING_BUCKETS);
+    await page.goto('/');
+    const canvas = dashboardChartCanvas(page, 'Rating Distribution');
+    await expect(canvas).toBeVisible();
+    await clickVerticalBar(page, canvas, index, RATING_BUCKETS.length);
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    const voteChip = filterChip(page, 'Vote:');
+    await expect(voteChip).toBeVisible();
+    await expect(page).toHaveURL(/[?&]vote=/);
+    const chipText = await voteChip.innerText();
+
+    await page.reload();
+    await waitForTable(page);
+    await expect(voteChip).toHaveText(chipText);
+    await expectTotal(page, counts[index]);
+  });
+
+  test('Back after a Stats drill-down shows the tab it started from', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Director: 'Busy One' }),
+      makeMovie(2, { Director: 'Busy One' }),
+      makeMovie(3, { Director: 'Other Two' }),
+    ]);
+    await page.goto('/stats?tab=people');
+    await waitForStats(page);
+    const byCount = chartCanvas(page, 'Top 15 Directors');
+    await expect(byCount).toBeVisible();
+    const pt = await findPointer(page, byCount, 'y', 0.4);
+    await page.mouse.click(pt.x, pt.y);
+    await expectMoviesPage(page);
+    await expect(filterChip(page, 'Director: Busy One')).toBeVisible();
+    await expect(page).toHaveURL(hasParam('director', 'Busy+One'));
+
+    await page.goBack();
+    await expect(page).toHaveURL('/stats?tab=people');
+    await waitForStats(page);
+    await expect(page.getByRole('tab', { name: /People/, selected: true })).toBeVisible();
+  });
+
+  test('editing filters adds no history: one Back returns to the Dashboard', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Go to Movies' }).click();
+    await expectMoviesPage(page);
+    await waitForTable(page);
+
+    await searchBox(page).fill('Mock');
+    await expect(page).toHaveURL(hasParam('q', 'Mock'));
+    await openFiltersDrawer(page);
+    await selectInDrawer(page, 'Genre', 'Comedy');
+    await selectInDrawer(page, 'Director', 'Director 2');
+    await closeFiltersDrawer(page);
+    await expect(page).toHaveURL(hasParam('genre', 'Comedy'));
+    await expect(page).toHaveURL(hasParam('director', 'Director+2'));
+
+    await page.goBack();
+    await expect(page).toHaveURL('/');
+    await expect(page.getByText('Total Movies')).toBeVisible();
+  });
+
+  test('an invalid parameter is ignored and the others still apply', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?genre=Drama&year=banana');
+    await waitForTable(page);
+    await expect(filterChip(page, 'Genre: Drama')).toBeVisible();
+    await expect(filterChip(page, 'Year:')).toHaveCount(0);
+    await expectTotal(page, 5);
+    // The rewrite drops what wasn't applied.
+    await expect(page).toHaveURL('/movies?genre=Drama');
+  });
+
+  test('an address range beyond the data is clamped, in the chip and the address', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?year=2005-2100');
+    await waitForTable(page);
+    await expect(filterChip(page, 'Year: 2005–2010')).toBeVisible();
+    await expect(page).toHaveURL('/movies?year=2005-2010');
+    await expectTotal(page, 6);
+  });
+
+  test('an address range covering all the data is no filter at all', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?year=1900-2100');
+    await waitForTable(page);
+    await expect(filterChip(page, 'Year:')).toHaveCount(0);
+    await expect(page).toHaveURL('/movies');
+    await expectTotal(page, 10);
+  });
+
+  test('with all site storage blocked a reload keeps the filters from the address', async ({ page }) => {
+    await blockStorage(page);
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    await waitForTable(page);
+    await openFiltersDrawer(page);
+    await selectInDrawer(page, 'Genre', 'Comedy');
+    await closeFiltersDrawer(page);
+    await expect(page).toHaveURL(hasParam('genre', 'Comedy'));
+
+    await page.reload();
+    await waitForTable(page);
+    await expect(filterChip(page, 'Genre: Comedy')).toBeVisible();
+    await expectTotal(page, 5);
+  });
+
+  test('a bare /movies in a fresh session has no filters and no parameters', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    await waitForTable(page);
+    await expectTotal(page, 10);
+    await expect(filterChip(page, '')).toHaveCount(0);
+    await expect(page).toHaveURL('/movies');
   });
 });
 
@@ -2565,10 +2745,10 @@ test.describe('Edge Cases', () => {
     await expect(page.getByText('Failed to load movies')).toBeVisible();
   });
 
-  test('a first-load 503 is retried once automatically', async ({ page }) => {
+  test('a first-load 503 is retried automatically', async ({ page }) => {
     const rows = [makeMovie(1), makeMovie(2)];
     // 503 for every request in the first 300 ms (StrictMode's dev double-fetch lands there too);
-    // only the automatic retry, ~1 s later, gets data. Without the retry the page shows the error.
+    // only an automatic retry (the first comes 0.5 s later) gets data. Without it the page shows the error.
     let firstAt: number | undefined;
     await page.route('**/api/movies', (route) => {
       firstAt ??= Date.now();
@@ -2581,6 +2761,104 @@ test.describe('Edge Cases', () => {
     await expectTotal(page, 2);
     await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
     await expect(page.getByText('Data still loading')).toHaveCount(0);
+  });
+
+  // Vite's proxy answers a stopped API with an empty-bodied 502 (checked 2026-12-09).
+  const serverDown = { status: 502, contentType: 'text/plain', body: '' };
+
+  test('a server that starts a moment after the page is retried until it answers', async ({ page }) => {
+    const rows = [makeMovie(1), makeMovie(2)];
+    // Every request in the first 2 s gets the proxy's 502; the backoff (0.5 s, 1 s, 2 s…) reaches one after.
+    let firstAt: number | undefined;
+    await page.route('**/api/movies', (route) => {
+      firstAt ??= Date.now();
+      return Date.now() - firstAt < 2000 ? route.fulfill(serverDown) : route.fulfill({ json: rows });
+    });
+    await page.goto('/movies');
+    await waitForTable(page);
+    await expectTotal(page, 2);
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+  });
+
+  test('a server that never answers is reported as unreachable after the retries', async ({ page }) => {
+    await page.route('**/api/movies', (route) => route.fulfill(serverDown));
+    await page.goto('/movies');
+    // The retries take 7.5 s in all before the error shows.
+    await expect(page.getByText("Can't reach the catalogue server")).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/npm run dev.*npm start/)).toBeVisible();
+    await expect(page.getByText('Request failed with status code 502')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+  });
+
+  test('a refresh that finds the server stopped says so and keeps the data', async ({ page }) => {
+    const rows = [makeMovie(1), makeMovie(2), makeMovie(3)];
+    await mockMovies(page, rows);
+    let stopped = false;
+    await page.route('**/api/movies', (route) => (route.request().method() === 'GET' && stopped
+      ? route.fulfill(serverDown)
+      : route.fallback()));
+    await mockDelete(page, () => { stopped = true; });
+    await page.goto('/movies');
+    await waitForTable(page);
+    await page.locator('.ant-table-row', { hasText: rows[0].Name }).click();
+    await confirmDrawerDelete(page);
+    const retry = page.getByRole('button', { name: 'Catalogue refresh failed — retry' });
+    await expect(retry).toBeVisible();
+    await retry.hover();
+    await expect(page.getByRole('tooltip')).toContainText("Can't reach the catalogue server");
+    await expectTotal(page, rows.length);
+  });
+
+  test('returning to the tab after a minute re-checks the catalogue quietly', async ({ page }) => {
+    const rows = Array.from({ length: 30 }, (_, i) => makeMovie(i + 1, { 'Vote Average': (1 + i * 0.25).toFixed(2) }));
+    const setMovies = await mockMovies(page, rows);
+    let gets = 0;
+    let hold: Promise<void> | null = null;
+    let fail = false;
+    await page.route('**/api/movies', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      gets += 1;
+      if (hold) await hold;
+      return fail ? route.fulfill(serverDown) : route.fallback();
+    });
+    // The page is always visible under Playwright; the event is what the app listens to.
+    const tabShown = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await page.clock.install();
+    await page.goto('/movies');
+    await waitForTable(page);
+    const voteHeader = page.getByRole('columnheader', { name: /Vote Avg/ });
+    await voteHeader.click();
+    await expect(voteHeader).toHaveAttribute('aria-sort', 'ascending');
+    await page.locator('.ant-pagination-item-2').click();
+    const activePage = page.locator('.ant-pagination-item-active');
+    await expect(activePage).toHaveText('2');
+    const before = gets;
+
+    // Back within a minute of the last load: nothing is fetched (counted below).
+    await tabShown();
+    // A movie added by another program while the tab was hidden; back after more than a minute.
+    setMovies([...rows, makeMovie(31, { Name: 'Added Elsewhere' })]);
+    let release!: () => void;
+    hold = new Promise((resolve) => { release = resolve; });
+    await page.clock.fastForward(61_000);
+    await tabShown();
+    await expect.poll(() => gets).toBe(before + 1);
+    // While the check is in flight: no refreshing indicator.
+    await expect(page.getByText('Refreshing catalogue…')).toHaveCount(0);
+    hold = null;
+    release();
+    await expectTotal(page, 31);
+    expect(gets).toBe(before + 1);
+    await expect(voteHeader).toHaveAttribute('aria-sort', 'ascending');
+    await expect(activePage).toHaveText('2');
+
+    // A check that finds the server stopped stays silent.
+    fail = true;
+    await page.clock.fastForward(61_000);
+    await tabShown();
+    await expect.poll(() => gets).toBe(before + 2);
+    await expect(page.getByRole('button', { name: 'Catalogue refresh failed — retry' })).toHaveCount(0);
+    await expectTotal(page, 31);
   });
 
   test('a 200 response that is not a list shows the load error, not the crash screen', async ({ page }) => {
@@ -2798,7 +3076,7 @@ test.describe('Drill-down consistency', () => {
     const canvas = dashboardChartCanvas(page, 'Rating Distribution');
     await expect(canvas).toBeVisible();
     await clickVerticalBar(page, canvas, index, RATING_BUCKETS.length);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await waitForTable(page);
     await expectTotal(page, counts[index]);
     const voteChip = filterChip(page, 'Vote:');
@@ -2824,7 +3102,7 @@ test.describe('Drill-down consistency', () => {
     const canvas = dashboardChartCanvas(page, 'Rating Distribution');
     await expect(canvas).toBeVisible();
     await clickVerticalBar(page, canvas, 1, 5); // "2–4"
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await waitForTable(page);
     await expectTotal(page, 3);
 
@@ -2861,7 +3139,7 @@ test.describe('Drill-down consistency', () => {
     const canvas = chartCanvas(page, 'Vote Average Distribution');
     await clickVerticalBar(page, canvas, index, VOTE_BUCKETS.length);
 
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await waitForTable(page);
     await expect(filterChip(page, `Year: ${yearMin + 1}–${yearMax}`)).toBeVisible();
     await expect(filterChip(page, 'Vote:')).toBeVisible();
@@ -2896,7 +3174,7 @@ test.describe('Drill-down consistency', () => {
     const canvas = dashboardChartCanvas(page, 'Rating Distribution');
     await expect(canvas).toBeVisible();
     await clickVerticalBar(page, canvas, index, RATING_BUCKETS.length);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await waitForTable(page);
     await expectTotal(page, counts[index]);
     await expect(searchBox(page)).toHaveValue('');
@@ -2911,7 +3189,7 @@ test.describe('Drill-down consistency', () => {
     await waitForStats(page);
     const canvas = chartCanvas(page, 'Avg Runtime by Decade');
     await clickVerticalBar(page, canvas, 1, 2); // bars: 2010s, 2020s
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await waitForTable(page);
     await expect(filterChip(page, 'Year: 2020–2024')).toBeVisible();
     await expectTotal(page, 5);
@@ -2933,7 +3211,7 @@ test.describe('Drill-down consistency', () => {
     const bars = await pointerRuns(page, canvas, 'y', 0.6, { step: 8 });
     expect(bars).toHaveLength(2);
     await page.mouse.click(bars[0].x, bars[0].y);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     // The lower bound is clamped to the data's shortest runtime (75); the upper bound shows 90 is out.
     await expect(filterChip(page, 'Runtime: 75–89m')).toBeVisible();
     await expectTotal(page, 1);
@@ -2947,7 +3225,7 @@ test.describe('Drill-down consistency', () => {
     await canvas.scrollIntoViewIfNeeded();
     await expect.poll(() => isPointerAt(page, canvas, bars[1].x, bars[1].y)).toBe(true);
     await page.mouse.click(bars[1].x, bars[1].y);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(filterChip(page, 'Runtime: 90–100m')).toBeVisible(); // upper bound clamped to the longest runtime
     await expectTotal(page, 2);
   });
@@ -2961,7 +3239,7 @@ test.describe('Drill-down consistency', () => {
     const bars = await pointerRuns(page, canvas, 'y', 0.6, { step: 8 });
     expect(bars).toHaveLength(2); // 90–120, > 180
     await page.mouse.click(bars[1].x, bars[1].y);
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await expect(filterChip(page, 'Runtime: 180–240m')).toBeVisible();
     await expectTotal(page, 2);
     await openFiltersDrawer(page);
@@ -2980,7 +3258,7 @@ test.describe('Drill-down consistency', () => {
     await expect(page.getByText(/^2005 – 2012 · /)).toBeVisible();
     const canvas = chartCanvas(page, 'Avg Runtime by Decade');
     await clickVerticalBar(page, canvas, 0, 2); // bars: 2000s, 2010s
-    await expect(page).toHaveURL('/movies');
+    await expectMoviesPage(page);
     await waitForTable(page);
     await expect(filterChip(page, 'Year: 2005–2009')).toBeVisible();
     await expectTotal(page, 5);

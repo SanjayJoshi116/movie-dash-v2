@@ -24,4 +24,4 @@
 - [x] 4.1 `ci.yml`: remove the "Seed CSV fixture" step
 - [x] 4.2 CLAUDE.md: `test:e2e` command text (own servers on 3100/5100, temp template copy, `E2E_CSV`, trace), Known gotchas (orphan/port note now only about `npm run dev`; drop the `playwright.tmp.config.ts` recipe), CI section, Data section's "e2e needs a populated CSV" line
 - [x] 4.3 `IDEAS.md` Batch C: mark P1.1 and P2.4 as this change
-- [ ] 4.4 `npm run lint`, `npm run build`, `npm run test:e2e` and a green CI run
+- [x] 4.4 `npm run lint`, `npm run build`, `npm run test:e2e` and a green CI run

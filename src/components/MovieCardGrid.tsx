@@ -9,6 +9,7 @@ import { posterSrc } from '../utils/posterSize';
 import { voteColor } from '../utils/vote';
 import { useTheme } from '../contexts/ThemeContext';
 import { splitNames } from '../utils/statsHelpers';
+import { movieNumbers, compareByNumber } from '../utils/movieNumbers';
 
 interface MovieCardGridProps {
   movies: Movie[];
@@ -33,18 +34,23 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'runtime-asc', label: 'Runtime (Short–Long)' },
 ];
 
+const byNumber = (field: 'year' | 'vote' | 'runtime', dir: 1 | -1) => {
+  const compare = compareByNumber(field);
+  return (a: Movie, b: Movie) => dir * compare(a, b);
+};
+
 const sortMovies = (movies: Movie[], sortKey: SortKey): Movie[] => {
   if (sortKey === 'default') return movies;
   const sorted = [...movies];
   switch (sortKey) {
     case 'name-asc': return sorted.sort((a, b) => a.Name.localeCompare(b.Name));
     case 'name-desc': return sorted.sort((a, b) => b.Name.localeCompare(a.Name));
-    case 'year-desc': return sorted.sort((a, b) => (parseInt(b['Release Year'], 10) || 0) - (parseInt(a['Release Year'], 10) || 0));
-    case 'year-asc': return sorted.sort((a, b) => (parseInt(a['Release Year'], 10) || 0) - (parseInt(b['Release Year'], 10) || 0));
-    case 'vote-desc': return sorted.sort((a, b) => (parseFloat(b['Vote Average']) || 0) - (parseFloat(a['Vote Average']) || 0));
-    case 'vote-asc': return sorted.sort((a, b) => (parseFloat(a['Vote Average']) || 0) - (parseFloat(b['Vote Average']) || 0));
-    case 'runtime-desc': return sorted.sort((a, b) => (parseFloat(b.Runtime) || 0) - (parseFloat(a.Runtime) || 0));
-    case 'runtime-asc': return sorted.sort((a, b) => (parseFloat(a.Runtime) || 0) - (parseFloat(b.Runtime) || 0));
+    case 'year-desc': return sorted.sort(byNumber('year', -1));
+    case 'year-asc': return sorted.sort(byNumber('year', 1));
+    case 'vote-desc': return sorted.sort(byNumber('vote', -1));
+    case 'vote-asc': return sorted.sort(byNumber('vote', 1));
+    case 'runtime-desc': return sorted.sort(byNumber('runtime', -1));
+    case 'runtime-asc': return sorted.sort(byNumber('runtime', 1));
     default: return sorted;
   }
 };
@@ -108,18 +114,16 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
     <Row gutter={[16, 16]}>
       {pageMovies.map((movie) => {
         const genres = splitNames(movie.Genres).slice(0, 3);
-        const vote = parseFloat(movie['Vote Average']);
-        const runtime = parseFloat(movie.Runtime);
+        const { vote, runtime } = movieNumbers(movie);
         const yearLanguage = [movie['Release Year'].trim(), getLanguageName(movie.Language)].filter(Boolean).join(' · ');
         // The name button's description: every visible detail except the name (already its label).
         const detailsId = `movie-card-${movie['Movie ID']}-details`;
-        const hasVote = !isNaN(vote) && vote > 0;
         const describedBy = [
-          hasVote && `${detailsId}-vote`,
+          vote !== null && `${detailsId}-vote`,
           yearLanguage && `${detailsId}-year`,
           movie.Director && `${detailsId}-director`,
           genres.length > 0 && `${detailsId}-genres`,
-          runtime > 0 && `${detailsId}-runtime`,
+          runtime !== null && `${detailsId}-runtime`,
         ].filter(Boolean).join(' ') || undefined;
         return (
           <Col key={movie['Movie ID']} xs={24} sm={12} md={8} lg={6} xl={4}>
@@ -154,7 +158,7 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
                   >
                     {movie.Name}
                   </button>
-                  {hasVote && (
+                  {vote !== null && (
                     <Tag id={`${detailsId}-vote`} color={voteColor(vote)} style={{ flexShrink: 0, margin: 0 }}>
                       ⭐ {vote.toFixed(1)}
                     </Tag>
@@ -181,7 +185,7 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
                   </div>
                 )}
 
-                {runtime > 0 && (
+                {runtime !== null && (
                   <span id={`${detailsId}-runtime`} style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 'auto' }}>
                     <ClockCircleOutlined aria-hidden="true" style={{ marginRight: 4 }} />
                     {movie.Runtime} mins

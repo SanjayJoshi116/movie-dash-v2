@@ -11,6 +11,7 @@ import { groupByField, splitNames, topN } from '../../utils/statsHelpers';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import type { Movie } from '../../types/movie';
+import { movieNumbers } from '../../utils/movieNumbers';
 
 interface ExploreTabProps { movies: Movie[] }
 
@@ -33,8 +34,8 @@ const ExploreTab: React.FC<ExploreTabProps> = ({ movies }) => {
   const { matrixData, matrixGenres, decadeLabels } = useMemo(() => {
     const decadeSet = new Set<string>();
     movies.forEach(m => {
-      const year = parseInt(m['Release Year'], 10);
-      if (!isNaN(year)) decadeSet.add(`${Math.floor(year / 10) * 10}s`);
+      const year = movieNumbers(m).year;
+      if (year !== null) decadeSet.add(`${Math.floor(year / 10) * 10}s`);
     });
     const topGenres = topN(genreCounts, TOP_GENRES_N).map(([g]) => g);
 
@@ -47,8 +48,8 @@ const ExploreTab: React.FC<ExploreTabProps> = ({ movies }) => {
     });
 
     movies.forEach(m => {
-      const year = parseInt(m['Release Year'], 10);
-      if (isNaN(year)) return;
+      const year = movieNumbers(m).year;
+      if (year === null) return;
       const decadeLabel = `${Math.floor(year / 10) * 10}s`;
       if (!matrix[decadeLabel]) return;
       splitNames(m.Genres).forEach(genre => {

@@ -5,6 +5,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-09
+
+IDEAS.md Batch E (reviewed 2026-12-09): OpenSpec changes `catalogue-load-resilience`, `theme-system-choice`, `movie-numbers-layer` and `filters-in-url`, all implemented. A `/simplify` pass, a `/code-review` (high) and narrowed test runs (the changed unit files; the affected e2e suites) found B253–B263 (`BUG_BACKLOG.md` §3ad): all fixed but B262 and B263, which are open. The four changes stay open until their full-suite runs and CI pass on this release. `bundle-composition-guard` and `e2e-a11y-and-webkit-smoke` (0.15.0) were archived 2026-12-09 after CI went green on `ca17799`; `hermetic-e2e-runs` still waits on three clean local full runs and its timings.
+
+### Added
+- **Filters live in the address** (`filters-in-url`). The Movies page's URL always shows its active filters, e.g. `/movies?q=nolan&genre=Drama&year=2010-2015&vote=7-10`; no filters = bare `/movies`.
+  - A filtered view can be bookmarked, reloaded or opened in a new tab; filters survive a reload even with site storage blocked.
+  - Editing filters rewrites the address without adding history entries, so Back leaves the page.
+  - Drill-downs (Dashboard, Stats) open such an address as a new history entry: Back returns to the chart, and a reload keeps the filter. They no longer pass filters in router state (lint now bans that everywhere).
+  - An invalid parameter (`year=banana`) is ignored and the others still apply; ranges are clamped to the data, and the address is corrected to match.
+  - A bare `/movies` still restores the session's filters, and a new tab still starts clean.
+- **Theme follows the system again on request** (`theme-system-choice`). The theme button cycles System → the opposite of the OS theme → the OS theme → System, so the first click still switches theme. Its name says the current setting and the action ("Theme: follows system (dark). Switch to light mode"), and its icon shows the next setting. Choosing System removes the saved choice. A theme change in one tab reaches the app's other open tabs at once.
+- **Quiet re-check when you come back** (`catalogue-load-resilience`): when the tab becomes visible and the last load is over a minute old, the catalogue is re-checked in the background, with no spinner and no error if the server is down. New rows from another program appear with sort and page kept; an unchanged catalogue (same `ETag`) redraws nothing.
+- Tests: 26 unit tests (95 → 121: `filterUrl.test.ts` 9, `movieNumbers.test.ts` 7, `moviesLoad.test.ts` 7, `themeInit.test.ts` 3); 16 e2e tests (195 → 211):
+  - a new "Filters in the address" suite (9 tests);
+  - theme cycle, button name and cross-tab sync (3 tests);
+  - server start-up retry, unreachable message, stopped server on refresh, tab-return re-check (4 tests).
+
+### Changed
+- **A server that isn't running is retried, then named** (`catalogue-load-resilience`). A first load that gets no answer, a proxy `502`/`504`, a `500` with no error text or a `503` is retried after 0.5, 1, 2 and 4 s (about 7.5 s in all) with the skeleton up, replacing the single `503` retry. If it still fails, the page says "Can't reach the catalogue server" and names `npm run dev` / `npm start`, also when a background refresh fails. A server error with text still shows at once. The decisions live in one pure module (`src/contexts/moviesLoad.ts`).
+- **One parser for catalogue numbers** (`movie-numbers-layer`): `movieNumbers(movie)` (`src/utils/movieNumbers.ts`) parses year, vote, vote count, runtime, revenue, budget, popularity and release date once per row, with one rule for unknown values. No visible change; pages, charts and filters can no longer parse a field differently.
+- The theme rule (saved choice, else OS, else dark) is one function (`src/theme/resolveTheme.ts`); a unit test runs `public/theme-init.js` against it for every saved value × OS setting, so the pre-paint script can't drift.
+- `/simplify` follow-ups: Box Office and the vote averages on Dashboard, Ratings, Runtime and People read `movieNumbers()` too; both Movies views sort numbers through one `compareByNumber()`; the address → filters step is one `filtersFromAddress()`; the e2e storage-blocking setup is one `blockStorage()` helper.
+- E2E checks that the Movies page opened now accept a query string (`expectMoviesPage()` in `tests/helpers.ts`).
+
+### Fixed
+- **Clicking Movies in the navigation on a filtered Movies page** no longer adds a duplicate history entry (the first Back did nothing); the filters stay (B253).
+- **A runtime bar and its drill-down list the same films** again: runtimes are read in whole minutes, so a 59.5-minute film counted in "< 60 min" is no longer hidden by `runtime=0-59` (B254).
+- Back/Forward between two filtered Movies views no longer writes the previous search into the entry for 300 ms (B255); `?lang=EN` in the address now matches English films (B256); the Movie ID column sorts through the shared number parser (B257); clearing another storage area no longer resets the theme to System (B258).
+- Found by the test runs before any commit: the address sync lost its `?` after the `/simplify` pass (B259); `selectInDrawer` could see the previous dropdown still closing (B260); an e2e test expected a range covering all the data to stay a filter (B261).
+- **The WebKit phone smoke test hung in CI** (B250). Headless WebKit on Linux can stop firing `requestAnimationFrame`, which stalls Playwright's "stable" check. CI now runs the WebKit project headed under `xvfb-run`; CI is green again.
+- CLAUDE.md lists every open OpenSpec change again (B240). Open in `BUG_BACKLOG.md`: B262 (Stats nav link on `/stats?tab=…` adds a duplicate history entry, older than this release) and B263 (one e2e timeout under load).
+
 ## [0.16.0] - 2026-12-09
 
 IDEAS.md Batch D (app shell): OpenSpec changes `shell-theme-contrast`, `sidebar-nav-links`, `reduced-motion` and `tmdb-attribution`, all archived 2026-12-09. A `/simplify` pass, a `/code-review` (high) and the first test runs found B245–B252 (`BUG_BACKLOG.md` §3ac): all fixed but B250, which is open, and B246, which is accepted.

@@ -41,7 +41,7 @@ const srcImports = (...omit) => ['error', { paths: without(SRC_IMPORTS, ...omit)
 const SRC_SYNTAX = {
   presetFilters: {
     selector: "CallExpression[callee.name='navigate'] Property[key.name='presetFilters']",
-    message: 'Drill-downs go through useDrillDown() (src/contexts/DrilldownContext.tsx), which also applies the Stats year scope.',
+    message: 'Filters travel in the Movies address, not router state: drill-downs go through useDrillDown() (src/contexts/DrilldownContext.tsx), which builds it with filtersToSearch() and applies the Stats year scope.',
   },
   reactLazy: {
     selector: "CallExpression[callee.object.name='React'][callee.property.name='lazy'], CallExpression[callee.name='lazy']",
@@ -195,10 +195,6 @@ export default defineConfig(
     },
   },
   // Exemptions: each file re-lists every src entry except the one it implements.
-  {
-    files: ['src/contexts/DrilldownContext.tsx'],
-    rules: { 'no-restricted-syntax': pick(SRC_SYNTAX, 'presetFilters') },
-  },
   {
     files: ['src/utils/retryableLazy.ts'],
     rules: {

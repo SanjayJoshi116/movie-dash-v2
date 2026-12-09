@@ -27,7 +27,8 @@ import ChunkErrorBoundary from '../components/ChunkErrorBoundary';
 import { retryableLazy, retryFailedLazies } from '../utils/retryableLazy';
 import EmptyState from '../components/EmptyState';
 import { getCardStyle, SPACING, FONT_SIZE, CHART_PALETTE, CHART_PRIMARY, withAlpha } from '../utils/chartTheme';
-import { groupByField, topNWithOther, makeDoughnut, parseRevenue, formatRevenue, drillableLabelAt, parseVote, ratingPool, countIntoBuckets, bucketToRange, VOTE_STEP, VOTE_MAX, MAX_NAMED_CATEGORIES } from '../utils/statsHelpers';
+import { movieNumbers } from '../utils/movieNumbers';
+import { groupByField, topNWithOther, makeDoughnut, formatRevenue, drillableLabelAt, parseVote, ratingPool, countIntoBuckets, bucketToRange, VOTE_STEP, VOTE_MAX, MAX_NAMED_CATEGORIES } from '../utils/statsHelpers';
 import { RATING_BUCKETS } from '../utils/chartBuckets';
 import { useDrillDown } from '../contexts/DrilldownContext';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
@@ -154,10 +155,10 @@ const Dashboard: React.FC = () => {
   const genreChartHeight = screens.md ? miniChartHeight : 280;
 
   const stats = useMemo(() => {
-    const votes = movies.map((m) => parseVote(m['Vote Average'])).filter((v): v is number => v !== null);
-    const runtimes = movies.map(m => parseFloat(m.Runtime)).filter(r => !isNaN(r) && r > 0);
+    const votes = movies.map((m) => movieNumbers(m).vote).filter((v): v is number => v !== null);
+    const runtimes = movies.map((m) => movieNumbers(m).runtime).filter((r): r is number => r !== null);
     // Revenue ≤ 0 is unknown (as on the Box Office tab), so it never lowers the total.
-    const totalRevenue = movies.reduce((sum, m) => sum + Math.max(0, parseRevenue(m['Box Office Revenue'])), 0);
+    const totalRevenue = movies.reduce((sum, m) => sum + (movieNumbers(m).revenue ?? 0), 0);
 
     return {
       totalMovies: movies.length,
@@ -172,20 +173,19 @@ const Dashboard: React.FC = () => {
     let mostPopular: Movie | null = null;
     let newest: Movie | null = null;
     let newestTime = -Infinity;
+    let topPopularity = -Infinity;
 
     // Same vote-count rule as Stats › Explore "Highest Rated"; unrated movies are never picked.
     let topVote = 0;
     ratingPool(movies).pool.forEach((m) => {
-      const vote = parseVote(m['Vote Average']) ?? 0;
+      const vote = movieNumbers(m).vote ?? 0;
       if (vote > topVote) { topVote = vote; topRated = m; }
     });
 
     movies.forEach((m) => {
-      const popularity = parseFloat(m['Popularity Score']);
-      if (!isNaN(popularity) && (!mostPopular || popularity > parseFloat(mostPopular['Popularity Score']))) mostPopular = m;
-
-      const time = Date.parse(m['Release Date']);
-      if (!isNaN(time) && time > newestTime) { newestTime = time; newest = m; }
+      const { popularity, releaseTime } = movieNumbers(m);
+      if (popularity !== null && popularity > topPopularity) { topPopularity = popularity; mostPopular = m; }
+      if (releaseTime !== null && releaseTime > newestTime) { newestTime = releaseTime; newest = m; }
     });
 
     return { topRated, mostPopular, newest };
@@ -221,15 +221,15 @@ const Dashboard: React.FC = () => {
 
   const ratingBucketData = useMemo<ChartData<'bar'>>(() => {
     // 0 = unrated: skipped here and excluded by the Movies vote filter, so counts match drill-downs.
-    const votes = movies.map((m) => parseVote(m['Vote Average'])).filter((v): v is number => v !== null);
+    const votes = movies.map((m) => movieNumbers(m).vote).filter((v): v is number => v !== null);
     const counts = countIntoBuckets(votes, RATING_BUCKETS);
     return { labels: RATING_BUCKETS.map((b) => b.label), datasets: [{ label: 'Movies', data: counts, backgroundColor: CHART_PALETTE[1] }] };
   }, [movies]);
 
   const recentMovies = useMemo(() => {
     return [...movies]
-      .filter((m) => !isNaN(Date.parse(m['Release Date'])))
-      .sort((a, b) => Date.parse(b['Release Date']) - Date.parse(a['Release Date']))
+      .filter((m) => movieNumbers(m).releaseTime !== null)
+      .sort((a, b) => (movieNumbers(b).releaseTime ?? 0) - (movieNumbers(a).releaseTime ?? 0))
       .slice(0, 5);
   }, [movies]);
 
@@ -324,7 +324,7 @@ const Dashboard: React.FC = () => {
               icon={<FireOutlined />}
               label="Most Popular"
               movie={highlights.mostPopular}
-              detail={highlights.mostPopular ? `${parseFloat(highlights.mostPopular['Popularity Score']).toFixed(1)} popularity` : ''}
+              detail={highlights.mostPopular ? `${(movieNumbers(highlights.mostPopular).popularity ?? 0).toFixed(1)} popularity` : ''}
               isDark={isDark}
               onSelect={openMovie}
             />

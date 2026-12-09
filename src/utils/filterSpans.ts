@@ -1,5 +1,5 @@
 import type { FilterState, Movie } from '../types/movie';
-import { parseRevenue } from './statsHelpers';
+import { movieNumbers } from './movieNumbers';
 
 export interface FilterSpans {
   yearMin: number;
@@ -16,12 +16,11 @@ export function computeFilterSpans(movies: Movie[]): FilterSpans {
   let rLo = Infinity, rHi = -Infinity;
   let revLo = Infinity, revHi = -Infinity;
   movies.forEach((m) => {
-    const y = parseInt(m['Release Year'], 10);
-    if (!isNaN(y)) { if (y < yLo) yLo = y; if (y > yHi) yHi = y; }
-    const r = parseInt(m.Runtime, 10);
-    if (r > 0) { if (r < rLo) rLo = r; if (r > rHi) rHi = r; } // runtime ≤ 0 = unknown (B119)
-    const rev = parseRevenue(m['Box Office Revenue']);
-    if (rev > 0) { if (rev < revLo) revLo = rev; if (rev > revHi) revHi = rev; }
+    // Unknown values (null: runtime/revenue ≤ 0, B119) don't widen a span.
+    const { year: y, runtime: r, revenue: rev } = movieNumbers(m);
+    if (y !== null) { if (y < yLo) yLo = y; if (y > yHi) yHi = y; }
+    if (r !== null) { if (r < rLo) rLo = r; if (r > rHi) rHi = r; }
+    if (rev !== null) { if (rev < revLo) revLo = rev; if (rev > revHi) revHi = rev; }
   });
   return {
     yearMin: isFinite(yLo) ? yLo : 1900,

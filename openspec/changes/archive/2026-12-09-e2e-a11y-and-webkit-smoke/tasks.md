@@ -22,4 +22,4 @@
 - [x] 4.1 `ci.yml`: `npx playwright install --with-deps chromium webkit`
 - [x] 4.2 CLAUDE.md: Testing line (new specs, projects, test counts), `test:e2e` notes (axe helper + allowlist rules, WebKit install), CI section
 - [x] 4.3 `IDEAS.md` Batch C: mark P2.1 and P3.6 as this change
-- [ ] 4.4 `npm run lint`, `npm run build`, `npm run test:e2e`, green CI
+- [x] 4.4 `npm run lint`, `npm run build`, `npm run test:e2e`, green CI

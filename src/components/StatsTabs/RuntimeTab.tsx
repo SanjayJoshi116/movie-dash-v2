@@ -5,12 +5,13 @@ import BarChart from '../Charts/BarChart';
 import HorizontalBarChart from '../Charts/HorizontalBarChart';
 import PolarAreaChart from '../Charts/PolarAreaChart';
 import ChartBlock from './ChartBlock';
-import { groupByField, topNWithOther, makePolar, drillableLabelAt, bucketIndexOf, bucketToRange, parseVote, averagesBy, type Bucket } from '../../utils/statsHelpers';
+import { groupByField, topNWithOther, makePolar, drillableLabelAt, bucketIndexOf, bucketToRange, averagesBy, type Bucket } from '../../utils/statsHelpers';
 import { computeFilterSpans } from '../../utils/filterSpans';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { CHART_PALETTE } from '../../utils/chartTheme';
 import type { Movie } from '../../types/movie';
+import { movieNumbers } from '../../utils/movieNumbers';
 
 interface RuntimeTabProps { movies: Movie[] }
 
@@ -31,23 +32,23 @@ const RuntimeTab: React.FC<RuntimeTabProps> = ({ movies }) => {
 
   const top50RuntimeData = useMemo<ChartData<'bar'>>(() => {
     const top50 = [...movies]
-      .filter(m => !isNaN(parseFloat(m.Runtime)) && parseFloat(m.Runtime) > 0)
-      .sort((a, b) => parseFloat(b.Runtime) - parseFloat(a.Runtime))
+      .filter(m => movieNumbers(m).runtime !== null)
+      .sort((a, b) => (movieNumbers(b).runtime ?? 0) - (movieNumbers(a).runtime ?? 0))
       .slice(0, 50);
     return {
       labels: top50.map(m => m.Name),
-      datasets: [{ label: 'Runtime (mins)', data: top50.map(m => parseFloat(m.Runtime)), backgroundColor: CHART_PALETTE[2] }],
+      datasets: [{ label: 'Runtime (mins)', data: top50.map(m => movieNumbers(m).runtime ?? 0), backgroundColor: CHART_PALETTE[2] }],
     };
   }, [movies]);
 
   const runtimeBucketVoteData = useMemo<ChartData<'bar', (number | null)[]>>(() => {
     // Runtime ≤ 0 is unknown: skipped, so "< 60 min" counts what its drill-down lists (B119).
-    // Unrated movies (parseVote → null) don't lower a bucket's average.
+    // Unrated movies (vote null) don't lower a bucket's average.
     const byBucket = averagesBy(movies, (m) => {
-      const r = parseFloat(m.Runtime);
-      const i = r > 0 ? bucketIndexOf(r, RUNTIME_BUCKETS) : -1;
+      const r = movieNumbers(m).runtime;
+      const i = r !== null ? bucketIndexOf(r, RUNTIME_BUCKETS) : -1;
       return i >= 0 ? [RUNTIME_BUCKETS[i].label] : [];
-    }, (m) => parseVote(m['Vote Average']));
+    }, (m) => movieNumbers(m).vote);
     // A bucket with no rated movie has no average: null (no bar), not a fake 0.
     const avgs = RUNTIME_BUCKETS.map(b => (byBucket[b.label] ? parseFloat(byBucket[b.label].avg.toFixed(2)) : null));
     return {
@@ -58,12 +59,9 @@ const RuntimeTab: React.FC<RuntimeTabProps> = ({ movies }) => {
 
   const avgRuntimeByDecadeData = useMemo<ChartData<'bar'>>(() => {
     const avgs = averagesBy(movies, (m) => {
-      const y = parseInt(m['Release Year'], 10);
-      return isNaN(y) ? [] : [`${Math.floor(y / 10) * 10}s`];
-    }, (m) => {
-      const r = parseFloat(m.Runtime);
-      return r > 0 ? r : null; // runtime ≤ 0 = unknown
-    });
+      const y = movieNumbers(m).year;
+      return y === null ? [] : [`${Math.floor(y / 10) * 10}s`];
+    }, (m) => movieNumbers(m).runtime); // runtime ≤ 0 = unknown (null)
     const sorted = Object.entries(avgs).sort(([a], [b]) => parseInt(a) - parseInt(b));
     return {
       labels: sorted.map(([d]) => d),

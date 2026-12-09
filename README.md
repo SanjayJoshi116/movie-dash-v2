@@ -8,7 +8,7 @@ A full-stack movie analytics dashboard: a React frontend backed by an Express AP
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6)
 ![Ant Design](https://img.shields.io/badge/Ant%20Design-5.24-1677ff)
 
-**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 186 Playwright (161 E2E + 24 axe accessibility scans + 1 WebKit phone smoke) + 227 server API + 84 frontend unit · light/dark theme · filter state persisted per-session
+**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 211 Playwright (186 E2E + 24 axe accessibility scans + 1 WebKit phone smoke) + 227 server API + 121 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable)
 
 No hosted demo — this project runs locally against your own CSV dataset. See [Getting Started](#getting-started).
 
@@ -37,6 +37,7 @@ Dashboard, Movies, and Statistics are split into separate pages (`/`, `/movies`,
 - Recent Releases list with poster thumbnails, keyboard-accessible (`Enter`/`Space`) like the rest of the app
 - Trend/breakdown mini-charts (release year, genre, rating distribution) are clickable — clicking a data point/slice/bar jumps to Movies pre-filtered to that year, genre, or rating range (years and bars with no movies aren't clickable)
 - Skeleton placeholder layout while data loads, instead of a bare spinner; the page heading stays above it (and above a load error), so the tab title and screen-reader focus are right in every state
+- A catalogue server that isn't running yet is retried for about 7 s with the skeleton up; if it never answers, the page says "Can't reach the catalogue server" and names `npm run dev` / `npm start`. Returning to the tab after more than a minute quietly re-checks the catalogue (no spinner; sort and page kept)
 - Empty state (0 movies) shows a "Go to Movies" CTA instead of zeroed-out stat cards/charts
 - CTA cards linking through to Movies and Stats
 
@@ -45,7 +46,8 @@ Dashboard, Movies, and Statistics are split into separate pages (`/`, `/movies`,
 - Always-visible search box (name, director, actor, genre, production company/country, release year, language; accents ignored, so `amelie` finds *Amélie*) plus a **Filters** button — clicking it opens a right-side drawer with grouped Category filters (language, genre, director) and Range filters (year, vote average, runtime, box-office revenue), so the page stays uncluttered until you need it. Moving one slider handle never changes the other end, the revenue slider steps by a readable amount from the keyboard, and search ignores leading/trailing spaces
 - The Filters button shows a small dot when any filter is active
 - Removable filter chips summarising every active filter, plus a one-click "Clear all", shown directly on the page (no need to open the drawer); each chip's remove button is reachable by keyboard
-- Filter state persisted for the tab/session (`sessionStorage`) — survives navigating away and back, resets on a new tab or browser restart
+- **Filters live in the address**: `/movies?q=nolan&genre=Drama&year=2010-2015&vote=7-10` (only active filters; none = bare `/movies`). Bookmark, reload or open it in a new tab and the same filters apply, even with site storage blocked. Editing filters rewrites the address without adding Back entries; drill-downs open a new entry, so Back returns to the chart. An invalid parameter is ignored, language codes are matched case-insensitively (`lang=EN`), and ranges are clamped to the data (one covering all of it is no filter). Clicking Movies in the navigation while on a filtered Movies page keeps the filters and adds no Back entry
+- Filter state is also kept for the tab/session (`sessionStorage`): a bare `/movies` restores it after navigating away and back; a new tab or browser restart starts clean
 - Sortable columns, pagination (5 / 10 / 20 / 50 per page) in table view
 - Click any row/card to open a detail drawer with full movie info, vote count, and popularity score — rows/cards are keyboard-accessible (`Enter`/`Space`) with `aria-label`s
 - Export filtered results to CSV (UTF-8 with BOM, so Excel shows accented titles correctly; formula-like cells and column names guarded). The file is `movies-filtered-N.csv` while a search/filter is active, else `movies-N.csv`; the button explains itself on hover, on keyboard focus and to screen readers
@@ -70,8 +72,8 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | 🔭 Explore | Genre distribution · Year × genre heatmap · Top 10 Explorer (highest rated, longest, most recent, oldest, most popular) |
 
 ### Theme
-- Light / dark toggle (sun/moon button in the top bar)
-- Follows the OS light/dark setting (including live changes) until you use the toggle; only a toggled choice is saved, to `localStorage` under `movieDash_theme`
+- Theme button in the top bar cycles three settings: **System** (the default: follows the OS light/dark setting, live) → the opposite of the OS theme → the OS theme → System, so the first click always changes what you see. Its name says the current setting and what the click does ("Theme: follows system (dark). Switch to light mode")
+- Only a light/dark choice is saved, to `localStorage` under `movieDash_theme`; System removes it. A change in one tab reaches the app's other open tabs at once
 - The theme is applied before the first paint (`public/theme-init.js`), so there's no white flash and the browser's own scrollbars/controls match it
 - On the light theme, selected and hovered navigation (Stats tabs, the sidebar item, the bottom-nav item) uses a darker indigo (`#4f46e5`) so it stays readable; the dark theme keeps `#818cf8`
 - Refined glassmorphism design system — shared surface, spacing, and typography tokens (CSS custom properties + `src/utils/chartTheme.ts`) applied consistently across the sidebar/top bar and every page, with a calmer border/shadow and a muted 8-color chart palette used by every chart (single-series charts use one palette color, profit/loss a positive/negative pair); doughnut legends switch to a compact layout on phones so no legend row is dropped
@@ -102,7 +104,7 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | HTTP | Axios |
 | Backend | Express 5 (TypeScript, tsx) |
 | Data | CSV file via csv-parser |
-| Testing | Playwright (170 E2E tests, 24 accessibility scans, 1 WebKit phone smoke test), Node `node:test` via tsx (227 server API tests, 95 frontend unit tests) |
+| Testing | Playwright (186 E2E tests, 24 accessibility scans, 1 WebKit phone smoke test), Node `node:test` via tsx (227 server API tests, 121 frontend unit tests) |
 | Linting | ESLint (typescript-eslint, react-hooks, unused-imports) |
 
 ---
@@ -276,12 +278,12 @@ movie-dash-v2/
 │   ├── tmdb.ts                 # TMDB client (axios + retries)
 │   └── __tests__/              # Server API tests (node:test, 227 tests)
 ├── tests/
-│   ├── app.spec.ts             # Playwright E2E tests (170 tests)
+│   ├── app.spec.ts             # Playwright E2E tests (185 tests)
 │   ├── a11y.spec.ts            # axe accessibility scans: 12 views × dark/light (24 tests)
 │   ├── smoke.mobile.spec.ts    # Phone smoke test on WebKit (iPhone 13 profile)
 │   ├── e2eTeardown.ts          # Deletes the e2e run's catalogue copy
 │   ├── helpers.ts              # Shared e2e helpers + mutation-guard fixture
-│   ├── unit/                   # Frontend unit tests (node:test, 95 tests)
+│   ├── unit/                   # Frontend unit tests (node:test, 120 tests)
 ├── docs/
 │   ├── screenshots/            # README screenshots
 │   └── audit-findings-2026-10-08.md  # Codebase audit; findings tracked as OpenSpec changes
@@ -298,8 +300,9 @@ movie-dash-v2/
 ├── src/
 │   ├── contexts/
 │   │   ├── MoviesContext.tsx    # Global movie data provider (first-load vs background refresh)
-│   │   ├── ThemeContext.tsx     # Light/dark theme provider (follows the OS until the user toggles)
-│   │   └── DrilldownContext.tsx # useDrillDown(): chart click → /movies pre-filtered (+ Stats year scope)
+│   │   ├── moviesLoad.ts        # Pure load decisions: error kind, first-load retry delays, tab-return re-check
+│   │   ├── ThemeContext.tsx     # Theme provider: system / light / dark, synced across tabs
+│   │   └── DrilldownContext.tsx # useDrillDown(): chart click → /movies?… pre-filtered (+ Stats year scope)
 │   ├── components/
 │   │   ├── Charts/             # BarChart, LineChart, HorizontalBar, Radar,
 │   │   │                       # PolarArea, Doughnut, Matrix, Scatter (all theme-aware)
@@ -336,6 +339,8 @@ movie-dash-v2/
 │   │   ├── exportCsv.ts        # moviesToCsv() + download: on-screen order, all catalogue columns, formula-safe, UTF-8 BOM
 │   │   ├── posterSize.ts       # posterSrc(): TMDB poster size + 2x srcset for the displayed width
 │   │   ├── filterSpans.ts      # Data min/max for range sliders + clamping restored ranges
+│   │   ├── filterUrl.ts        # Filters ↔ /movies?… query string
+│   │   ├── movieNumbers.ts     # movieNumbers(): every numeric column parsed once per row, null = unknown
 │   │   ├── path.ts             # normalizePath — trailing-slash-safe nav highlighting
 │   │   ├── search.ts           # SEARCHABLE_FIELDS + matchesSearch() — Movies search (shared with e2e)
 │   │   ├── slugify.ts          # Chart title → PNG file name
@@ -344,8 +349,9 @@ movie-dash-v2/
 │   │   ├── useMovies.ts
 │   │   ├── useDebounce.ts
 │   │   ├── useReducedMotion.ts # Follows the OS reduced-motion setting, live
-│   │   └── usePersistedFilters.ts  # sessionStorage filters, validated on restore
+│   │   └── usePersistedFilters.ts  # Filters: address first, else sessionStorage; validated on restore
 │   ├── theme/
+│   │   ├── resolveTheme.ts     # The theme rule + cycle order (public/theme-init.js checked against it)
 │   │   └── tokens.ts           # Shell colours, one source (checked by tests/unit/themeTokens.test.ts)
 │   └── types/
 │       └── movie.ts
@@ -355,7 +361,7 @@ movie-dash-v2/
 
 ## E2E Testing
 
-Playwright tests cover the full user journey across 14 suites (170 tests):
+Playwright tests cover the full user journey across 15 suites (185 tests):
 
 - **Dashboard** — layout, highlight cards (click-to-drawer), CTA navigation to Movies/Stats, Total Box Office stat click-to-tab, empty-catalogue state, a click well above a release-trend point still drilling down to that year, no legend on the single-series rating chart, Top Rated matching Stats › Explore Highest Rated (vote-count minimum), a failed movie-details download keeping the page up, retrying on the next click and offering a page reload, a drawer crash shown as the error view (not as a failed download), unknown revenue/ratings not shown as real values, accessible names on cards, Recent Releases as a list of buttons, h4 section headings, Recent Releases' empty message when no movie has a date, a failed route download recovering on Try Again (without waiting for the catalogue) and Try Again waiting for the catalogue reload after a crash, sections in order, Total Movies emphasised, a genre slice drilling down and the Other slice not clickable
 - **Movies** — layout, table/grid toggle, drawer from row and card, search, filters drawer (open/close, language/genre filters), empty state, clear/reset, active-filter dot indicator, sorting, pagination, page size, CSV export
@@ -366,10 +372,11 @@ Playwright tests cover the full user journey across 14 suites (170 tests):
 - **Navigation** — sidebar links, 404 page, back-to-dashboard, sidebar collapse, page title and tab title updates with focus moving to the new heading (but not on the first page, even after Stats rewrites `?tab=` or a reload), the 404 heading, navigating away from a crashed page and re-opening the crashed section from its default tab, the keyboard-operable sidebar toggle and `nav` landmark, sidebar collapsed on a tablet-width load, the collapsed logo link's name, Back keeping the scroll position while a nav link opens the new section at the top, sidebar links as a list of links (keyboard, a collapsed link's tooltip on focus, focus kept when the sidebar collapses)
 - **Mobile** — phone viewport shows the bottom nav instead of the sidebar, and its links work (named by their visible label only); a sort on a column hidden by narrowing the window is cleared, also for the export
 - **Stats Page** — all 6 tabs load, charts render, TopN explorer metric switching, tab persistence, Release Year Range slider + Reset, chart PNG download, tab switches that don't remount the page, whole-number count tooltips, a continuous per-year chart with no Unknown point, empty states (empty catalogue, a range with no releases), the year range clamped or reset after a refresh, Top 10 "Oldest" by release date, the Top 10 toolbar at 320 px, rating averages leaving out unrated films, no Unknown radar spoke, a gap-filled average-vote-by-year line that drills down, a co-production counted toward each country
-- **Theme** — default dark, toggle to light, reload persistence, OS changes followed live until a toggle (and ignored after), nothing saved on a first visit, another app's bare `theme` key ignored, the theme painted before React mounts, a first visit on a light-mode OS opening in light, the selected Stats tab readable on the light theme (darker accent)
+- **Theme** — default dark, toggle to light, reload persistence, OS changes followed live until a toggle (and ignored after), nothing saved on a first visit, another app's bare `theme` key ignored, the theme painted before React mounts, a first visit on a light-mode OS opening in light, the selected Stats tab readable on the light theme (darker accent), the button cycling back to System (nothing saved, OS changes followed again), its name stating setting and action, a change reaching another open tab
 - **Reduced motion** — with the OS preference set: `data-motion="reduce"` on the page, Stats Overview showing its final numbers with timers paused, the movie drawer opening with no running animation, and the card hover lift not moving
 - **Filter Persistence** — search filter survives route changes via `sessionStorage`; filters still restore when `localStorage` is blocked, and the app works with all site storage blocked
-- **Edge Cases** — search ignoring accents and surrounding whitespace, filter chips removable by keyboard, named slider handles, a saved genre filter on a catalogue without Genres, runtime 0 treated as unknown, Export CSV's screen-reader hint and filtered filename, Language sorted by its shown name, a row missing Genres/Release Date rendering in every view (table, grid, drawer, Stats tabs), grid-card accessible descriptions, CSV export BOM + guarded header names, combined filters, pagination, sort + filter combo, a failed first load showing the server's reason with no catalogue count (and still naming the page and moving focus on navigation), a first-load 503 retried once, a non-list `/api/movies` response showing the load error (not the crash screen), Clear all dropping the search without waiting for the debounce (Playwright clock)
+- **Filters in the address** — a bookmarked filtered view opening the same filters in a fresh session, a drill-down kept after a reload, Back after a Stats drill-down showing its tab, three filter edits and one Back returning to the Dashboard, an invalid parameter ignored, an address range clamped to the data (chip and address), an address range covering all the data dropped, filters kept on reload with all storage blocked, a bare `/movies` with no parameters
+- **Edge Cases** — search ignoring accents and surrounding whitespace, filter chips removable by keyboard, named slider handles, a saved genre filter on a catalogue without Genres, runtime 0 treated as unknown, Export CSV's screen-reader hint and filtered filename, Language sorted by its shown name, a row missing Genres/Release Date rendering in every view (table, grid, drawer, Stats tabs), grid-card accessible descriptions, CSV export BOM + guarded header names, combined filters, pagination, sort + filter combo, a failed first load showing the server's reason with no catalogue count (and still naming the page and moving focus on navigation), a first-load 503 retried automatically, a server that starts late retried until it answers, a server that never answers reported as unreachable with the start commands, a refresh finding the server stopped keeping the data, a tab-return re-check after a minute (silent, sort and page kept), a non-list `/api/movies` response showing the load error (not the crash screen), Clear all dropping the search without waiting for the debounce (Playwright clock)
 - **Drill-down consistency** — clicking a Dashboard rating bar opens exactly the movies it counted (and opening the filters drawer doesn't rewrite the range, nor does moving the other vote handle); a Stats drill-down carries the Release Year Range scope; `?tab=bogus` falls back to Overview; a drill-down never renders the filters saved earlier in the session; a decade drill-down past the data is clamped like a restored range; a decade partly outside the year range lists only the years inside; a 90-minute movie lands in 90–120, not 60–90; the "> 180 min" bar lists every longer movie; an "Unknown" bar has no pointer and doesn't navigate. Bars are located on the canvas via the pointer cursor the chart wrappers set over clickable elements; expected counts come from `/api/movies`, so the tests work on any dataset
 
 Tests run automatically on every push and pull request to `main` via GitHub Actions (see `.github/workflows/ci.yml`).
@@ -410,7 +417,7 @@ npm run test:server
 npm run test:unit
 ```
 
-95 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
+121 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`) and the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
 
 ## API
 

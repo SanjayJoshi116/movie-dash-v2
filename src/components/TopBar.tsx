@@ -1,16 +1,27 @@
 import React from 'react';
 import { Layout, Badge, Spin, Button, Tooltip } from 'antd';
-import { SunOutlined, MoonOutlined, DownloadOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
+import { SunOutlined, MoonOutlined, DesktopOutlined, DownloadOutlined, ExclamationCircleOutlined } from '@ant-design/icons';
 import { useMovies } from '../hooks/useMovies';
 import { useTheme } from '../contexts/ThemeContext';
 import { SPACING } from '../utils/chartTheme';
 import { COUNT_BADGE } from '../theme/tokens';
+import type { ThemeSetting } from '../theme/resolveTheme';
 
 const { Header } = Layout;
 
+// What a click on the theme control does; the icon shows that next setting, as the old toggle did.
+const THEME_ACTION: Record<ThemeSetting, { label: string; icon: React.ReactNode }> = {
+  light: { label: 'Switch to light mode', icon: <SunOutlined /> },
+  dark: { label: 'Switch to dark mode', icon: <MoonOutlined /> },
+  system: { label: 'Follow system theme', icon: <DesktopOutlined /> },
+};
+
 const TopBar: React.FC = () => {
   const { movies, loading, error, refreshing, refreshError, refetch } = useMovies();
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark, setting, nextSetting, cycleTheme } = useTheme();
+  // "Theme: follows system (dark). Switch to light mode": the current setting, then the click's action.
+  const current = setting === 'system' ? `follows system (${isDark ? 'dark' : 'light'})` : setting;
+  const themeLabel = `Theme: ${current}. ${THEME_ACTION[nextSetting].label}`;
 
   return (
     <Header
@@ -85,10 +96,10 @@ const TopBar: React.FC = () => {
         />
         <Button
           type="text"
-          icon={isDark ? <SunOutlined /> : <MoonOutlined />}
-          onClick={toggleTheme}
-          title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          icon={THEME_ACTION[nextSetting].icon}
+          onClick={cycleTheme}
+          title={themeLabel}
+          aria-label={themeLabel}
           style={{ color: 'var(--text-secondary)', fontSize: 16 }}
         />
       </div>

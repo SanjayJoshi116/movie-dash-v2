@@ -16,6 +16,7 @@ import { DrilldownScopeProvider } from '../contexts/DrilldownContext';
 import { getCardStyle } from '../utils/chartTheme';
 import { clampRange, computeFilterSpans } from '../utils/filterSpans';
 import type { Movie } from '../types/movie';
+import { movieNumbers } from '../utils/movieNumbers';
 import PageTitle from '../components/PageTitle';
 
 const { Text } = Typography;
@@ -76,8 +77,8 @@ const Stats: React.FC = () => {
     if (!yearRange) return movies;
     const [lo, hi] = yearRange;
     return movies.filter((m) => {
-      const y = parseInt(m['Release Year'], 10);
-      return !isNaN(y) && y >= lo && y <= hi;
+      const y = movieNumbers(m).year;
+      return y !== null && y >= lo && y <= hi;
     });
   }, [movies, yearRange]);
 

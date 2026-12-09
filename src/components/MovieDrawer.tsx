@@ -13,6 +13,7 @@ import { useLatest } from '../hooks/useLatest';
 import { hasStatus, serverErrorMessage } from '../utils/httpError';
 import { voteColor } from '../utils/vote';
 import { splitNames } from '../utils/statsHelpers';
+import { movieNumbers } from '../utils/movieNumbers';
 
 const { Title } = Typography;
 
@@ -140,14 +141,15 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
     background: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.6)',
   };
 
-  const voteCount = movie?.['Vote Count'];
-  const runtime = parseFloat(movie?.Runtime ?? '');
-  const vote = parseFloat(movie?.['Vote Average'] ?? '');
-  const rated = vote > 0; // false for 0 (unrated) and NaN
+  // null = unknown: unrated (vote ≤ 0) / runtime ≤ 0 or missing.
+  const numbers = movie ? movieNumbers(movie) : null;
+  const runtime = numbers?.runtime ?? null;
+  const vote = numbers?.vote ?? null;
+  const voteCount = numbers?.voteCount ?? null;
   const releaseDate = formatDateDDMMYYYY(movie?.['Release Date']);
   const releaseYear = movie?.['Release Year'].trim() ?? '';
   const release = [releaseDate, releaseYear && `(${releaseYear})`].filter(Boolean).join(' ') || '—';
-  const popularity = movie?.['Popularity Score'];
+  const popularity = numbers?.popularity ?? null;
 
   return (
     <>
@@ -228,7 +230,7 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
             </div>
             <div style={{ color: 'var(--text-primary)', fontSize: 13 }}>
               <span style={{ color: 'var(--text-secondary)', fontSize: 12, marginRight: 6 }}>Runtime</span>
-              {runtime > 0 ? `${movie.Runtime} mins` : '—'}
+              {runtime !== null ? `${movie.Runtime} mins` : '—'}
             </div>
             <div style={{ color: 'var(--text-primary)', fontSize: 13 }}>
               <span style={{ color: 'var(--text-secondary)', fontSize: 12, marginRight: 6 }}>Release</span>
@@ -255,25 +257,25 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
           <Descriptions.Item label="Production Company">{movie['Production Company']}</Descriptions.Item>
           <Descriptions.Item label="Country">{movie['Production Country']}</Descriptions.Item>
           <Descriptions.Item label="Vote Average">
-            {rated ? (
+            {vote !== null ? (
               <Tag color={voteColor(vote)}>
                 ⭐ {movie['Vote Average']}
               </Tag>
             ) : (
               <Tag>Not rated</Tag>
             )}
-            {rated && voteCount && voteCount !== '0' && (
+            {vote !== null && !!voteCount && (
               <span style={{ color: 'var(--text-muted)', fontSize: 12, marginLeft: 8 }}>
                 <LikeOutlined style={{ marginRight: 3 }} />
-                {parseInt(voteCount).toLocaleString()} votes
+                {voteCount.toLocaleString()} votes
               </span>
             )}
           </Descriptions.Item>
-          {popularity && popularity !== '0' && (
+          {popularity !== null && popularity !== 0 && (
             <Descriptions.Item label="Popularity">
               <span style={{ color: 'var(--revenue-text)', fontWeight: 600 }}>
                 <FireOutlined style={{ marginRight: 4 }} />
-                {parseFloat(popularity).toFixed(1)}
+                {popularity.toFixed(1)}
               </span>
             </Descriptions.Item>
           )}

@@ -1,6 +1,7 @@
 import type { ChartData } from 'chart.js';
 import type { Movie } from '../types/movie';
 import { CHART_PALETTE, withAlpha } from './chartTheme';
+import { movieNumbers } from './movieNumbers';
 
 // Fields stored as comma-joined lists of full names (catalog-data-format spec) — a movie counts
 // once toward each listed value, so a UK/US co-production adds to both countries rather than
@@ -128,14 +129,9 @@ export function bucketToRange(bucket: Bucket, step: number, domainMax: number): 
   return [bucket.min, hi];
 }
 
-/**
- * A movie's vote average, or `null` when it's unrated (missing, NaN, or ≤ 0 — TMDB stores "no votes"
- * as 0). The one rule every Stats rating chart uses, so an unrated movie never lowers an average.
- */
-export function parseVote(raw: string | undefined): number | null {
-  const v = parseFloat(raw ?? '');
-  return Number.isFinite(v) && v > 0 ? v : null;
-}
+// The value rules live in movieNumbers.ts (with the cached per-row `movieNumbers()`); re-exported here
+// for existing callers.
+export { parseVote, parseRevenue } from './movieNumbers';
 
 /** Vote averages are stored with up to 3 decimals. */
 export const VOTE_STEP = 0.001;
@@ -148,7 +144,7 @@ export const MIN_QUALIFYING_FOR_CUTOFF = 10;
 
 /** The movies a "highest rated" ranking picks from (Stats explorer + Dashboard Top Rated share this rule). */
 export function ratingPool(movies: Movie[]): { pool: Movie[]; cutoffApplied: boolean } {
-  const qualifying = movies.filter(m => (parseInt(m['Vote Count'], 10) || 0) >= MIN_VOTES_FOR_RATING);
+  const qualifying = movies.filter(m => (movieNumbers(m).voteCount ?? 0) >= MIN_VOTES_FOR_RATING);
   return qualifying.length >= MIN_QUALIFYING_FOR_CUTOFF
     ? { pool: qualifying, cutoffApplied: true }
     : { pool: movies, cutoffApplied: false };
@@ -172,13 +168,6 @@ export function makePolar(data: Record<string, number>, label: string): ChartDat
       borderWidth: 1,
     }],
   };
-}
-
-export function parseRevenue(val: string): number {
-  if (!val) return 0;
-  const clean = val.replace(/[$,\s]/g, '');
-  const num = parseFloat(clean);
-  return isNaN(num) ? 0 : num;
 }
 
 // Largest first: [size, suffix, decimals].

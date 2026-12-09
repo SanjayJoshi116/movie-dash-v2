@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Select, Typography } from 'antd';
 import type { Movie } from '../types/movie';
+import { movieNumbers } from '../utils/movieNumbers';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
 import { ratingPool, MIN_VOTES_FOR_RATING } from '../utils/statsHelpers';
 
@@ -22,25 +23,23 @@ const METRIC_OPTIONS: { value: Metric; label: string }[] = [
 ];
 
 function getMetricValue(movie: Movie, metric: Metric): { raw: number; display: string } {
+  const n = movieNumbers(movie);
   switch (metric) {
     case 'highest_rated':
-      return { raw: parseFloat(movie['Vote Average']) || 0, display: `${movie['Vote Average']} / 10` };
+      return { raw: n.vote ?? 0, display: `${movie['Vote Average']} / 10` };
     case 'longest_runtime':
-      return { raw: parseFloat(movie.Runtime) || 0, display: `${movie.Runtime} mins` };
+      return { raw: n.runtime ?? 0, display: `${movie.Runtime} mins` };
     case 'most_recent': {
-      const d = new Date(movie['Release Date']);
-      if (isNaN(d.getTime())) return { raw: -Infinity, display: movie['Release Date'] || movie['Release Year'] };
-      return { raw: d.getTime(), display: formatDateDDMMYYYY(movie['Release Date']) };
+      if (n.releaseTime === null) return { raw: -Infinity, display: movie['Release Date'] || movie['Release Year'] };
+      return { raw: n.releaseTime, display: formatDateDDMMYYYY(movie['Release Date']) };
     }
     case 'oldest': {
       // By release date, falling back to Jan 1 of the year; neither → NaN, so the movie is left out.
-      const t = Date.parse(movie['Release Date']);
-      if (!isNaN(t)) return { raw: -t, display: formatDateDDMMYYYY(movie['Release Date']) };
-      const y = parseInt(movie['Release Year'], 10);
-      return { raw: isNaN(y) ? NaN : -Date.UTC(y, 0, 1), display: movie['Release Year'] };
+      if (n.releaseTime !== null) return { raw: -n.releaseTime, display: formatDateDDMMYYYY(movie['Release Date']) };
+      return { raw: n.year === null ? NaN : -Date.UTC(n.year, 0, 1), display: movie['Release Year'] };
     }
     case 'most_popular': {
-      const p = parseFloat(movie['Popularity Score']) || 0;
+      const p = n.popularity ?? 0;
       return { raw: p, display: p.toFixed(1) };
     }
   }
