@@ -45,7 +45,9 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium webkit
 
-      - run: npm run test:e2e
+      # xvfb-run: the webkit-mobile project runs headed on Linux CI (B250, playwright.config.ts).
+      # Xvfb itself comes with `playwright install --with-deps`.
+      - run: xvfb-run --auto-servernum npm run test:e2e
 
       - name: Upload Playwright report
         if: always()

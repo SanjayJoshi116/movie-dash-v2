@@ -38,7 +38,14 @@ export default defineConfig({
   projects: [
     // The full suite runs on Chromium; the phone smoke spec runs on WebKit only.
     { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: MOBILE_SMOKE },
-    { name: 'webkit-mobile', use: { ...devices['iPhone 13'] }, testMatch: MOBILE_SMOKE },
+    // Headed on Linux CI (under xvfb-run, see ci.yml): headless WebKit on Linux (the WPE backend)
+    // can stop firing requestAnimationFrame, so every action hangs in Playwright's "stable" check
+    // (B250, microsoft/playwright#33057). Headed Linux WebKit uses the GTK backend instead.
+    {
+      name: 'webkit-mobile',
+      use: { ...devices['iPhone 13'], headless: !(process.env.CI && process.platform === 'linux') },
+      testMatch: MOBILE_SMOKE,
+    },
   ],
   // Never reuse a server this run didn't start: a busy port fails the run before any test.
   // Started in order, Vite first: a busy web port then fails the run before the API has copied
