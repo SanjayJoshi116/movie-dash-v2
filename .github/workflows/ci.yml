@@ -33,7 +33,7 @@ jobs:
 
       - run: npm run build
 
-      - name: Bundle budget (landing JS <= 400 kB gzip, no chunk > 500 kB)
+      - name: Bundle check (landing <= 400 kB gzip, no chunk > 500 kB, landing denylist, route budgets)
         run: npm run check:bundle
 
       - name: Server tests
@@ -42,11 +42,8 @@ jobs:
       - name: Unit tests
         run: npm run test:unit
 
-      - name: Seed CSV fixture
-        run: cp public/movies.template.csv src/movies.csv
-
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
 
       - run: npm run test:e2e
 

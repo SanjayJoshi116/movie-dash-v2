@@ -4,6 +4,7 @@ import type { ChartData, ChartOptions } from 'chart.js';
 import { useLatest } from '../../hooks/useLatest';
 import { formatNumber, useClickHandlers, type ClickProps } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
+import { useChartA11yProps } from './chartTitle';
 
 interface HorizontalBarChartProps extends ClickProps {
   data: ChartData<'bar'>;
@@ -13,6 +14,7 @@ interface HorizontalBarChartProps extends ClickProps {
 }
 
 const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({ data, height = 400, isDark = true, formatValue, onElementClick, isClickable }) => {
+  const a11y = useChartA11yProps();
   const click = useClickHandlers({ onElementClick, isClickable });
   // Read at event time, so the options memo doesn't depend on the caller's function identity (B13).
   const latest = useLatest({ formatValue });
@@ -56,7 +58,7 @@ const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({ data, height = 
 
   return (
     <div style={{ height }}>
-      <Bar data={data} options={options} />
+      <Bar {...a11y} data={data} options={options} />
     </div>
   );
 };

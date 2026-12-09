@@ -5,6 +5,58 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-09
+
+IDEAS.md Batch C (dev tooling and test quality): OpenSpec changes `hermetic-e2e-runs`, `bundle-composition-guard`, `lint-codebase-rules` (archived 2026-12-09) and `e2e-a11y-and-webkit-smoke`. A `/simplify` pass, a `/code-review` (high) and `npm audit` on the diff found B227–B240 (BUG_BACKLOG §3aa); all are fixed except B240, a docs note that closes when the last three changes are archived. Verified: lint, type-check, 84 unit tests, 227 server tests, and full e2e runs on Chromium and WebKit. The first full run had 3 failures of 186: two grid-card selectors this release had renamed, and a flaky trend-click test; all three were fixed. Two later full runs passed 186/186: one with `npm run dev` running alongside (`src/movies.csv` unchanged), one on a copy of the real catalogue (`E2E_CSV=src/movies.csv`, 9.7 min, original unchanged). A third found the WebKit smoke test's genre pick failing (B242), fixed and re-checked on its own. The last fixes (B241, B242, the trend-click test) have had targeted checks only, no full run since. `hermetic-e2e-runs` tasks 1.3 and 2.3–2.6 are done; still open: 3.2 (three clean full runs in a row), 3.3 (timings) and green CI for the three open changes. `build` and `check:bundle` were not re-run after the accessibility fixes.
+
+### Added
+- **Accessibility scans in the e2e suite** (`tests/a11y.spec.ts`, 24 tests): axe (`@axe-core/playwright`, WCAG 2.1 A/AA) scans the Dashboard, the Movies table, grid, movie drawer, filters drawer and Add Movie dialog, and every Stats tab, in dark and light. A serious or critical violation fails the run unless `A11Y_ALLOWLIST` (`tests/helpers.ts`) covers it. Each entry names the scans it applies to, and a scan fails on its own entry once that entry stops matching. Each test attaches the full axe report.
+- **Phone smoke test on WebKit** (`tests/smoke.mobile.spec.ts`, Playwright project `webkit-mobile`, iPhone 13 profile): Dashboard, bottom nav, search, a movie's drawer, a genre filter, a Stats tab, theme toggle. CI installs WebKit next to Chromium.
+- **Hermetic e2e runs.** `npm run test:e2e` starts its own API (port 5100, `scripts/e2e-api.mjs`) and Vite (3100), and never reuses a running server. The API serves a fresh copy of `public/movies.template.csv`, or of the file `E2E_CSV` names, from `<os temp>/movie-dash-e2e`. The copy is deleted by the run's `globalTeardown` and wiped again when the next run starts. A busy port fails the run at once. `vite.config.ts` reads the proxy port from `API_PORT` (default 5000). Tests run fully parallel; a local failure keeps its trace. CI no longer seeds a CSV.
+- **Bundle composition guard.** `npm run check:bundle` (now `scripts/check-bundle.ts`, with its checks in `scripts/bundleChecks.ts`) also fails if any of these happens:
+  - a Movies/Stats-only module or the entry of a heavy antd component (table, drawer, modal, slider, segmented, popconfirm, message, notification) lands on the landing route;
+  - a named vendor chunk is missing;
+  - chunks import each other in a cycle;
+  - the Movies (200 kB), Stats (60 kB) or movie-drawer (50 kB gzip) first visit goes over its budget.
+
+  The build writes `dist/.vite/chunks.json` (chunk → modules); `-- --list <chunk>` prints one. In CI the size table goes to the job summary.
+- **Lint enforces the codebase rules** (`eslint.config.mjs`, each message gives the reason):
+  - in `src/`: no antd `List`, no bare `React.lazy`, no `presetFilters` in `navigate` state, no comma `split` outside `statsHelpers.ts`;
+  - in `server/`: no `isAxiosError` outside `tmdb.ts`, no global `fetch`, no raw error object passed to `console`/`logger`;
+  - in specs: no `nth-child` and no antd-5 tab class names;
+  - `npm run lint` also fails on any `@media` in `src/**/*.css` (`scripts/check-no-media.mjs`).
+
+  `tests/unit/lintRules.test.ts` proves each rule fires.
+- `API_RATE_LIMIT`: requests per minute per client on `/api` (default 300; anything other than a whole number ≥ 1 stops the server at startup). The e2e API raises it, because every test worker reaches the API through Vite's proxy as one client (B233).
+- Tests: 20 unit tests (64 → 84: `bundleChecks.test.ts`, `lintRules.test.ts`), 8 server tests (219 → 227: `parseRateLimit`), 25 e2e tests (161 → 186: 24 accessibility scans, 1 WebKit smoke test).
+
+### Changed
+- **Accessible names follow the visible text** (B229). Stat cards, Highlight cards and Recent Releases are named by their content (icons hidden, posters decorative, ", view details" added for stat cards) instead of an `aria-label` that read differently. A Movies grid card is no longer one big button. Its movie name is the button ("View details for X"), described by the card's other details, and a click anywhere on the card still opens the movie.
+- **Every chart canvas is an image named by its card title** (B228): `useChartA11yProps()` in each chart wrapper, with the title provided by `ChartBlock` and the Dashboard's mini-chart card.
+- **Contrast meets WCAG AA in both themes** (B230). Visible changes:
+  - light-theme primary buttons use `#4f46e5`;
+  - dark-theme primary buttons keep `#818cf8` with dark text;
+  - light-theme danger colour is `#dc2626`;
+  - placeholders and `Empty` text use darker tokens;
+  - light-theme secondary and muted text are darker (opacity 0.78 / 0.66, was 0.6 / 0.4), and so is dark-theme muted text (0.52, was 0.4);
+  - the drawer's revenue colour has a darker light-theme variant;
+  - the dark-theme purple genre tags and light-theme gold/green rating tags get readable text colours.
+- `.gitignore` ignores every `*.tmp.*` throwaway, the pattern ESLint already skips.
+- README, CLAUDE.md, features.txt and IDEAS.md updated. The main spec `dev-quality-gates` gains "Lint enforces the documented code rules".
+
+### Removed
+- `scripts/check-bundle.mjs` (replaced by `check-bundle.ts`); the e2e launcher's 24-hour sweep of stale temp folders (B232 made it unnecessary).
+
+### Fixed
+- **A full copy of the catalogue could be left in the temp folder** (B232). Playwright force-kills its web servers, so the e2e launcher's own cleanup never ran. With `E2E_CSV=src/movies.csv`, the user's whole catalogue stayed in `%TEMP%`.
+- **`npm audit` failed CI** (B239): `cross-spawn` (critical, Windows command injection) and `react-router` 8.0–8.5.0 (high). `npm audit fix` moved the lockfile to `cross-spawn` 7.0.6 and `react-router` 8.5.3.
+- Two lint rules missed cases: an error object passed as a `?:`/`&&`/`||` branch (B235, how B234's raw error print passed lint), and a comma `split` written as a regex or a variable (B236).
+- The a11y spec's unused-allowlist warning was unreliable and forced the spec into one worker (B237): replaced by per-scan allowlist entries.
+- The server's boot catch printed a raw error object (B234). README/CLAUDE.md drift from the Batch C work (B238).
+- **A busy e2e web port left the catalogue copy behind** (B241): the API started first and copied the catalogue, then Vite failed and Playwright skipped `globalTeardown`. Vite now starts first, so a busy web port fails before anything is copied.
+- **The WebKit phone smoke test sometimes failed to pick a genre** (B242): on touch-emulated WebKit the option click didn't always register. `selectInDrawer` now picks by keyboard (arrow to the exact option, then Enter) and skips antd's "+ N ..." overflow tag when reading the result.
+- The "click well above a release-trend point" e2e test aimed at estimated pixels and hit a neighbouring year under a loaded parallel run. It now aims at the "2020" axis label's drawn position (`canvasTextX()`).
+
 ## [0.14.0] - 2026-12-08
 
 IDEAS.md Batch B, OpenSpec changes `import-extended-columns`, `retire-python-tools` and `movies-csv-path`, all archived 2026-12-08. Verified: lint, type-check, build, `check:bundle`, 219 server tests, 64 unit tests and the full e2e suite (161, against the template through `MOVIES_CSV`; e2e ran before the review fixes below, which touch only server code it mocks). Checked by hand: the import's new columns against 5 rows the Tk app stored (29 of 30 values equal; one `Writer` list differs only in order, following TMDB's current crew order) and `MOVIES_CSV` set to a file, a directory, a missing folder and unset. A `/simplify` pass and a `/code-review` (high) of the diff followed; its findings are B221–B226 (BUG_BACKLOG §3z), all fixed.

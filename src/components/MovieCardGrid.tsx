@@ -111,23 +111,26 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
         const vote = parseFloat(movie['Vote Average']);
         const runtime = parseFloat(movie.Runtime);
         const yearLanguage = [movie['Release Year'].trim(), getLanguageName(movie.Language)].filter(Boolean).join(' · ');
+        // The name button's description: every visible detail except the name (already its label).
         const detailsId = `movie-card-${movie['Movie ID']}-details`;
+        const hasVote = !isNaN(vote) && vote > 0;
+        const describedBy = [
+          hasVote && `${detailsId}-vote`,
+          yearLanguage && `${detailsId}-year`,
+          movie.Director && `${detailsId}-director`,
+          genres.length > 0 && `${detailsId}-genres`,
+          runtime > 0 && `${detailsId}-runtime`,
+        ].filter(Boolean).join(' ') || undefined;
         return (
           <Col key={movie['Movie ID']} xs={24} sm={12} md={8} lg={6} xl={4}>
             <Card
               className="lift-on-hover"
               hoverable
+              // The whole card opens the drawer for a mouse/tap; keyboard and screen-reader users get
+              // the name button below, whose click bubbles here (like MovieTable's name cell). Not a
+              // role="button" card: its name couldn't contain all of its visible text (axe
+              // label-content-name-mismatch, B229).
               onClick={() => onRowClick(movie)}
-              role="button"
-              tabIndex={0}
-              aria-label={`View details for ${movie.Name}`}
-              aria-describedby={detailsId}
-              onKeyDown={(e: React.KeyboardEvent) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onRowClick(movie);
-                }
-              }}
               style={{ ...getCardStyle(isDark), height: '100%', cursor: 'pointer' }}
               styles={{ body: { padding: 12, display: 'flex', flexDirection: 'column' } }}
               cover={
@@ -140,34 +143,38 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
                 />
               }
             >
-              {/* aria-describedby target: the visible details are read after the card's name. The name
-                  itself is aria-hidden here — it is already in the card's aria-label, so it isn't read twice. */}
-              <div id={detailsId} style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
-                  <span aria-hidden="true" style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: 14, lineHeight: 1.3 }}>
+                  <button
+                    type="button"
+                    className="movie-name-button"
+                    aria-label={`View details for ${movie.Name}`}
+                    aria-describedby={describedBy}
+                    style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: 14, lineHeight: 1.3 }}
+                  >
                     {movie.Name}
-                  </span>
-                  {!isNaN(vote) && vote > 0 && (
-                    <Tag color={voteColor(vote)} style={{ flexShrink: 0, margin: 0 }}>
+                  </button>
+                  {hasVote && (
+                    <Tag id={`${detailsId}-vote`} color={voteColor(vote)} style={{ flexShrink: 0, margin: 0 }}>
                       ⭐ {vote.toFixed(1)}
                     </Tag>
                   )}
                 </div>
 
                 {yearLanguage && (
-                  <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                  <span id={`${detailsId}-year`} style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
                     {yearLanguage}
                   </span>
                 )}
 
                 {movie.Director && (
-                  <span style={{ color: 'var(--text-secondary)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span id={`${detailsId}-director`} style={{ color: 'var(--text-secondary)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     Dir. {movie.Director}
                   </span>
                 )}
 
                 {genres.length > 0 && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  <div id={`${detailsId}-genres`} style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                     {genres.map((g) => (
                       <Tag key={g} color="purple" style={{ margin: 0 }}>{g}</Tag>
                     ))}
@@ -175,8 +182,8 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
                 )}
 
                 {runtime > 0 && (
-                  <span style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 'auto' }}>
-                    <ClockCircleOutlined style={{ marginRight: 4 }} />
+                  <span id={`${detailsId}-runtime`} style={{ color: 'var(--text-muted)', fontSize: 11, marginTop: 'auto' }}>
+                    <ClockCircleOutlined aria-hidden="true" style={{ marginRight: 4 }} />
                     {movie.Runtime} mins
                   </span>
                 )}

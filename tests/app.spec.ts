@@ -33,6 +33,8 @@ import {
   SINGLE_YEAR_SKIP,
   paginationTotal,
   setPageSize,
+  movieCards,
+  escapeRegExp,
 } from './helpers';
 import { getLanguageName } from '../src/utils/languages';
 import { matchesSearch } from '../src/utils/search';
@@ -52,7 +54,7 @@ async function expectFirstTwoOrdered(page: Page, names: Locator, dir: 1 | -1) {
  * Chart.js draws tooltips and legends on the canvas, so they aren't in the DOM. This init script
  * records every `fillText` call with its canvas; `canvasTexts` reads them back for one canvas.
  */
-type CanvasTextWindow = Window & { __canvasTexts: { c: HTMLCanvasElement; t: string }[] };
+type CanvasTextWindow = Window & { __canvasTexts: { c: HTMLCanvasElement; t: string; x: number }[] };
 
 async function recordCanvasText(page: Page) {
   await page.addInitScript(() => {
@@ -60,7 +62,9 @@ async function recordCanvasText(page: Page) {
     w.__canvasTexts = [];
     const orig = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (text: string, x: number, y: number, maxWidth?: number) {
-      w.__canvasTexts.push({ c: this.canvas, t: String(text) });
+      // Where the text's anchor lands in canvas pixels: Chart.js translates/rotates before drawing ticks.
+      const at = this.getTransform().transformPoint(new DOMPoint(x, y));
+      w.__canvasTexts.push({ c: this.canvas, t: String(text), x: at.x });
       return maxWidth === undefined ? orig.call(this, text, x, y) : orig.call(this, text, x, y, maxWidth);
     };
   });
@@ -69,6 +73,18 @@ async function recordCanvasText(page: Page) {
 function canvasTexts(canvas: Locator): Promise<string[]> {
   return canvas.evaluate((c) => (window as unknown as CanvasTextWindow)
     .__canvasTexts.filter((e) => e.c === c).map((e) => e.t));
+}
+
+/**
+ * The CSS x offset (from the canvas's left edge) where `text` was last drawn on `canvas`, or null.
+ * For a category axis tick that is the category's centre, so a click there targets that category.
+ */
+function canvasTextX(canvas: Locator, text: string): Promise<number | null> {
+  return canvas.evaluate((c, t) => {
+    const hits = (window as unknown as CanvasTextWindow).__canvasTexts.filter((e) => e.c === c && e.t === t);
+    if (hits.length === 0) return null;
+    return hits[hits.length - 1].x * (c.clientWidth / (c as HTMLCanvasElement).width);
+  }, text);
 }
 
 /** One movie per year from `from` to `to`, released on 1 March. */
@@ -126,20 +142,29 @@ test.describe('Dashboard', () => {
     // 2015–2024, five movies a year except one in 2020, so the 2020 point sits near the bottom.
     const rows = Array.from({ length: 10 }, (_, y) => Array.from({ length: y === 5 ? 1 : 5 }, (_, k) =>
       makeMovie(y * 10 + k + 1, { 'Release Year': String(2015 + y), 'Release Date': `${2015 + y}-01-15` }))).flat();
+    await recordCanvasText(page);
     await mockMovies(page, rows);
     await page.goto('/');
     const canvas = page.getByText('Movies Released — 2015–2024', { exact: true }).locator('xpath=..').locator('canvas');
     await expect(canvas).toBeVisible();
     await canvas.scrollIntoViewIfNeeded();
+    // Aim at the 2020 tick label's drawn position, not an estimate of the plot area: the old pixel
+    // estimate hit a neighbouring year under a loaded parallel run. Wait until two reads agree, so a
+    // late resize of the responsive chart has been redrawn.
+    let last = null as number | null; // assigned in the poll callback, so not narrowed to null
+    await expect.poll(async () => {
+      const x = await canvasTextX(canvas, '2020');
+      const settled = x !== null && x === last;
+      last = x;
+      return settled;
+    }).toBe(true);
     const box = await canvas.boundingBox();
-    if (!box) throw new Error('trend canvas not visible');
-    // Category points sit at plotLeft + i * step; plot area ≈ canvas minus the y-axis labels.
-    const plotLeft = box.x + 36;
-    const step = (box.x + box.width - 8 - plotLeft) / 9;
+    if (!box || last === null) throw new Error('trend canvas not visible');
+    const x = box.x + last;
     // 30% down the canvas: far above the 2020 point (value 1 of 5), so only index-mode hit-testing reaches it.
-    await page.mouse.move(plotLeft + 5 * step, box.y + box.height * 0.3);
+    await page.mouse.move(x, box.y + box.height * 0.3);
     await expect.poll(() => canvas.evaluate((el) => (el as HTMLElement).style.cursor)).toBe('pointer');
-    await page.mouse.click(plotLeft + 5 * step, box.y + box.height * 0.3);
+    await page.mouse.click(x, box.y + box.height * 0.3);
     await expect(page).toHaveURL('/movies');
     await expect(filterChip(page, 'Year: 2020–2020')).toBeVisible();
     await expectTotal(page, 1);
@@ -174,7 +199,7 @@ test.describe('Dashboard', () => {
     ];
     await mockMovies(page, rows);
     await page.goto('/');
-    await expect(page.getByRole('button', { name: /^Top Rated: Best Voted, / })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Top Rated\s*Best Voted\b/ })).toBeVisible();
 
     await page.goto('/stats?tab=explore');
     await waitForStats(page);
@@ -204,7 +229,7 @@ test.describe('Dashboard', () => {
   test('a failed details chunk keeps the Dashboard up and the next click retries', async ({ page }) => {
     const aborted = await failDrawerChunkOnce(page);
     await page.goto('/');
-    const topRated = page.getByRole('button', { name: /^Top Rated: / });
+    const topRated = page.getByRole('button', { name: /^Top Rated\b/ });
     await topRated.click();
     const alert = page.getByRole('alert').filter({ hasText: "Couldn't open movie details. Check your connection and try again." });
     await expect(alert).toBeVisible();
@@ -222,7 +247,7 @@ test.describe('Dashboard', () => {
   test('the details failure alert offers a page reload', async ({ page }) => {
     await failDrawerChunkOnce(page);
     await page.goto('/');
-    await page.getByRole('button', { name: /^Top Rated: / }).click();
+    await page.getByRole('button', { name: /^Top Rated\b/ }).click();
     const reload = page.getByRole('button', { name: 'Reload page' });
     await expect(reload).toBeVisible();
     await Promise.all([page.waitForEvent('load'), reload.click()]);
@@ -237,7 +262,7 @@ test.describe('Dashboard', () => {
       body: "export default function MovieDrawer() { throw new Error('drawer render crash'); }",
     }));
     await page.goto('/');
-    await page.getByRole('button', { name: /^Top Rated: / }).click();
+    await page.getByRole('button', { name: /^Top Rated\b/ }).click();
     await expect(page.getByText('Something went wrong')).toBeVisible();
     await expect(page.getByText("Couldn't open movie details")).toHaveCount(0);
   });
@@ -273,7 +298,7 @@ test.describe('Dashboard', () => {
       await route.fallback();
     });
     await page.goto('/');
-    await page.getByRole('button', { name: /^Top Rated: / }).click();
+    await page.getByRole('button', { name: /^Top Rated\b/ }).click();
     const tryAgain = page.getByRole('button', { name: 'Try Again' });
     holding = true;
     await tryAgain.click();
@@ -366,8 +391,9 @@ test.describe('Dashboard', () => {
     await mockMovies(page, rows);
     await page.goto('/');
     const positive = rows.reduce((sum, m) => sum + Math.max(0, Number(m['Box Office Revenue'])), 0);
-    await expect(page.getByRole('button', { name: `Total Box Office: ${formatRevenue(positive)}, view details` })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Newest Unrated, released 01-06-2030, not rated$/ })).toContainText('Not rated');
+    // Named by their content (B229): the visible text in order, then the StatCard's hidden ", view details".
+    await expect(page.getByRole('button', { name: new RegExp(`^Total Box Office\\s*${escapeRegExp(formatRevenue(positive))}\\s*, view details$`) })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Newest Unrated\s*01-06-2030\s*Not rated$/ })).toContainText('Not rated');
 
     const unrated = rows.map((m) => ({ ...m, 'Vote Average': '0' }));
     await mockMovies(page, unrated);
@@ -383,7 +409,7 @@ test.describe('Dashboard', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 4, name: 'Highlights' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 4, name: 'Overview' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Total Box Office: \$.+, view details$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Total Box Office\s*\$.+, view details$/ })).toBeVisible();
 
     const list = page.getByText('Recent Releases', { exact: true }).locator('xpath=..').getByRole('list');
     const items = list.getByRole('listitem');
@@ -391,7 +417,7 @@ test.describe('Dashboard', () => {
     for (const item of await items.all()) await expect(item.getByRole('button')).toHaveCount(1);
 
     const newest = rows[rows.length - 1];
-    const button = list.getByRole('button', { name: new RegExp(`^${newest.Name}, released 15-01-${newest['Release Year']}, rated `) });
+    const button = list.getByRole('button', { name: new RegExp(`^${escapeRegExp(newest.Name)}\\s*15-01-${newest['Release Year']}\\s*⭐`) });
     await button.focus();
     await page.keyboard.press('Enter');
     const drawer = page.getByRole('dialog');
@@ -621,7 +647,7 @@ test.describe('Movies Grid View', () => {
   });
 
   test('grid card is keyboard-activatable with Enter', async ({ page }) => {
-    const card = page.locator('.ant-card[role="button"]').first();
+    const card = movieCards(page).first();
     await card.focus();
     await page.keyboard.press('Enter');
     const drawer = page.getByRole('dialog');
@@ -633,7 +659,7 @@ test.describe('Movies Grid View', () => {
     const total = await movieTotal(page);
     await setPageSize(page, 24);
     const shown = Math.min(24, total);
-    await expect(page.locator('.ant-card[role="button"]')).toHaveCount(shown);
+    await expect(movieCards(page)).toHaveCount(shown);
     await expect(paginationTotal(page)).toHaveText(`1–${shown} of ${total} movies`);
   });
 });
@@ -666,7 +692,7 @@ test.describe('Movies Grid Sort', () => {
     await page.goto('/movies');
     await waitForTable(page);
     await page.getByText('Grid', { exact: true }).click();
-    const cards = page.locator('.ant-card[role="button"]');
+    const cards = movieCards(page);
     await expect(cards).toHaveCount(rows.length);
 
     for (const [option, [first, second]] of cases) {
@@ -1663,7 +1689,7 @@ test.describe('Mobile', () => {
     await expect(nav.getByRole('link', { name: 'Movies', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(nav.getByRole('link', { name: 'Dashboard', exact: true })).not.toHaveAttribute('aria-current', 'page');
     // Below the sm breakpoint the Movies page defaults to the card grid.
-    await expect(page.locator('.ant-card[role="button"]').first()).toBeVisible();
+    await expect(movieCards(page).first()).toBeVisible();
 
     await nav.getByRole('link', { name: 'Stats', exact: true }).click();
     await expect(page).toHaveURL('/stats');
@@ -2380,7 +2406,7 @@ test.describe('Edge Cases', () => {
     await expect(page.locator('.ant-drawer-open')).toHaveCount(0);
 
     await page.getByText('Grid', { exact: true }).click();
-    await expect(page.locator('.ant-card[role="button"]')).toHaveCount(3);
+    await expect(movieCards(page)).toHaveCount(3);
 
     await page.goto('/stats');
     await waitForStats(page);

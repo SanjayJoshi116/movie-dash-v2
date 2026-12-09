@@ -39,8 +39,6 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# throwaway scripts (e.g. one-off screenshot capture, ad-hoc verification specs/configs)
-*.tmp.mjs
-*.tmp.spec.ts
-*.tmp.test.ts
-*.tmp.config.ts
+# throwaway scripts (e.g. one-off screenshot capture, ad-hoc verification specs/configs):
+# any *.tmp.* file, the same pattern eslint.config.mjs ignores
+*.tmp.*

@@ -1,175 +1,12 @@
-# IDEAS — Batch B · Python CSV writers
-
-Scope: `BUG_BACKLOG.md` §6 Batch B. Rows 4 (`movie-search.py`, 457 lines), 5
-(`backfill_posters.py`, 166 lines) and 82 (`catalogue_io.py`, 301 lines). Tests:
-`tests/python/test_catalogue_io.py` (43 tests). All three rows are CR/SR/Fix ☑, so these are
-improvement ideas, not open bugs. Explored 2026-12-03, reviewed 2026-12-08 (table below). P1.6 and
-P1.5 and P3.5 are implemented (2026-12-08, tests not yet run). Idea numbers are unchanged from the first pass (other sections point at them), so
-the gaps are the removed ideas; P1.5 and P1.6 are new.
-
-**Decided 2026-12-08 (owner):** retire the Tk GUI and the poster backfill; the web app is the
-only writer from then on
-(the external Tk app included). New imports fill the 12 extra columns the real CSV has.
-
-```
-  TODAY                                        AFTER P1.5 + P1.6
-  movie-search.py   backfill_posters.py
-        │                  │                   (Python tools gone)
-        ▼                  ▼
-  ┌─────────────────────────────┐
-  │ catalogue_io.py             │
-  └──────────────┬──────────────┘
-                 ▼
-          src/movies.csv ◀── server            src/movies.csv ◀── server only
-          30 columns         writes 18         30 columns         writes all it can
-```
-
----
-
-## Review 2026-12-08: which Batch B ideas stay
-
-Checked against the code, the real CSV (1989 rows, 30 columns) and what Batch A shipped in 0.13.0.
-The web app now does what these tools were for: search by title/actor/director/year, import with
-keywords, and **Refresh from TMDB**, which fills blank cells of stored columns.
-
-| Idea | Verdict | Why |
-|---|---|---|
-| P1.1 testable `movie-search.py` | removed | The script is being retired (P1.5) |
-| P1.2 Python backups | removed | No Python rewrites are left after P1.5 |
-| P1.3 generalised backfill | removed | Refresh from TMDB already fills blank `Keywords/Tags` (713 rows), `Poster URL` (30), `Release Date` (17) from the UI, with one rewrite and a backup |
-| P1.4 "In catalogue" in the Tk list | removed | Tk GUI retired |
-| **P1.5 retire the Python tools** | **new, kept** | Owner decision; removes a second implementation of every CSV rule |
-| **P1.6 fill the extra columns** | **new, kept** | Owner decision; 12 columns stop at the old rows today |
-| P2.1 CLI bulk import | removed | Batch A's review already dropped bulk import: movies are added one at a time |
-| P2.2 write through the server | removed | Only made sense with P2.1; it also cites `API_TOKEN`/`READ_ONLY`, which were dropped |
-| P2.3 catalogue doctor | removed | The real CSV has 0 duplicate ids, 0 padded ids; the server already normalises `N/A`/`Language` on read |
-| P2.4 shared conformance fixtures | removed | One implementation after P1.5: nothing to keep in step |
-| P2.5 TMDB request policy | removed | It was about Python's `requests` session |
-| P2.6 reproducible, audited deps | removed | No Python dependencies after P1.5. Sections that point here (`requirements`, package-lock P1.2, Batch O P1.4) lose their Python half |
-| P2.7 audit log | removed | Lapsed with the audit log (Batch A review) |
-| P3.1 faster backfill | removed | Backfill retired |
-| P3.2 verify posters | removed | Refresh from TMDB rewrites `Poster URL` for the rows you pick |
-| P3.3 Tk search parity | removed | Tk GUI retired |
-| P3.4 drop `python-dotenv` | removed | No Python tools left to use it |
-| P3.5 `MOVIES_CSV` override | kept, server only | Batch C P1.1 (hermetic e2e), `.env.example` and `.gitignore` all need it |
-| P3.6 language list from TMDB | removed | Tk GUI retired |
-
-## P1 — worth doing next
-
-### P1.5 Retire the Python tools — ✅ Done
-*Implemented 2026-12-08 (`retire-python-tools`).*
-`movie-search.py`, `backfill_posters.py` and `catalogue_io.py` re-implement the server's CSV rules
-(header layout, BOM/EOL, formula guard, `join_names`, fingerprint checks, row builder) and need
-parity tests to stay equal. The web app covers their jobs now.
-- Delete: the three scripts, `tests/python/`, `requirements.txt`, `requirements-dev.txt`,
-  `server/__tests__/printImportRow.ts` (it exists only for `WriterParityTests`), and CI's `ruff`
-  and `python -m unittest` steps (plus the Python setup step, if nothing else uses it).
-- Update: README (tool sections, setup, the column mapping table's "writers"), `CLAUDE.md`
-  (Stack test counts, Data, CI, the `catalogue_io.py` block), `features.txt`,
-  `BUG_BACKLOG.md` §6 rows 4, 5, 82, and the `catalog-data-format` / `catalog-persistence` specs
-  where they name three writers or "another writer (`movie-search.py`…)".
-- Keep in the server: reload-if-changed, fingerprints and `CatalogueChangedError`. Hand edits and
-  Excel still change the file under it.
-- What is lost: the language-filtered scan and saving several results from one listing. If
-  either is missed later, add it to the Add Movie modal instead.
-- Delete outright, no `legacy/` folder (decided 2026-12-08); git history keeps the scripts.
-- Lands after P1.6 (decided 2026-12-08), so the app can fill every column before the tools go.
-- Moot afterwards: the whole `requirements.txt` IDEAS section, `.env.example` P2.4 (two `.env`
-  parsers), and the Python halves of package-lock P1.2 and Batch O P1.4.
-
-### P1.6 Import and Refresh fill the columns the file already has — ✅ Done
-*Implemented 2026-12-08 (`import-extended-columns`); `Date Added` stays local time.*
-The real CSV has 30 columns; `buildImportRow` produces 18. The other 12 come from a separate,
-richer Tk app outside the repo (`G:\Anaconda 2\Machine Learning\AllEntertainment\movie-search.py`
-+ `movie_search/movie_library.py`, read 2026-12-08). `src/movies.csv` is a byte-identical copy of
-that app's `movies.csv` (last written 2026-12-01). Rows added by the app leave them blank, and Refresh from TMDB can't fill them
-because the fetched row has no such keys.
-
-| Column | Blank rows | TMDB source | Stored format (from the file) |
-|---|---|---|---|
-| `IMDb ID` | 67 | details `imdb_id` | `tt0076752` |
-| `Original Title` | 2 | details `original_title` | text |
-| `Overview` | 20 | details `overview` | text |
-| `Tagline` | 928 | details `tagline` | text |
-| `Collection` | 1361 | details `belongs_to_collection.name` | `James Bond Collection` |
-| `Spoken Languages` | 54 | details `spoken_languages[].english_name` | names, `, `-joined |
-| `Writer` | 253 | `credits.crew` (writing jobs) | names, `, `-joined |
-| `Music Director` | 190 | `credits.crew` (`Original Music Composer`) | names, `, `-joined |
-| `Trailer URL` | 647 | `videos` (YouTube, type Trailer) | `https://www.youtube.com/watch?v=…` |
-| `Certification` | 284 | `release_dates` | `UA (IN)`, else `PG-13 (US)` |
-| `Streaming (IN)` | 428 | `watch/providers` → `IN.flatrate` | provider names, `, `-joined |
-| `Date Added` | 1968 | none: the import time | `2026-12-01 19:28` (local) |
-
-- One request still: add `videos,release_dates,watch/providers` to
-  `append_to_response=credits,keywords`. A missing or malformed part leaves its columns blank,
-  like credits/keywords today.
-- No format change and no new rule: append already maps by header name and drops keys the file
-  lacks, so a file without these columns (the template) is unaffected, and `mergeRefreshed`
-  already keeps a stored value when the fetched one is blank.
-- `Date Added` is set on import only; Refresh must never touch it (give `mergeRefreshed` a
-  "never overwrite" list, or leave the key out of refreshed rows).
-- Many blanks are real ("no collection", "no tagline"), so the blank counts won't reach 0.
-- **Exact rules, from `movie_library.py` `new_fields()`** (copy these; test against stored rows):
-  - `Overview`: whitespace runs collapsed to one space (one line).
-  - `Writer`: crew with job in `Screenplay, Writer, Story, Dialogue, Author, Novel`; names
-    de-duplicated in crew order, **first 3**.
-  - `Music Director`: crew with job in `Original Music Composer, Music, Music Director,
-    Composer`; same de-dupe, first 3.
-  - `Spoken Languages`: `english_name`, else `name`, `, `-joined.
-  - `Trailer URL`: YouTube videos with a key, sorted type `Trailer` first, then `official`
-    first; the first one. `''` if none.
-  - `Certification`: release dates for `IN`, else `US`; the first non-blank `certification`,
-    trimmed, written `"<cert> (<country>)"`.
-  - `Streaming (IN)`: `watch/providers` → `IN` → `flatrate`, then `free`, then `ads`; provider
-    names de-duplicated. No rent/buy.
-  - `Date Added`: local time, `%Y-%m-%d %H:%M`, on save only.
-  - Names in the list columns must still go through `joinNames` (comma → space); the external
-    app doesn't do that, and it has no formula guard either.
-- **The external app is the source of the legacy `N/A` cells**, and still writes them: a missing
-  director, year, runtime, revenue etc. is stored as `N/A`. The server already reads `N/A` as
-  blank, so nothing breaks, but new rows from that app keep arriving with them.
-- **A brand-new file gets all 30 columns** (decided 2026-12-08), in the real CSV's order, where
-  today it gets `CATALOGUE_COLUMNS` + `Keywords/Tags`. `public/movies.template.csv` gains the
-  columns too, and the tests that pin the new-file header change with it. `CATALOGUE_COLUMNS`
-  itself stays the list of columns the UI reads (the `Movie` type), unless the drawer starts
-  showing the new ones.
-- Out of scope here: showing any of them in the app (the drawer could show overview, tagline,
-  trailer, certification). Batch H P1.1 "The drawer hides data the catalogue has" is that idea.
-
----
-
-## P3 — nice to have / speculative
-
-### P3.5 `MOVIES_CSV` override — ✅ Done
-*Implemented 2026-12-08 (`movies-csv-path`). Batch C P1.1, `.env.example` P3.1 and `.gitignore` P1.2 can build on it.*
-Let the server read an optional `MOVIES_CSV` path; today it is fixed to
-`process.cwd()/src/movies.csv`. Running against a copy becomes safe and easy.
-- *(From `.env.example` P3.1, `.gitignore` P1.2.)* The same variable lets the catalogue live
-  outside the repo (a `data/` dir or anywhere), which is also safer than a gitignored file inside
-  it. Document it in `.env.example`.
-- Batch C P1.1 (hermetic e2e server on a copy of the template) needs it.
-- The backups folder (`.backups/` beside the file) and the raw download follow the path for free:
-  both derive from `csvPath`.
-
-## Open questions (Batch B)
-- **Decided 2026-12-08: the web app is the only writer from now on.** P1.6 is required. The
-  external Tk app's `movies.csv` is no longer copied into `src/` (a copy would overwrite the web
-  app's adds and deletes). Not carried over, and not planned: its browse lists (Top Rated,
-  Hidden Gems…), "Surprise me" and "More like this". Propose them for the Add Movie modal if
-  they are missed.
-- ~~P1.6: `Date Added` local time or UTC / ISO?~~ Decided 2026-12-08: local time, the form the
-  stored rows already use, so the column stays one format.
-
----
----
-
 # IDEAS — Batch C · Build/lint/test config + bundle check
 
 Scope: `BUG_BACKLOG.md` §6 Batch C. Rows 6 (`vite.config.ts`), 7 (`playwright.config.ts`),
 8 (`eslint.config.mjs`) and 72 (`scripts/check-bundle.mjs`). All are CR/SR/Fix ☑ (B68–B78;
 B75, the shared dev-proxy rate-limit bucket, was closed as won't-fix). `tsconfig*`,
 `package.json` and `ci.yml` belong to Batch O (rows 91–96). They are touched below only where an
-idea needs them. Explored 2026-12-03; nothing implemented.
+idea needs them. Explored 2026-12-03, reviewed 2026-12-08 (table below); nothing implemented.
+Idea numbers are unchanged from the first pass (other sections point at them), so the gaps are
+the removed ideas.
 
 ```
   eslint.config.mjs ──▶ npm run lint ─┐
@@ -182,139 +19,185 @@ idea needs them. Explored 2026-12-03; nothing implemented.
 
 ---
 
+## Review 2026-12-08: which Batch C ideas stay
+
+**Proposed 2026-12-08** as four OpenSpec changes (land in this order, since 1 and 4 share `playwright.config.ts`/`ci.yml`, and 1 and 2 share `vite.config.ts`):
+
+| Change | Ideas |
+|---|---|
+| `hermetic-e2e-runs` | P1.1, P2.4 |
+| `bundle-composition-guard` | P1.2 (+P3.2), P2.2 |
+| `lint-codebase-rules` | P1.3 (+P3.5) |
+| `e2e-a11y-and-webkit-smoke` | P2.1, P3.6 |
+
+Not proposed: P3.4 (visual regression). It is built on the committed screenshot script (screenshots P1.3), which doesn't exist yet.
+
+Findings from the proposal spikes, folded into the changes:
+- The P1.2 denylist must match component `…/index.js` entries only: landing legitimately holds `antd/es/table/TableMeasureRowContext.js` and `antd/es/modal/locale.js`.
+- `chartjs-chart-matrix` is on landing by design (`vendor-charts`).
+- First-visit route costs: Movies 155.6, Stats 43.0, drawer 33.7 kB gzip.
+- `.ant-select-selection-item` is still valid in antd 6 (multi-select tags), so P1.3 doesn't ban it.
+- The P2.1 axe question is settled: hard-fail from day one, with an allowlist tied to B-IDs.
+- The P1.1 `E2E_CSV` question is settled: kept, served as a copy.
+
+Checked against the four files, `ci.yml`, `package.json` and a trial run of the type-aware rules.
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Hermetic e2e server | **kept** | `MOVIES_CSV` (0.14.0) and `PORT` (`parsePort`) already exist; only the Vite port/proxy target from env and the Playwright `webServer` are left. Removes a whole CLAUDE.md gotcha. |
+| P1.2 Chunk-composition guard | **kept, trimmed** | The real risk (Table/Drawer/Modal back on the Dashboard under 400 kB) is still unguarded. Dropped the duplicate-module check: Rolldown puts each module in exactly one chunk. Absorbs P3.2 and the `message` entry of P1.3. |
+| P1.3 Lint the mechanical rules | **kept, revised** | Dropped `react-router-dom` (not installed, so an import already fails type-check) and moved antd `message` to P1.2 (the bundle is what it costs). Added bare `lazy()`, antd-5 class names / `nth-child` in tests, and P3.5's `@media` check. |
+| P1.4 Type-aware promise lint | **removed** | Trial run (`projectService`, the three rules): 21 hits in `src`+`server`, **0 real bugs**: `navigate()` (returns `void \| Promise`), `refetch()` (never rejects, by design) and handlers that already `try/catch`. Fixing means `void` on ~20 call sites. Lint time 20 s → 53 s, and `server/__tests__` isn't in a tsconfig the project service finds. |
+| P2.1 axe scans in e2e | **kept** | Three contrast bugs (B203/B209/B210) were found by hand. `@axe-core/playwright` 4.x fits. Dropped the `eslint-plugin-jsx-a11y` add-on: its peer range stops at ESLint 9 (repo is on 10). |
+| P2.2 Budget ratchet + route budgets + summary | **kept, trimmed** | Kept route budgets (Movies P3.6 points at them) and the `$GITHUB_STEP_SUMMARY` table. Dropped the 5 kB ratchet: normal feature growth would force a baseline bump in most PRs, and P1.2 covers the regression that matters. |
+| P2.3 Cross-browser smoke | **narrowed, moved to P3.6** | The user's desktop browser is Chromium; Firefox's chunk-retry behaviour is "may", so a test can't pin it. The realistic non-Chromium client is a phone on `dev:lan` → one WebKit mobile smoke. |
+| P2.4 Faster e2e | **kept** | `trace` never fires locally (`retries: 0` + `on-first-retry`). `fullyParallel: true` parallelises within one file, so it doesn't strictly need the e2e-section spec split. Dropped CI sharding (161 tests, no need). |
+| P2.5 Vite dev ergonomics | **removed** | No observed problem: Vite's dep scan crawls lazy routes too and `antd` is pre-bundled as one barrel, so mid-run re-optimise reloads aren't happening. `preview` is unused (`npm start` serves the build). |
+| P3.1 Hidden sourcemaps | **removed** | Single-user local app: the only console is the developer's, who has the source. |
+| P3.2 Bundle report artifact | **merged into P1.2** | A `--list <chunk>` flag on `check-bundle` answers "what's in vendor-antd-shell?" locally; no CI artifact needed. |
+| P3.3 Derive `ANTD_EVERY_ROUTE` | **removed** | The costly direction (a non-every-route component added to the list) lands on the landing closure and P1.2's denylist catches it. The stale direction (a page stops using `Card`) costs a few kB. |
+| P3.4 Visual regression | **kept** | Screenshots P3.1 merged into it. Caveat stays: baselines must be generated on Linux (CI or Docker), not on the Windows dev box. |
+| P3.5 No `@media` rule | **merged into P1.3** | Same theme (mechanical rule → `npm run lint`). |
+
+---
+
 ## P1 — worth doing next
 
 ### P1.1 Hermetic e2e server: own ports, own CSV copy
+*Implemented in `hermetic-e2e-runs` (2026-12-08, tests not yet run).*
+
 Locally, `webServer` runs `npm run dev` with `reuseExistingServer`. So e2e tests whatever holds
 :3000/:5000, which may be an orphaned `tsx watch` or another project. It also reads the user's
 **real** catalogue: the write guard in `tests/helpers.ts` exists only because of that. CLAUDE.md
 spends a whole "Known gotchas" entry on this, plus the `playwright.tmp.config.ts` workaround.
-- `webServer` starts `tsx server/server.ts` + `vite --port 3100 --strictPort` with
-  `PORT=5100`, a Vite proxy target from env, and `MOVIES_CSV=<temp copy of
-  public/movies.template.csv>` (the env override is Batch B P3.5). It never reuses a server it
-  didn't start.
+- `webServer` (an array: API then web) starts `tsx server/server.ts` with `PORT=5100` and
+  `MOVIES_CSV=<temp copy of public/movies.template.csv>` (copied by a `globalSetup`), and
+  `vite --port 3100 --strictPort` with the proxy target from env. `reuseExistingServer: false`
+  always. `baseURL` → `http://localhost:3100`.
+- Already there: `MOVIES_CSV` (0.14.0) and `PORT` (`parsePort`). Left to do: `vite.config.ts`
+  reads its port and `/api` proxy target from env (defaults unchanged: 3000 → `127.0.0.1:5000`;
+  pairs with Batch O's `VITE_PORT`/`API_PORT`).
+- Optional `E2E_CSV=<path>` runs on a temp **copy** of another file (e.g. the real catalogue)
+  for the extra coverage 1,989 rows give; the original is never served.
 - Result: the same dataset locally and in CI, no port clash with `npm run dev`, no orphan
   confusion, and the real CSV out of reach even if a guard is ever bypassed. Keep the guard
-  anyway (defence in depth).
-- Cost: Vite's proxy target and port must come from env (`vite.config.ts`), and specs stay
-  dataset-agnostic as they are today.
+  anyway (defence in depth). Then shorten the CLAUDE.md gotcha and drop the
+  `playwright.tmp.config.ts` recipe.
+- CI's "Seed CSV fixture" step becomes unnecessary.
 
 ### P1.2 Chunk-composition guard, not just sizes
+*Implemented in `bundle-composition-guard` (2026-12-08, tests not yet run).*
+
 `check-bundle` checks sizes only, and there is about 68 kB of headroom (landing ≈ 332 kB vs
 400 kB budget). A regression that pulls `Table`/`Drawer`/`Modal`/`Slider` back onto the
 Dashboard could stay under budget and pass. That is exactly the "don't go back to one
 `vendor-antd`" rule in CLAUDE.md, which nothing enforces.
-- A tiny Vite plugin (`generateBundle`) writes `dist/.vite/chunks.json` (chunk → module ids).
+- A tiny Vite plugin (`generateBundle`) writes `dist/.vite/chunks.json` (chunk file → module
+  ids, from each output chunk's `moduleIds`; **verify** Rolldown exposes it like Rollup).
   `check-bundle` then asserts:
-  - the landing closure contains **none** of a denylist (`antd/es/(table|drawer|modal|slider|
-    segmented|popconfirm)`, `chart.js` matrix controller, `MovieDrawer`, `AddMovieModal`);
+  - the landing closure contains **none** of a denylist: `antd/es/(table|drawer|modal|slider|
+    segmented|popconfirm|message|notification)`, `chartjs-chart-matrix`, `MovieDrawer`,
+    `AddMovieModal`, `FiltersDrawer` (antd `message` added ~9 kB gzip to landing once, which
+    is why the app uses `Alert`; a lint rule can't see which files are on landing, this can);
   - the named chunks exist (`vendor-react`, `vendor-charts`, `vendor-antd-core`,
     `vendor-antd-shell`);
-  - no module is duplicated across chunks, and there is no chunk cycle (react ← core ← shell ←
-    index).
-- It turns the comment block in `vite.config.ts` into a test.
+  - the static-import graph has no cycle (react ← core ← shell ← index). This part needs only
+    the manifest's `imports`, no plugin.
+- `check-bundle --list <chunk>` prints a chunk's modules (was P3.2).
+- It turns the comment block in `vite.config.ts` into a test. A failure message names the
+  module and the chunk, and points at `ANTD_EVERY_ROUTE`.
 
 ### P1.3 Lint the mechanical CLAUDE.md rules
+*Implemented in `lint-codebase-rules` (2026-12-08, tests not yet run).*
+
 CLAUDE.md lists many "never do X" rules that only a reviewer catches. The mechanical ones are
-cheap ESLint `no-restricted-imports` / `no-restricted-syntax` entries:
-- `react-router-dom` imports (deprecated, frozen at 7.18.1) → import from `react-router`.
-- `List` from `antd` (deprecated in v6, removed in v7; the app uses `.plain-list`).
-- `message` from `antd` in landing-route files (it added ~9 kB gzip; the app uses `Alert`).
-- `navigate('/movies', { state: { presetFilters } })` → use `useDrillDown()`.
-- In `server/`: `axios.isAxiosError` outside `tmdb.ts` (use `tmdbErrorStatus`), a global
-  `fetch(` (the axios-not-undici rule), and `console.*`/`logger.*` called with a bare error
-  object instead of `describeError(err)`.
-- `.split(',')` on catalogue fields in `src/` (use `splitNames()`).
+cheap ESLint `no-restricted-imports` / `no-restricted-syntax` / `no-restricted-globals` entries
+(none fires today: checked 2026-12-08):
+- `src/`: `List` from `antd` (deprecated in v6, removed in v7; the app uses `.plain-list`).
+- `src/`: a `navigate(…, { state: { presetFilters } })` outside `DrilldownContext.tsx` → use
+  `useDrillDown()`.
+- `src/`: `lazy`/`React.lazy` outside `retryableLazy.ts` → use `retryableLazy()` (a bare lazy
+  route never retries a failed chunk).
+- `src/`: `.split(',')` outside `statsHelpers.ts` → use `splitNames()`.
+- `server/`: `axios.isAxiosError` outside `tmdb.ts` (use `tmdbErrorStatus`), global `fetch`
+  (the axios-not-undici rule), and `console.*`/`logger.*` called with a bare `err`/`error`
+  identifier instead of `describeError(err)` (a heuristic, but it matches how the code names
+  errors).
+- `tests/`: string literals containing `nth-child` (use `columnCells`) or antd-5 class names
+  (`.ant-tabs-tabpane`, `.ant-tabs-content-holder`, `.ant-select-selector`,
+  `.ant-select-selection-item`), which antd 6 renamed.
+- CSS (was P3.5): a ~10-line `scripts/check-no-media.mjs` failing on `@media` in `src/**/*.css`,
+  chained into `npm run lint`, so the `Grid.useBreakpoint()`-only rule is enforced. (`index.css`
+  is the only CSS file today.)
 Each entry carries its CLAUDE.md reason as the message, so the docs and the enforcement live in
 one place.
-
-### P1.4 Type-aware lint for promise bugs
-`tseslint.configs.recommended` isn't type-aware. The codebase has many async React handlers
-(delete, import, refetch, Try Again) and Express handlers. `@typescript-eslint/no-floating-promises`,
-`no-misused-promises` (an async function passed where void is expected, e.g. `onClick`) and
-`switch-exhaustiveness-check` catch real classes of bugs.
-- Enable only those rules with `parserOptions.projectService: true` (scoped to `src`, `server`,
-  `tests`), rather than all of `recommendedTypeChecked`, to keep the noise low.
-- Lint gets slower (type info). Add `--cache` to the script.
 
 ---
 
 ## P2 — clear value, more design needed
 
 ### P2.1 Automated accessibility checks in e2e
+*Implemented in `e2e-a11y-and-webkit-smoke` (2026-12-08, tests not yet run).*
 Contrast bugs were found by hand three times (B203, B209, B210), and the accessible-ui spec is
 large. Add `@axe-core/playwright` scans of Dashboard / Movies (table + grid + drawer open) /
 Stats (each tab) in both themes. Assert no serious/critical violations, with a short
 reviewed allowlist for antd internals. It is one helper in `tests/helpers.ts` plus a small spec.
-- Optionally pair with `eslint-plugin-jsx-a11y` (flat config) for the static subset.
+- Canvas charts are opaque to axe; that's fine, their text is already asserted via `fillText`.
+- (`eslint-plugin-jsx-a11y` was dropped: its peer range ends at ESLint 9.)
 
-### P2.2 Budget ratchet + route budgets + CI summary
-- **Ratchet:** commit `scripts/bundle-baseline.json`. `check-bundle` fails when landing gzip
-  grows more than 5 kB over the baseline (not just past 400). `--update-baseline` rewrites it
-  intentionally in the same PR.
+### P2.2 Route budgets + CI summary
+*Implemented in `bundle-composition-guard` (2026-12-08, tests not yet run).*
+
 - **Route budgets:** for each `dynamicImports` entry (Movies, Stats, the drawer), sum its static
   closure *minus* what landing already loaded, and budget it ("Movies route costs 140 kB on
-  first visit").
+  first visit"). Movies P3.6 (lazy Add Movie modal) would be measured by this.
 - **Summary:** write the table as markdown to `$GITHUB_STEP_SUMMARY`, so sizes are visible on
   every CI run without reading logs.
-
-### P2.3 Cross-browser smoke project
-The suite runs on Chromium only, yet CLAUDE.md documents behaviour that differs by browser
-(B192/B201: "Chromium fetches a failed module again; other browsers may cache the failure").
-Add `firefox` and `webkit` projects that run a `@smoke` subset (load each page, open the drawer,
-filter, switch theme, chunk-load error recovery). Full suite stays Chromium-only.
+- (A per-PR growth ratchet was dropped: it would need a baseline bump in most feature PRs.)
 
 ### P2.4 Faster, more debuggable e2e
-- `fullyParallel: false` with one shared server: every mutation is `page.route`-mocked and each
-  test has its own context/sessionStorage, so files can run in parallel (`workers: 2–4`). Once
-  P1.1 makes the server hermetic, CI can shard.
-- `trace: 'on-first-retry'` with `retries: 0` locally means a local failure **never** has a
-  trace. Use `retain-on-failure` locally and keep `on-first-retry` in CI.
+*Implemented in `hermetic-e2e-runs` (2026-12-08, tests not yet run).*
 
-### P2.5 Vite dev ergonomics
-- `server.warmup.clientFiles` for `src/pages/*.tsx` and `optimizeDeps.include` for the antd
-  entry points the routes use: a faster first load after `npm run dev`, and fewer "optimized
-  dependencies changed, reloading" restarts mid-e2e.
-- `preview.port` + `strictPort` (preview defaults to 4173 and silently moves on).
+- `trace: 'on-first-retry'` with `retries: 0` locally means a local failure **never** has a
+  trace. Use `retain-on-failure` locally and keep `on-first-retry` in CI. One-line change.
+- `fullyParallel: true` with `workers: 2–4`: every mutation is `page.route`-mocked and each test
+  has its own context/sessionStorage, so tests can run in parallel even inside the one
+  `app.spec.ts` (splitting the file, e2e P1.1, helps readability but isn't required for this).
+  Best after P1.1, so the parallel load hits a server only e2e uses. Watch for tests that
+  depend on order or on a warm Vite cache.
 
 ---
 
 ## P3 — nice to have / speculative
 
-### P3.1 Hidden production sourcemaps
-`build.sourcemap: 'hidden'` (maps emitted, not referenced) lets a stack trace from a user's
-console be mapped back locally. `check-bundle` must ignore `.map` files, and the static server
-shouldn't serve them (or serve them only locally).
-
-### P3.2 Bundle composition report artifact
-Use `rolldown`'s visualiser or a small HTML report from `chunks.json` (P1.2), uploaded as a CI
-artifact next to the Playwright report, to answer "what's in vendor-antd-shell?" in one click.
-
-### P3.3 Derive `ANTD_EVERY_ROUTE` instead of hand-listing it
-A build-time check (from P1.2's data) that every component in the list really is imported by all
-three routes, and that no antd component imported by all routes is missing from it. The list
-then can't silently go stale when a page stops using `Card`, or starts using `Divider`
-everywhere.
-
 ### P3.4 Visual regression for charts and themes
 `toHaveScreenshot` on a few deterministic views (mocked 5-row data, fixed viewport, animations
 off): Dashboard light/dark, one chart per Stats tab. Canvas text is already asserted via
 `fillText`; this would catch layout and colour regressions that text checks miss. Keep it small:
-snapshots are brittle across OS font rendering, so run Linux-only in CI.
+snapshots are brittle across OS font rendering, so run Linux-only in CI, and generate/update
+baselines on Linux too (CI artifact or Docker), never on the Windows dev box.
 - *(From screenshots P3.1.)* Build it on the committed screenshot script (screenshots P1.3): the
   README images become the approved baselines, so a UI change that alters them is a reviewed
   diff, not a silently outdated README.
 
-### P3.5 Encode the "no `@media` in `src/`" rule
-It is CSS, so ESLint can't see it. Add a 10-line check in `scripts/` (or a stylelint
-`at-rule-disallowed-list: ["media"]`) run from `npm run lint`, so the
-`Grid.useBreakpoint()`-only rule is enforced, not just documented.
+### P3.6 WebKit mobile smoke (was P2.3)
+*Implemented in `e2e-a11y-and-webkit-smoke` (2026-12-08, tests not yet run).*
+The suite runs on Chromium only. The likeliest non-Chromium client is a phone (iOS Safari)
+reaching `npm run dev:lan`. Add one `webkit` project with an iPhone device profile running a
+`@smoke` subset: load each page, BottomNav navigation, open the drawer, filter, switch theme.
+Full suite stays Chromium-only; CI installs `webkit` only for that project. Firefox is left
+out: its chunk-retry behaviour (B192/B201) is "may cache", so a test couldn't pin it.
 
 ## Open questions (Batch C)
-- P1.1: does a hermetic server justify adding the `MOVIES_CSV` env override now (also Batch B
-  P3.5), or should Playwright copy the template over `src/movies.csv` in a temp checkout?
-- P1.4: are the lint-time cost and possible antd-typing noise acceptable for type-aware rules?
-- P2.1: hard-fail on axe violations from day one, or report-only until the baseline is clean?
+- ~~P1.1: does a hermetic server justify adding the `MOVIES_CSV` env override now (also Batch B
+  P3.5), or should Playwright copy the template over `src/movies.csv` in a temp checkout?~~
+  Settled 2026-12-08: `MOVIES_CSV` shipped in 0.14.0 (`movies-csv-path`); P1.1 uses it.
+- ~~P1.4: are the lint-time cost and possible antd-typing noise acceptable for type-aware rules?~~
+  Settled 2026-12-08: no, idea removed (21 hits, 0 bugs, 2.5× lint time).
+- ~~P1.1: keep a way to run e2e against the real catalogue locally (`E2E_CSV` on a copy), or
+  template only?~~ Settled 2026-12-08: kept, as a copy (`hermetic-e2e-runs`).
+- ~~P2.1: hard-fail on axe violations from day one, or report-only until the baseline is clean?~~
+  Settled 2026-12-08: hard-fail, allowlist tied to B-IDs (`e2e-a11y-and-webkit-smoke`).
 
 ---
 ---
@@ -376,7 +259,7 @@ tells the user that.
 ### P1.4 Errors outside render are invisible
 Error boundaries only catch render/lifecycle errors. A rejected promise in an event handler or
 timer, or a Chart.js callback throwing, goes to the console and nowhere else. Batch C P1.4
-(lint for floating promises) prevents some of these; this catches the rest.
+(lint for floating promises) was dropped 2026-12-08 (no real hits), so this is the only net.
 - `main.tsx`: `window.addEventListener('unhandledrejection' | 'error')` → one non-blocking
   `Alert`/notice ("Something went wrong in the background — details"), de-duplicated, and kept
   off the landing bundle cost (plain DOM or the existing Alert).
@@ -1598,8 +1481,9 @@ Six unrelated concerns in one file, and bucket logic is split between `statsHelp
   the pure helpers, which matters if the server or a worker ever reuses them.
 
 ### P2.2 One schema for the catalogue columns
-`CATALOGUE_COLUMNS` is written three times: `types/movie.ts`, `catalogue_io.py` (kept equal by a
-unit test), and the README mapping table. `Keywords/Tags` (Batch A) and any extra column live
+`CATALOGUE_COLUMNS` is written twice: `types/movie.ts` and the README mapping table (the
+`catalogue_io.py` copy went with the Python tools in 0.14.0; drop "Python" from the readers
+below). `NEW_FILE_COLUMNS` (`catalogueStore.ts`, 30 columns) is a third, overlapping list. `Keywords/Tags` (Batch A) and any extra column live
 outside the `Movie` type entirely.
 - A `catalogue-columns.json` (name, kind: `id|text|list|number|date|url`, unknown rule, TMDB
   source) read by TS (typed via `as const` import), Python, and a doc generator for the README
@@ -1848,8 +1732,8 @@ traceability (L P2.1).
 
 ### P1.1 Split the spec file so it can run in parallel
 `app.spec.ts` is one 2,714-line file, and with `fullyParallel: false` Playwright runs a file's
-tests in one worker. So the whole suite runs serially whatever the worker count (Batch C's
-"parallel workers" idea can't help until this is done).
+tests in one worker. So the whole suite runs serially whatever the worker count (Batch C P2.4's
+`fullyParallel: true` would parallelise it without a split; splitting still helps readability).
 - One file per area: `dashboard.spec.ts`, `movies.spec.ts`, `movies-filters.spec.ts`,
   `movies-mutations.spec.ts`, `navigation.spec.ts`, `stats.spec.ts`, `theme.spec.ts`,
   `persistence.spec.ts`, `edge-cases.spec.ts`, `drilldown.spec.ts`. Shared in-file helpers
@@ -2043,13 +1927,8 @@ indirectly.
   `retryFailedLazies` applies it), `ChunkErrorBoundary` (a `ChunkLoadError` calls `onError` once
   and renders null; any other error reaches the parent boundary).
 
-### P2.2 Python test depth to match the TS side
-`test_catalogue_io.py` (454 lines) is example-based with ruff as the only static check.
-- Type-check `catalogue_io.py` and the tests in CI (`pyright` or `mypy --strict` on that one
-  module first; it's the shared I/O core), pinned in `requirements-dev.txt`.
-- `hypothesis` (dev-only) for the same round-trip properties as L P1.1, so both writers are
-  checked against identical properties, not only identical fixtures.
-- `coverage.py` with a floor for `catalogue_io.py`.
+### P2.2 Python test depth to match the TS side — *moot*
+*Moved to ✅ Done at the bottom of the file (moot since 0.14.0).*
 
 ---
 
@@ -2137,7 +2016,7 @@ files) with `"exclude": ["./__tests__", "dist"]`. Add a check that `server/dist`
 for every server `.ts` (a hosting test or a tiny script after `build:server`).
 
 ### P1.4 Harden the CI supply chain
-- Actions are referenced by tag (`actions/checkout@v4`, `setup-node@v4`, `setup-python@v5`,
+- Actions are referenced by tag (`actions/checkout@v4`, `setup-node@v4`,
   `upload-artifact@v4`). A moved tag runs new code with the repo token. Pin each to a full commit
   SHA (with the tag in a comment).
 - There's no Dependabot/Renovate config (`.github/` holds only `workflows/`). A `dependabot.yml`
@@ -2145,8 +2024,10 @@ for every server `.ts` (a hosting test or a tiny script after `build:server`).
   surfaces the TypeScript 7 unblock (CLAUDE.md: propose it once typescript-eslint allows 7).
 - Add `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` and a
   `timeout-minutes` so a hung e2e can't burn 6 hours.
-- *(From `requirements` P2.1.)* Dependabot's `pip` ecosystem also raises Python security
-  advisories, which `npm audit` never sees, and updates hashed pins (Batch B P2.6).
+- ~~*(From `requirements` P2.1.)* Dependabot's `pip` ecosystem also raises Python security
+  advisories, which `npm audit` never sees, and updates hashed pins (Batch B P2.6).~~ Moot: no
+  Python deps since 0.14.0, so `dependabot.yml` needs only `npm` + `github-actions`
+  (`ci.yml` no longer uses `setup-python`).
 
 ---
 
@@ -2164,12 +2045,11 @@ for every server `.ts` (a hosting test or a tiny script after `build:server`).
 
 ### P2.2 One local command that does what CI does
 There's no `npm test`, and CI runs ten steps in order. Add `npm run verify` (lint →
-type-check → type-check:server → unit → server → Python unit) with an optional `:full` that adds
+type-check → type-check:server → unit → server) with an optional `:full` that adds
 build + check:bundle + e2e, so "it passed locally" means the same thing as CI. Point CLAUDE.md
 and the PR flow at it.
-- *(From README P1.5, `requirements` P2.2.)* Add `npm run py:lint` / `py:test` (today they're
-  inline in `ci.yml`), have CI call the same scripts, and make the README's Contributing section
-  point at `npm run verify` (today it lists 4 of CI's 10 checks).
+- *(From README P1.5.)* Make the README's Contributing section point at `npm run verify`.
+  (The `py:lint` / `py:test` half from `requirements` P2.2 is moot since 0.14.0.)
 
 ### P2.3 A dev runner that doesn't orphan processes
 CLAUDE.md documents the Windows orphan problem at length (`concurrently` children keeping ports
@@ -2183,8 +2063,8 @@ That turns three paragraphs of gotchas into one script. Alternatively
 `concurrently --kill-others --kill-signal SIGKILL` covers part of it (verify on Windows).
 
 ### P2.4 Parallel CI jobs with fast feedback
-The single job runs lint, Python, type-check, build, bundle, server, unit, e2e in series.
-Split it into `static` (lint + ruff + type-check), `unit` (unit + server + Python), `build`
+The single job runs lint, type-check, build, bundle, server, unit, e2e in series (the Python
+steps went in 0.14.0). Split it into `static` (lint + type-check), `unit` (unit + server), `build`
 (build + check:bundle, uploads `dist`) and `e2e` (needs build). Lint failures then report in
 about a minute instead of after the build, and e2e can reuse the built `dist` (with M P2.1's
 production-build project).
@@ -2244,7 +2124,7 @@ explore.
 | ☑ | `public/movies.template.csv` (6 lines) | The e2e suite and CI run on it, and new users start from it. Its 5 rows decide which branches e2e reaches. | `# IDEAS — public/movies.template.csv` |
 | ☑ | `.env.example` | It documents `HOST`, `PORT`, `TRUST_PROXY`, `CLIENT_ORIGIN` and `TMDB_API_KEY`. Nothing checks it against `bootstrap.ts`. | `# IDEAS — .env.example` |
 | ☑ | `.gitignore` (49 lines) | It keeps the user's data and secrets out of git. | `# IDEAS — .gitignore` |
-| ☑ | `requirements.txt` / `requirements-dev.txt` | Unpinned runtime deps, `urllib3` undeclared, no ruff config (pins/lock/audit already in Batch B P2.6). | `# IDEAS — requirements.txt / requirements-dev.txt` |
+| ☑ | `requirements.txt` / `requirements-dev.txt` | Unpinned runtime deps, `urllib3` undeclared, no ruff config (pins/lock/audit already in Batch B P2.6). | `# IDEAS — requirements.txt / requirements-dev.txt` (moot, in ✅ Done) |
 | ☑ | `README.md` (508 lines) | The user-facing setup guide and CSV mapping table, the third writer of the data format. | `# IDEAS — README.md` |
 | ☑ | `features.txt` (100 lines) | The feature list. It was never compared line by line with what the app does. | `# IDEAS — features.txt` |
 | ☑ | `openspec/specs/*` (12 specs) + `openspec/config.yaml` | Never compared with the code as a whole set, only per change. | `# IDEAS — openspec/specs/*` |
@@ -2290,13 +2170,13 @@ is specific to its own module. Numbering is unchanged, so old references still r
 | TMDB status in `/api/health`, key check at boot, masked config log | Batch A P2.3 | `.env.example` P2.2 |
 | TMDB v4 bearer token | Batch A P2.6 | `.env.example` P2.3 (B P2.5 already pointed there) |
 | Stdlib-only Python tools (no `python-dotenv` / `requests`) | Batch B P3.4 (removed on review 2026-12-08) | `requirements` P3.2 |
-| Catalogue path override (`MOVIES_CSV`) | Batch B P3.5 | `.env.example` P3.1 bullet, `.gitignore` P1.2 option |
+| Catalogue path override (`MOVIES_CSV`) | Batch B P3.5 (✅ shipped 0.14.0) | `.env.example` P3.1 bullet, `.gitignore` P1.2 option |
 | About / diagnostics / "What's new" panel | Batch D P3.6 | `features.txt` P3.1 |
 | One catalogue column schema (+ shipped data dictionary) | Batch K P2.2 | template P2.4 |
 | Spec scenario → test traceability (+ feature ids, ratchet) | Batch L P2.1 | specs P2.1, `features.txt` P2.2 |
 | Rich e2e fixture instead of the template in CI | Batch M P1.3 | template P2.1 |
 | Dependabot / SHA-pinned actions | Batch O P1.4 | `requirements` P2.1 |
-| One local "do what CI does" command (`verify`, `py:*`) | Batch O P2.2 | README P1.5, `requirements` P2.2 |
+| One local "do what CI does" command (`verify`; `py:*` moot) | Batch O P2.2 | README P1.5, `requirements` P2.2 |
 | `.env*` ignore + secret scan | `.gitignore` P1.3 / P2.3 | `.env.example` P2.6 |
 | Docs/config drift check (scripts, badges, env vars, counts) | README P1.2 | `.env.example` P1.3 |
 | Stale `.env.example` description in the README | README P1.1 | `.env.example` P1.2 |
@@ -2521,7 +2401,9 @@ the starter belongs in `public/`.
 
 Scope: the committed config template (28 lines: `TMDB_API_KEY` plus commented-out `HOST`, `PORT`,
 `TRUST_PROXY`, `CLIENT_ORIGIN`, and a note on `NODE_ENV`). It's not in the §6 tracker. Explored
-2026-12-04; nothing implemented. **(verify)** = from reading the code.
+2026-12-04; nothing implemented. **(verify)** = from reading the code. *Since 0.14.0 the Python
+column of the diagram and every python-dotenv / Python-anchoring idea below (P2.4 and parts of
+P2.1, P3.x) are moot: Node is the only reader of `.env`. `MOVIES_CSV` now exists.*
 
 ```
                          .env  (copied from .env.example)
@@ -2790,106 +2672,6 @@ repo directory.
 
 ---
 
-# IDEAS — `requirements.txt` / `requirements-dev.txt`
-
-> **Moot since 2026-12-08:** both files were deleted with the Python tools (`retire-python-tools`). Kept for history only. The same applies to `.env.example` P2.4 and the Python halves of package-lock P1.2 and Batch O P1.4.
-
-Scope: the Python dependency files. `requirements.txt` is 2 unpinned lines (`requests`,
-`python-dotenv`). `requirements-dev.txt` is 3 comment lines plus `ruff==0.17.3`. Neither is in the
-§6 tracker. Explored 2026-12-04; nothing implemented. **(verify)** = checked locally.
-
-Already logged elsewhere (not repeated): no pins and no lock, `pip-audit`, `pyproject.toml` with
-`requires-python >= 3.10` (Batch B P2.6); pyright/mypy, `hypothesis`, `coverage.py` as dev deps
-(Batch N P2.2).
-
-```
- requirements.txt ──▶ movie-search.py ──── tkinter (stdlib, but needs an OS package on Linux)
-   requests  ─────┐   backfill_posters.py
-   python-dotenv  │   catalogue_io.py ──── from urllib3.util.retry import Retry  ← not declared
-                  └── urllib3 (transitive) ┘
- requirements-dev.txt ──▶ CI: pip install both → ruff check (no config file) → unittest (3.13 only)
-```
-
----
-
-## P1 — worth doing next (undeclared deps, reproducibility)
-
-### P1.1 `urllib3` is imported but not declared
-`catalogue_io.py:26` does `from urllib3.util.retry import Retry`, and `:100–103` uses
-`allowed_methods=` (urllib3 ≥ 1.26; it was `method_whitelist` before). It only works because
-`requests` pulls in urllib3 (2.3.0 here **(verify)**). Changes to requests' urllib3 range, or a
-urllib3 3.x API change to `Retry`, would break the import with no requirement to point at.
-- Declare `urllib3>=1.26,<3` explicitly (or use `requests.adapters.Retry`, which re-exports it,
-  so there's one dependency to track).
-
-### P1.2 Python tests need the runtime deps, and nothing says so up front
-`tests/python` imports `backfill_posters` → `dotenv`, `requests`. Run `python -m unittest` in a
-bare env and it fails at import, not with a clear message. The dev file's comment says "needs
-requirements.txt installed", but nothing enforces it.
-- Make `requirements-dev.txt` start with `-r requirements.txt`, so one install covers dev and
-  CI (CI then runs `pip install -r requirements-dev.txt`).
-
-### P1.3 Install into a venv, not the global or base env
-README `pip install -r requirements.txt` (`README.md:177`, `:396`) installs into whatever Python
-is active. Here that's the Anaconda base env **(verify)**, so it shares packages with everything
-else on the machine. `.gitignore` already expects `.venv/`, but the README never creates one. Add
-`python -m venv .venv` + activate (Windows and POSIX lines) before the install.
-
-### P1.4 Ruff runs with defaults only
-There's no `ruff.toml` or `[tool.ruff]` **(verify)**, so `ruff check` uses its default rule set
-(pyflakes + a pycodestyle subset). The pin makes it reproducible but not strict. Add a config:
-`target-version = "py310"`, plus `I` (imports), `B` (bugbear), `UP` (pyupgrade), `S` (bandit:
-subprocess, `requests` without timeout) and `SIM`. Optionally `ruff format --check`. That gives
-the Python side a lint level comparable to the TS side's `--max-warnings 0` ESLint.
-
----
-
-## P2 — valuable (supply chain, upkeep, one-command dev)
-
-### P2.1 Dependabot / Renovate for every ecosystem
-**→ Merged into Batch O P1.4** (Dependabot for `npm`, `pip` and `github-actions`, SHA-pinned
-actions). The pip part is the only thing that surfaces Python advisories today.
-
-### P2.2 npm scripts for the Python side
-**→ Merged into Batch O P2.2** (`npm run verify`, which now lists `py:lint` / `py:test`).
-
-### P2.3 Test the oldest supported Python too
-CI runs 3.13 only. If the floor is 3.10 (Batch B P2.6), add a `[3.10, 3.13]` matrix for the two
-Python steps (seconds each), or 3.10 code could quietly start using 3.11+ features (`tomllib`,
-`ExceptionGroup`, `typing.Self`). Add a `.python-version` file for local tools (pyenv, uv).
-
-### P2.4 Declare the hidden system dependency
-`movie-search.py` needs `tkinter`, which isn't pip-installable: Linux needs `python3-tk`, and
-some minimal or Homebrew Pythons lack it. Document it next to the requirements, and have the
-script print a one-line hint when `import tkinter` fails, instead of a traceback.
-
----
-
-## P3 — speculative (fewer dependencies, modern tooling)
-
-### P3.1 PEP 723 inline script metadata + `uv run`
-Each script declares its own deps in a `# /// script` header (`requires-python`,
-`dependencies = ["requests>=2.31", "python-dotenv>=1"]`). `uv run movie-search.py` then builds a
-cached, isolated env on the fly. That means no venv step, no global install, and the right
-Python. `requirements.txt` stays for pip users, or gets generated from the headers.
-
-### P3.2 Zero runtime dependencies
-**Removed.** Was merged into Batch B P3.4 (stdlib-only tools), which the 2026-12-08 review
-dropped: it trades one small dependency for a hand-written `.env` parser and retry loop.
-
-### P3.3 Generate the requirements from one source
-If `pyproject.toml` lands (Batch B), `requirements*.txt` become *outputs* (`uv export` /
-`pip-compile`), kept in sync by a CI check (`git diff --exit-code` after regenerating), like the
-template-from-seed idea. Contributors edit one file.
-
-## Open questions (requirements)
-- Keep `requests` + `python-dotenv` (well tested), or go zero-dependency (P3.2)?
-- pip + venv + lock (Batch B P2.6), or `uv` with PEP 723 headers (P3.1)? These pick different
-  file layouts, so choose once.
-- Which Python floor: 3.10 (what the annotations need), or match CI's 3.13 and say so?
-
----
-
 # IDEAS — `README.md`
 
 Scope: the user-facing front door (508 lines, 14 sections). It's not in the §6 tracker. Explored
@@ -3011,9 +2793,8 @@ The Roadmap (`:482–487`) lists 4 generic items (SQLite, auth, Docker, bulk imp
 the Roadmap a short "Now / Next / Later" that links to the openspec change names, or generate it
 from `openspec list`.
 
-### P2.6 Python prerequisites stated
-Getting Started says Node 22.22+. Python's version (3.10+ by the annotations, CI 3.13), the
-Tkinter requirement and the venv are never mentioned (requirements P1.3, P2.3, P2.4).
+### P2.6 Python prerequisites stated — *moot*
+*Moved to ✅ Done at the bottom of the file (moot since 0.14.0).*
 
 ---
 
@@ -3229,11 +3010,11 @@ requirement at all.
 | Area | Behaviour today (CLAUDE.md / code) | Spec coverage |
 |---|---|---|
 | **Theme** | light/dark, follows the OS live until toggled, only a toggle is saved, painted before React | none (`prefers-color-scheme` / "follows the OS" match nothing) |
-| **Python tools** | `movie-search.py`, `backfill_posters.py`, `catalogue_io` rules (BOM/EOL, changed-file check, 401 stop) | none by name; `catalog-persistence` covers the server side only |
+| ~~**Python tools**~~ | retired in 0.14.0; the server is the only writer | moot |
 | **Top Rated rule** | ≥ 50 votes, cutoff dropped under 10 qualifying (`ratingPool`) shared by Dashboard + Explore | none |
 | **Stats page** | 6 tabs, the year range and its clamp/reset, empty states, the content of each tab | only via `analytics-drilldown` (charts) and `?tab=` scattered over 4 specs |
 | **Movies core** | search fields + accent folding, the filters drawer, table/grid toggle, pagination, add/delete flow | `movie-browsing`'s Purpose is "how user state is *kept*", so the features themselves are implicit |
-Each row is a candidate capability (`theme`, `python-catalogue-tools`, `stats-page`) or a
+Each row is a candidate capability (`theme`, `stats-page`) or a
 requirement block added to an existing one. Write them as a "documenting current behaviour"
 change: specs only, no code, with tests linked (P2.1).
 
@@ -3387,7 +3168,6 @@ Claude Code loads `CLAUDE.md` files in subdirectories when it works on files the
 | `src/CLAUDE.md` | contexts, chunking, antd 6 notes, a11y conventions, the theme pre-paint rule |
 | `src/components/Charts/CLAUDE.md` | `useLatest`, click handlers, registered controllers, palette rules |
 | `tests/CLAUDE.md` | the e2e guard, helpers list, lint bans, no `waitForTimeout`, the Windows port routine |
-| `catalogue_io.py`'s directory or a `python/CLAUDE.md` | the Python catalogue I/O rules |
 A server-only task then doesn't pay ~10k tokens of chart, antd and e2e notes, and a chart task
 doesn't carry the CSV hardening essay. It's the single biggest quality and cost lever here: less
 noise, so the rules that matter get followed.
@@ -3395,8 +3175,7 @@ noise, so the rules that matter get followed.
 ### P1.3 A "hard rules" block at the top
 The rules that protect user data or security are spread across 5,000-character bullets. Put them
 first, one line each, with the reason after a dash:
-- Never write `src/movies.csv` outside the server's queue / `catalogue_io` — it's the user's only
-  copy.
+- Never write the catalogue file outside the server's queue — it's the user's only copy.
 - e2e must mock every write (`tests/helpers.ts` guard); local runs read the real CSV.
 - Don't widen `HOST` / CORS defaults — the API has no auth.
 - Never log raw axios errors (the key is in them) — use `describeError()`.
@@ -4502,7 +4281,9 @@ tables here can go away (BUG_BACKLOG P2.3's Batch P adds the missing rows).
 
 # ✅ Done
 
-Sections whose ideas are all implemented or dropped on review, moved here from the top.
+Sections whose ideas are all implemented, dropped on review or moot, moved here from above, plus
+single finished or moot ideas from sections that are still open (a pointer stays in their old place,
+so references by number still resolve).
 
 # IDEAS — Batch A · Server runtime
 
@@ -4677,6 +4458,8 @@ LAN or production use grows. The fix is small: reject requests whose `Host` isn'
 `localhost`/`127.0.0.1`/`ALLOWED_HOSTS`, mirroring Vite's own host check.
 
 ### P3.2 Shared lock file with the Python tools
+*Mostly moot since 0.14.0 (no Python writer). What's left: the pid-file "another server is
+already serving this catalogue" warning; hand edits/Excel don't take locks anyway.*
 `catalogue_io` and the server accept a sub-millisecond gap between the fingerprint check and the
 write. A `movies.csv.lock` (O_EXCL create, holder pid, stale-lock timeout) held around each
 write, by both sides, would close that gap. The same pid file could warn at boot that "another
@@ -4736,3 +4519,291 @@ the client by rewriting `/w500/`. The drawer's antd `Image` preview should reque
 - P1.3: should the in-app import also *add* the `Keywords/Tags` column to a file that lacks it?
   (Today append never adds columns.)
 - P2.5: read-only flag, token, or both?
+
+---
+---
+
+# IDEAS — Batch B · Python CSV writers
+
+Scope: `BUG_BACKLOG.md` §6 Batch B. Rows 4 (`movie-search.py`, 457 lines), 5
+(`backfill_posters.py`, 166 lines) and 82 (`catalogue_io.py`, 301 lines). Tests:
+`tests/python/test_catalogue_io.py` (43 tests). All three rows are CR/SR/Fix ☑, so these are
+improvement ideas, not open bugs. Explored 2026-12-03, reviewed 2026-12-08 (table below).
+**Batch B is finished:** P1.5, P1.6 and P3.5 shipped in 0.14.0 (archived 2026-12-08; the test run
+and `/code-review` found B219–B226, all fixed). Nothing in this section is open. Idea numbers are
+unchanged from the first pass (other sections point at them), so the gaps are the removed ideas;
+P1.5 and P1.6 are new. Python-dependent ideas in other sections are marked *moot* where they appear.
+
+**Decided 2026-12-08 (owner):** retire the Tk GUI and the poster backfill; the web app is the
+only writer from then on
+(the external Tk app included). New imports fill the 12 extra columns the real CSV has.
+
+```
+  TODAY                                        AFTER P1.5 + P1.6
+  movie-search.py   backfill_posters.py
+        │                  │                   (Python tools gone)
+        ▼                  ▼
+  ┌─────────────────────────────┐
+  │ catalogue_io.py             │
+  └──────────────┬──────────────┘
+                 ▼
+          src/movies.csv ◀── server            src/movies.csv ◀── server only
+          30 columns         writes 18         30 columns         writes all it can
+```
+
+---
+
+## Review 2026-12-08: which Batch B ideas stay
+
+Checked against the code, the real CSV (1989 rows, 30 columns) and what Batch A shipped in 0.13.0.
+The web app now does what these tools were for: search by title/actor/director/year, import with
+keywords, and **Refresh from TMDB**, which fills blank cells of stored columns.
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 testable `movie-search.py` | removed | The script is being retired (P1.5) |
+| P1.2 Python backups | removed | No Python rewrites are left after P1.5 |
+| P1.3 generalised backfill | removed | Refresh from TMDB already fills blank `Keywords/Tags` (713 rows), `Poster URL` (30), `Release Date` (17) from the UI, with one rewrite and a backup |
+| P1.4 "In catalogue" in the Tk list | removed | Tk GUI retired |
+| **P1.5 retire the Python tools** | **new, kept** | Owner decision; removes a second implementation of every CSV rule |
+| **P1.6 fill the extra columns** | **new, kept** | Owner decision; 12 columns stop at the old rows today |
+| P2.1 CLI bulk import | removed | Batch A's review already dropped bulk import: movies are added one at a time |
+| P2.2 write through the server | removed | Only made sense with P2.1; it also cites `API_TOKEN`/`READ_ONLY`, which were dropped |
+| P2.3 catalogue doctor | removed | The real CSV has 0 duplicate ids, 0 padded ids; the server already normalises `N/A`/`Language` on read |
+| P2.4 shared conformance fixtures | removed | One implementation after P1.5: nothing to keep in step |
+| P2.5 TMDB request policy | removed | It was about Python's `requests` session |
+| P2.6 reproducible, audited deps | removed | No Python dependencies after P1.5. Sections that point here (`requirements`, package-lock P1.2, Batch O P1.4) lose their Python half |
+| P2.7 audit log | removed | Lapsed with the audit log (Batch A review) |
+| P3.1 faster backfill | removed | Backfill retired |
+| P3.2 verify posters | removed | Refresh from TMDB rewrites `Poster URL` for the rows you pick |
+| P3.3 Tk search parity | removed | Tk GUI retired |
+| P3.4 drop `python-dotenv` | removed | No Python tools left to use it |
+| P3.5 `MOVIES_CSV` override | kept, server only | Batch C P1.1 (hermetic e2e), `.env.example` and `.gitignore` all need it |
+| P3.6 language list from TMDB | removed | Tk GUI retired |
+
+## P1 — worth doing next
+
+### P1.5 Retire the Python tools — ✅ Done
+*Implemented 2026-12-08 (`retire-python-tools`).*
+`movie-search.py`, `backfill_posters.py` and `catalogue_io.py` re-implement the server's CSV rules
+(header layout, BOM/EOL, formula guard, `join_names`, fingerprint checks, row builder) and need
+parity tests to stay equal. The web app covers their jobs now.
+- Delete: the three scripts, `tests/python/`, `requirements.txt`, `requirements-dev.txt`,
+  `server/__tests__/printImportRow.ts` (it exists only for `WriterParityTests`), and CI's `ruff`
+  and `python -m unittest` steps (plus the Python setup step, if nothing else uses it).
+- Update: README (tool sections, setup, the column mapping table's "writers"), `CLAUDE.md`
+  (Stack test counts, Data, CI, the `catalogue_io.py` block), `features.txt`,
+  `BUG_BACKLOG.md` §6 rows 4, 5, 82, and the `catalog-data-format` / `catalog-persistence` specs
+  where they name three writers or "another writer (`movie-search.py`…)".
+- Keep in the server: reload-if-changed, fingerprints and `CatalogueChangedError`. Hand edits and
+  Excel still change the file under it.
+- What is lost: the language-filtered scan and saving several results from one listing. If
+  either is missed later, add it to the Add Movie modal instead.
+- Delete outright, no `legacy/` folder (decided 2026-12-08); git history keeps the scripts.
+- Lands after P1.6 (decided 2026-12-08), so the app can fill every column before the tools go.
+- Moot afterwards: the whole `requirements.txt` IDEAS section, `.env.example` P2.4 (two `.env`
+  parsers), and the Python halves of package-lock P1.2 and Batch O P1.4.
+
+### P1.6 Import and Refresh fill the columns the file already has — ✅ Done
+*Implemented 2026-12-08 (`import-extended-columns`); `Date Added` stays local time.*
+The real CSV has 30 columns; `buildImportRow` produces 18. The other 12 come from a separate,
+richer Tk app outside the repo (`G:\Anaconda 2\Machine Learning\AllEntertainment\movie-search.py`
++ `movie_search/movie_library.py`, read 2026-12-08). `src/movies.csv` is a byte-identical copy of
+that app's `movies.csv` (last written 2026-12-01). Rows added by the app leave them blank, and Refresh from TMDB can't fill them
+because the fetched row has no such keys.
+
+| Column | Blank rows | TMDB source | Stored format (from the file) |
+|---|---|---|---|
+| `IMDb ID` | 67 | details `imdb_id` | `tt0076752` |
+| `Original Title` | 2 | details `original_title` | text |
+| `Overview` | 20 | details `overview` | text |
+| `Tagline` | 928 | details `tagline` | text |
+| `Collection` | 1361 | details `belongs_to_collection.name` | `James Bond Collection` |
+| `Spoken Languages` | 54 | details `spoken_languages[].english_name` | names, `, `-joined |
+| `Writer` | 253 | `credits.crew` (writing jobs) | names, `, `-joined |
+| `Music Director` | 190 | `credits.crew` (`Original Music Composer`) | names, `, `-joined |
+| `Trailer URL` | 647 | `videos` (YouTube, type Trailer) | `https://www.youtube.com/watch?v=…` |
+| `Certification` | 284 | `release_dates` | `UA (IN)`, else `PG-13 (US)` |
+| `Streaming (IN)` | 428 | `watch/providers` → `IN.flatrate` | provider names, `, `-joined |
+| `Date Added` | 1968 | none: the import time | `2026-12-01 19:28` (local) |
+
+- One request still: add `videos,release_dates,watch/providers` to
+  `append_to_response=credits,keywords`. A missing or malformed part leaves its columns blank,
+  like credits/keywords today.
+- No format change and no new rule: append already maps by header name and drops keys the file
+  lacks, so a file without these columns (the template) is unaffected, and `mergeRefreshed`
+  already keeps a stored value when the fetched one is blank.
+- `Date Added` is set on import only; Refresh must never touch it (give `mergeRefreshed` a
+  "never overwrite" list, or leave the key out of refreshed rows).
+- Many blanks are real ("no collection", "no tagline"), so the blank counts won't reach 0.
+- **Exact rules, from `movie_library.py` `new_fields()`** (copy these; test against stored rows):
+  - `Overview`: whitespace runs collapsed to one space (one line).
+  - `Writer`: crew with job in `Screenplay, Writer, Story, Dialogue, Author, Novel`; names
+    de-duplicated in crew order, **first 3**.
+  - `Music Director`: crew with job in `Original Music Composer, Music, Music Director,
+    Composer`; same de-dupe, first 3.
+  - `Spoken Languages`: `english_name`, else `name`, `, `-joined.
+  - `Trailer URL`: YouTube videos with a key, sorted type `Trailer` first, then `official`
+    first; the first one. `''` if none.
+  - `Certification`: release dates for `IN`, else `US`; the first non-blank `certification`,
+    trimmed, written `"<cert> (<country>)"`.
+  - `Streaming (IN)`: `watch/providers` → `IN` → `flatrate`, then `free`, then `ads`; provider
+    names de-duplicated. No rent/buy.
+  - `Date Added`: local time, `%Y-%m-%d %H:%M`, on save only.
+  - Names in the list columns must still go through `joinNames` (comma → space); the external
+    app doesn't do that, and it has no formula guard either.
+- **The external app is the source of the legacy `N/A` cells**, and still writes them: a missing
+  director, year, runtime, revenue etc. is stored as `N/A`. The server already reads `N/A` as
+  blank, so nothing breaks, but new rows from that app keep arriving with them.
+- **A brand-new file gets all 30 columns** (decided 2026-12-08), in the real CSV's order, where
+  today it gets `CATALOGUE_COLUMNS` + `Keywords/Tags`. `public/movies.template.csv` gains the
+  columns too, and the tests that pin the new-file header change with it. `CATALOGUE_COLUMNS`
+  itself stays the list of columns the UI reads (the `Movie` type), unless the drawer starts
+  showing the new ones.
+- Out of scope here: showing any of them in the app (the drawer could show overview, tagline,
+  trailer, certification). Batch H P1.1 "The drawer hides data the catalogue has" is that idea.
+
+---
+
+## P3 — nice to have / speculative
+
+### P3.5 `MOVIES_CSV` override — ✅ Done
+*Implemented 2026-12-08 (`movies-csv-path`). Batch C P1.1, `.env.example` P3.1 and `.gitignore` P1.2 can build on it.*
+Let the server read an optional `MOVIES_CSV` path; today it is fixed to
+`process.cwd()/src/movies.csv`. Running against a copy becomes safe and easy.
+- *(From `.env.example` P3.1, `.gitignore` P1.2.)* The same variable lets the catalogue live
+  outside the repo (a `data/` dir or anywhere), which is also safer than a gitignored file inside
+  it. Document it in `.env.example`.
+- Batch C P1.1 (hermetic e2e server on a copy of the template) needs it.
+- The backups folder (`.backups/` beside the file) and the raw download follow the path for free:
+  both derive from `csvPath`.
+
+## Open questions (Batch B)
+- **Decided 2026-12-08: the web app is the only writer from now on.** P1.6 is required. The
+  external Tk app's `movies.csv` is no longer copied into `src/` (a copy would overwrite the web
+  app's adds and deletes). Not carried over, and not planned: its browse lists (Top Rated,
+  Hidden Gems…), "Surprise me" and "More like this". Propose them for the Add Movie modal if
+  they are missed.
+- ~~P1.6: `Date Added` local time or UTC / ISO?~~ Decided 2026-12-08: local time, the form the
+  stored rows already use, so the column stays one format.
+
+---
+---
+
+# IDEAS — `requirements.txt` / `requirements-dev.txt`
+
+> **Moot since 2026-12-08:** both files were deleted with the Python tools (`retire-python-tools`). Kept for history only. The same applies to `.env.example` P2.4 and the Python halves of package-lock P1.2 and Batch O P1.4.
+
+Scope: the Python dependency files. `requirements.txt` is 2 unpinned lines (`requests`,
+`python-dotenv`). `requirements-dev.txt` is 3 comment lines plus `ruff==0.17.3`. Neither is in the
+§6 tracker. Explored 2026-12-04; nothing implemented. **(verify)** = checked locally.
+
+Already logged elsewhere (not repeated): no pins and no lock, `pip-audit`, `pyproject.toml` with
+`requires-python >= 3.10` (Batch B P2.6); pyright/mypy, `hypothesis`, `coverage.py` as dev deps
+(Batch N P2.2).
+
+```
+ requirements.txt ──▶ movie-search.py ──── tkinter (stdlib, but needs an OS package on Linux)
+   requests  ─────┐   backfill_posters.py
+   python-dotenv  │   catalogue_io.py ──── from urllib3.util.retry import Retry  ← not declared
+                  └── urllib3 (transitive) ┘
+ requirements-dev.txt ──▶ CI: pip install both → ruff check (no config file) → unittest (3.13 only)
+```
+
+---
+
+## P1 — worth doing next (undeclared deps, reproducibility)
+
+### P1.1 `urllib3` is imported but not declared
+`catalogue_io.py:26` does `from urllib3.util.retry import Retry`, and `:100–103` uses
+`allowed_methods=` (urllib3 ≥ 1.26; it was `method_whitelist` before). It only works because
+`requests` pulls in urllib3 (2.3.0 here **(verify)**). Changes to requests' urllib3 range, or a
+urllib3 3.x API change to `Retry`, would break the import with no requirement to point at.
+- Declare `urllib3>=1.26,<3` explicitly (or use `requests.adapters.Retry`, which re-exports it,
+  so there's one dependency to track).
+
+### P1.2 Python tests need the runtime deps, and nothing says so up front
+`tests/python` imports `backfill_posters` → `dotenv`, `requests`. Run `python -m unittest` in a
+bare env and it fails at import, not with a clear message. The dev file's comment says "needs
+requirements.txt installed", but nothing enforces it.
+- Make `requirements-dev.txt` start with `-r requirements.txt`, so one install covers dev and
+  CI (CI then runs `pip install -r requirements-dev.txt`).
+
+### P1.3 Install into a venv, not the global or base env
+README `pip install -r requirements.txt` (`README.md:177`, `:396`) installs into whatever Python
+is active. Here that's the Anaconda base env **(verify)**, so it shares packages with everything
+else on the machine. `.gitignore` already expects `.venv/`, but the README never creates one. Add
+`python -m venv .venv` + activate (Windows and POSIX lines) before the install.
+
+### P1.4 Ruff runs with defaults only
+There's no `ruff.toml` or `[tool.ruff]` **(verify)**, so `ruff check` uses its default rule set
+(pyflakes + a pycodestyle subset). The pin makes it reproducible but not strict. Add a config:
+`target-version = "py310"`, plus `I` (imports), `B` (bugbear), `UP` (pyupgrade), `S` (bandit:
+subprocess, `requests` without timeout) and `SIM`. Optionally `ruff format --check`. That gives
+the Python side a lint level comparable to the TS side's `--max-warnings 0` ESLint.
+
+---
+
+## P2 — valuable (supply chain, upkeep, one-command dev)
+
+### P2.1 Dependabot / Renovate for every ecosystem
+**→ Merged into Batch O P1.4** (Dependabot for `npm`, `pip` and `github-actions`, SHA-pinned
+actions). The pip part is the only thing that surfaces Python advisories today.
+
+### P2.2 npm scripts for the Python side
+**→ Merged into Batch O P2.2** (`npm run verify`, which now lists `py:lint` / `py:test`).
+
+### P2.3 Test the oldest supported Python too
+CI runs 3.13 only. If the floor is 3.10 (Batch B P2.6), add a `[3.10, 3.13]` matrix for the two
+Python steps (seconds each), or 3.10 code could quietly start using 3.11+ features (`tomllib`,
+`ExceptionGroup`, `typing.Self`). Add a `.python-version` file for local tools (pyenv, uv).
+
+### P2.4 Declare the hidden system dependency
+`movie-search.py` needs `tkinter`, which isn't pip-installable: Linux needs `python3-tk`, and
+some minimal or Homebrew Pythons lack it. Document it next to the requirements, and have the
+script print a one-line hint when `import tkinter` fails, instead of a traceback.
+
+---
+
+## P3 — speculative (fewer dependencies, modern tooling)
+
+### P3.1 PEP 723 inline script metadata + `uv run`
+Each script declares its own deps in a `# /// script` header (`requires-python`,
+`dependencies = ["requests>=2.31", "python-dotenv>=1"]`). `uv run movie-search.py` then builds a
+cached, isolated env on the fly. That means no venv step, no global install, and the right
+Python. `requirements.txt` stays for pip users, or gets generated from the headers.
+
+### P3.2 Zero runtime dependencies
+**Removed.** Was merged into Batch B P3.4 (stdlib-only tools), which the 2026-12-08 review
+dropped: it trades one small dependency for a hand-written `.env` parser and retry loop.
+
+### P3.3 Generate the requirements from one source
+If `pyproject.toml` lands (Batch B), `requirements*.txt` become *outputs* (`uv export` /
+`pip-compile`), kept in sync by a CI check (`git diff --exit-code` after regenerating), like the
+template-from-seed idea. Contributors edit one file.
+
+## Open questions (requirements)
+- Keep `requests` + `python-dotenv` (well tested), or go zero-dependency (P3.2)?
+- pip + venv + lock (Batch B P2.6), or `uv` with PEP 723 headers (P3.1)? These pick different
+  file layouts, so choose once.
+- Which Python floor: 3.10 (what the annotations need), or match CI's 3.13 and say so?
+
+---
+---
+
+# Single ideas from open sections
+
+### Batch N P2.2 Python test depth to match the TS side — *moot*
+*Moot since 2026-12-08: `catalogue_io.py` and its tests were deleted (`retire-python-tools`).
+L P1.1's round-trip properties now cover the only writer.*
+`test_catalogue_io.py` (454 lines) is example-based with ruff as the only static check.
+- Type-check `catalogue_io.py` and the tests in CI (`pyright` or `mypy --strict` on that one
+  module first; it's the shared I/O core), pinned in `requirements-dev.txt`.
+- `hypothesis` (dev-only) for the same round-trip properties as L P1.1, so both writers are
+  checked against identical properties, not only identical fixtures.
+- `coverage.py` with a floor for `catalogue_io.py`.
+
+### `README.md` P2.6 Python prerequisites stated — *moot*
+*Moot since 0.14.0: the project needs only Node.*
+Getting Started says Node 22.22+. Python's version (3.10+ by the annotations, CI 3.13), the
+Tkinter requirement and the venv are never mentioned (requirements P1.3, P2.3, P2.4).

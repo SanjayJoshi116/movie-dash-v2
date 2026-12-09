@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { createApp } from './app';
 import {
-  ConfigError, installShutdown, isProductionMode, listen, loadEnvFile, parseAllowedHosts, parsePort, parseTrustProxy,
+  ConfigError, describeError, installShutdown, isProductionMode, listen, loadEnvFile, parseAllowedHosts, parsePort, parseRateLimit, parseTrustProxy,
   resolveAllowedHosts, resolveCsvPath,
 } from './bootstrap';
 
@@ -50,6 +50,7 @@ async function main(): Promise<void> {
     trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
     allowedHosts,
     staticDir,
+    rateLimitPerMinute: parseRateLimit(process.env.API_RATE_LIMIT),
   });
 
   let server;
@@ -67,6 +68,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error(err instanceof ConfigError ? err.message : err);
+  console.error(err instanceof ConfigError ? err.message : describeError(err));
   process.exit(1);
 });

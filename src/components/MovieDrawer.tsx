@@ -271,7 +271,7 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
           </Descriptions.Item>
           {popularity && popularity !== '0' && (
             <Descriptions.Item label="Popularity">
-              <span style={{ color: '#fb923c', fontWeight: 600 }}>
+              <span style={{ color: 'var(--revenue-text)', fontWeight: 600 }}>
                 <FireOutlined style={{ marginRight: 4 }} />
                 {parseFloat(popularity).toFixed(1)}
               </span>

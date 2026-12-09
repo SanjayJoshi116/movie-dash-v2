@@ -33,6 +33,21 @@ export function parsePort(raw: string | undefined, fallback = DEFAULT_PORT): num
 }
 
 /**
+ * API_RATE_LIMIT → requests per minute per client on /api. Unset or blank → undefined (createApp's
+ * default, 300). Set by scripts/e2e-api.mjs: every Playwright worker reaches the API through Vite's
+ * proxy as one client, so a parallel run could otherwise hit a 429 (B233). Strict whole number ≥ 1.
+ */
+export function parseRateLimit(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const value = raw.trim();
+  const limit = /^\d+$/.test(value) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new ConfigError(`Invalid API_RATE_LIMIT "${raw}": expected a whole number of requests per minute, 1 or more`);
+  }
+  return limit;
+}
+
+/**
  * MOVIES_CSV → the catalogue file's absolute path. Unset or blank → `<cwd>/src/movies.csv`,
  * returned unchecked (today's behaviour). A set value is resolved against `cwd` and must not be a
  * directory; a file that doesn't exist yet is fine (empty catalogue, created by the first import)

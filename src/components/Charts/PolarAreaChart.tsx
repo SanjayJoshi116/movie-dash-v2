@@ -3,6 +3,7 @@ import { PolarArea } from 'react-chartjs-2';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { useClickHandlers, type ClickProps } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
+import { useChartA11yProps } from './chartTitle';
 
 interface PolarAreaChartProps extends ClickProps {
   data: ChartData<'polarArea'>;
@@ -10,6 +11,7 @@ interface PolarAreaChartProps extends ClickProps {
 }
 
 const PolarAreaChart: React.FC<PolarAreaChartProps> = ({ data, isDark = true, onElementClick, isClickable }) => {
+  const a11y = useChartA11yProps();
   const click = useClickHandlers({ onElementClick, isClickable });
   const options: ChartOptions<'polarArea'> = useMemo(() => {
     const { text: textColor, gridStrong: gridColor, tickMuted: tickColor } = chartInk(isDark);
@@ -42,7 +44,7 @@ const PolarAreaChart: React.FC<PolarAreaChartProps> = ({ data, isDark = true, on
     };
   }, [isDark, click]);
 
-  return <PolarArea data={data} options={options} />;
+  return <PolarArea {...a11y} data={data} options={options} />;
 };
 
 export default PolarAreaChart;

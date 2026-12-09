@@ -3,6 +3,7 @@ import { Typography, Button, Tooltip } from 'antd';
 import { DownloadOutlined } from '@ant-design/icons';
 import { getCardStyle } from '../../utils/chartTheme';
 import { slugify } from '../../utils/slugify';
+import { ChartTitleContext } from '../Charts/chartTitle';
 
 const { Title } = Typography;
 
@@ -56,7 +57,10 @@ const ChartBlock: React.FC<ChartBlockProps> = ({ title, height, isDark, children
           </Tooltip>
         )}
       </div>
-      <div ref={containerRef} style={height !== undefined ? { height } : {}}>{children}</div>
+      {/* Names the chart canvas inside (role="img", B228). */}
+      <ChartTitleContext.Provider value={title}>
+        <div ref={containerRef} style={height !== undefined ? { height } : {}}>{children}</div>
+      </ChartTitleContext.Provider>
     </div>
   );
 };

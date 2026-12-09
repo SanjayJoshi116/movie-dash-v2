@@ -3,6 +3,7 @@ import { Bar } from 'react-chartjs-2';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { useClickHandlers, type ClickProps } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
+import { useChartA11yProps } from './chartTitle';
 
 interface BarChartProps extends ClickProps {
   data: ChartData<'bar'>;
@@ -10,6 +11,7 @@ interface BarChartProps extends ClickProps {
 }
 
 const BarChart: React.FC<BarChartProps> = ({ data, isDark = true, onElementClick, isClickable }) => {
+  const a11y = useChartA11yProps();
   const click = useClickHandlers({ onElementClick, isClickable });
   // A legend with one entry only lets the user hide all the data (B142).
   const multiSeries = data.datasets.length > 1;
@@ -45,7 +47,7 @@ const BarChart: React.FC<BarChartProps> = ({ data, isDark = true, onElementClick
     };
   }, [isDark, click, multiSeries]);
 
-  return <Bar data={data} options={options} />;
+  return <Bar {...a11y} data={data} options={options} />;
 };
 
 export default BarChart;

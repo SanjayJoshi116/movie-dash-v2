@@ -21,6 +21,7 @@ import LoadingError from '../components/LoadingError';
 import LineChart from '../components/Charts/LineChart';
 import BarChart from '../components/Charts/BarChart';
 import DoughnutChart from '../components/Charts/DoughnutChart';
+import { ChartTitleContext } from '../components/Charts/chartTitle';
 import PosterThumb from '../components/PosterThumb';
 import ChunkErrorBoundary from '../components/ChunkErrorBoundary';
 import { retryableLazy, retryFailedLazies } from '../utils/retryableLazy';
@@ -62,21 +63,22 @@ interface HighlightCardProps {
 const HighlightCard: React.FC<HighlightCardProps> = ({ icon, label, movie, detail, isDark, onSelect }) => (
   <div
     style={{ ...getCardStyle(isDark), padding: SPACING.xl, height: '100%', cursor: movie ? 'pointer' : undefined }}
+    // Named by its content (label, name, detail): an aria-label could drift from the visible text
+    // (axe label-content-name-mismatch, B229).
     role={movie ? 'button' : undefined}
     tabIndex={movie ? 0 : undefined}
-    aria-label={movie ? `${label}: ${movie.Name}, ${detail}` : undefined}
     onClick={movie ? () => onSelect(movie) : undefined}
     onKeyDown={movie ? (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(movie); }
     } : undefined}
   >
     <div style={{ display: 'flex', alignItems: 'center', gap: SPACING.sm, marginBottom: SPACING.md, color: 'var(--text-secondary)', fontSize: FONT_SIZE.label }}>
-      {icon}
+      <span aria-hidden="true">{icon}</span>
       {label}
     </div>
     {movie ? (
       <div style={{ display: 'flex', alignItems: 'center', gap: SPACING.md }}>
-        <PosterThumb movie={movie} width={48} height={72} />
+        <PosterThumb movie={movie} width={48} height={72} decorative />
         <div style={{ minWidth: 0 }}>
           <div style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: 17, marginBottom: 6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {movie.Name}
@@ -100,7 +102,10 @@ interface MiniChartCardProps {
 const MiniChartCard: React.FC<MiniChartCardProps> = ({ title, isDark, height, children }) => (
   <div style={{ ...getCardStyle(isDark), padding: SPACING.xl, height: '100%' }}>
     <Text style={{ color: 'var(--text-secondary)', fontSize: FONT_SIZE.label, display: 'block', marginBottom: SPACING.md }}>{title}</Text>
-    <div style={{ height }}>{children}</div>
+    {/* Names the chart canvas inside (role="img", B228). */}
+    <ChartTitleContext.Provider value={title}>
+      <div style={{ height }}>{children}</div>
+    </ChartTitleContext.Provider>
   </div>
 );
 
@@ -377,18 +382,18 @@ const Dashboard: React.FC = () => {
                         <button
                           type="button"
                           className="recent-release-button"
+                          // Named by its content (name, date, rating): see HighlightCard (B229).
                           onClick={() => openMovie(movie)}
-                          aria-label={`${movie.Name}${date ? `, released ${date}` : ''}, ${badge ? `rated ${movie['Vote Average']}` : 'not rated'}`}
                           style={{ justifyContent: 'space-between', alignItems: 'center', gap: SPACING.md }}
                         >
                           <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                            <PosterThumb movie={movie} width={32} height={48} radius={4} />
+                            <PosterThumb movie={movie} width={32} height={48} radius={4} decorative />
                             <span style={{ display: 'block', minWidth: 0 }}>
                               <span style={{ display: 'block', color: 'var(--text-primary)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                 {movie.Name}
                               </span>
                               <span style={{ color: 'var(--text-muted)', fontSize: 12, display: 'flex', alignItems: 'center', gap: SPACING.xs }}>
-                                <ClockCircleOutlined /> {date}
+                                <ClockCircleOutlined aria-hidden="true" /> {date}
                               </span>
                             </span>
                           </span>

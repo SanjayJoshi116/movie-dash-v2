@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Radar } from 'react-chartjs-2';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { chartInk } from '../../utils/chartTheme';
+import { useChartA11yProps } from './chartTitle';
 
 interface RadarChartProps {
   data: ChartData<'radar'>;
@@ -9,6 +10,7 @@ interface RadarChartProps {
 }
 
 const RadarChart: React.FC<RadarChartProps> = ({ data, isDark = true }) => {
+  const a11y = useChartA11yProps();
   const options: ChartOptions<'radar'> = useMemo(() => {
     const { text: textColor, gridStrong: gridColor, angle: angleColor, tickMuted: tickColor } = chartInk(isDark);
 
@@ -40,7 +42,7 @@ const RadarChart: React.FC<RadarChartProps> = ({ data, isDark = true }) => {
     };
   }, [isDark]);
 
-  return <Radar data={data} options={options} />;
+  return <Radar {...a11y} data={data} options={options} />;
 };
 
 export default RadarChart;

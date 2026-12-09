@@ -22,7 +22,8 @@ code {
   --glass-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
   --text-primary: #fff;
   --text-secondary: rgba(255, 255, 255, 0.6);
-  --text-muted: rgba(255, 255, 255, 0.4);
+  /* 0.52, not 0.4: about 3.8:1 on the drawer background (B230) */
+  --text-muted: rgba(255, 255, 255, 0.52);
   --scrollbar-track: #0d0d1a;
   --scrollbar-thumb: rgba(255, 255, 255, 0.15);
   --row-odd: rgba(255, 255, 255, 0.015);
@@ -30,6 +31,7 @@ code {
   --filters-bg: linear-gradient(135deg, #1e293b 0%, #2d3748 100%);
   --filters-border: rgba(255, 255, 255, 0.1);
   --accent-text: #818cf8; /* selected navigation text; App.tsx's accentText is the same pair */
+  --revenue-text: #fb923c; /* MovieDrawer's revenue value */
 }
 
 [data-theme="light"] {
@@ -41,8 +43,10 @@ code {
   --glass-border: rgba(129, 140, 248, 0.22);
   --glass-shadow: 0 2px 16px rgba(100, 100, 200, 0.14);
   --text-primary: #1e1e3f;
-  --text-secondary: rgba(30, 30, 63, 0.6);
-  --text-muted: rgba(30, 30, 63, 0.4);
+  /* 0.78/0.66, not 0.6/0.4: those were 4.2:1 and 2.4:1 on the light surfaces (B230) */
+  --text-secondary: rgba(30, 30, 63, 0.78);
+  --text-muted: rgba(30, 30, 63, 0.66);
+  --revenue-text: #c2410c; /* #fb923c is 2.2:1 on white (B230) */
   --scrollbar-track: #eef1ff;
   --scrollbar-thumb: rgba(129, 140, 248, 0.25);
   --row-odd: rgba(129, 140, 248, 0.07);
@@ -218,4 +222,20 @@ code {
 .recent-release-button:focus-visible {
   outline: 2px solid #818cf8;
   outline-offset: 2px;
+}
+
+/* antd preset tag colours that fall below 4.5:1 text contrast (axe color-contrast, B230): the dark
+   theme's purple genre tags and the light theme's gold/green vote tags. antd scopes its own rule in
+   .ant-tag.ant-tag-<colour>:not(.ant-tag-disabled).ant-tag-outlined (four classes), so these add the
+   theme attribute on top to outrank it without !important. */
+[data-theme="dark"] .ant-tag.ant-tag-purple.ant-tag-outlined:not(.ant-tag-disabled) {
+  color: #ab7ae0;
+}
+
+[data-theme="light"] .ant-tag.ant-tag-gold.ant-tag-outlined:not(.ant-tag-disabled) {
+  color: #874d00;
+}
+
+[data-theme="light"] .ant-tag.ant-tag-green.ant-tag-outlined:not(.ant-tag-disabled) {
+  color: #237804;
 }

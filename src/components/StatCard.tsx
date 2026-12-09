@@ -18,9 +18,10 @@ const StatCard: React.FC<StatCardProps> = ({ label, value, color = CHART_PRIMARY
     <Card
       className="glass-panel lift-on-hover"
       onClick={onClick}
+      // Named by its content (label, value, suffix, then a hidden ", view details"), not an
+      // aria-label, so the name always contains the visible text (axe label-content-name-mismatch, B229).
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
-      aria-label={onClick ? `${label}: ${value}${suffix ? ` ${suffix}` : ''}, view details` : undefined}
       onKeyDown={onClick ? (e: React.KeyboardEvent) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); }
       } : undefined}
@@ -37,7 +38,7 @@ const StatCard: React.FC<StatCardProps> = ({ label, value, color = CHART_PRIMARY
       styles={{ body: { display: 'flex', alignItems: 'center', gap: SPACING.lg } }}
     >
       {icon && (
-        <span style={{ fontSize: hero ? FONT_SIZE.hero : FONT_SIZE.value, color, opacity: 0.85, flexShrink: 0 }}>{icon}</span>
+        <span aria-hidden="true" style={{ fontSize: hero ? FONT_SIZE.hero : FONT_SIZE.value, color, opacity: 0.85, flexShrink: 0 }}>{icon}</span>
       )}
       <Statistic
         title={<span style={{ color: 'var(--text-secondary)', fontSize: hero ? FONT_SIZE.body : FONT_SIZE.label }}>{label}</span>}
@@ -45,6 +46,7 @@ const StatCard: React.FC<StatCardProps> = ({ label, value, color = CHART_PRIMARY
         suffix={suffix ? <span style={{ fontSize: hero ? 16 : FONT_SIZE.body, color: 'var(--text-muted)' }}>{suffix}</span> : undefined}
         styles={{ content: { color, fontWeight: 700, fontSize: hero ? FONT_SIZE.hero : FONT_SIZE.value } }}
       />
+      {onClick && <span className="visually-hidden">, view details</span>}
     </Card>
   );
 };

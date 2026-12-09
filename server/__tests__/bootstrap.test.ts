@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import {
-  ConfigError, DEFAULT_PORT, installShutdown, listen, loadEnvFile, parseAllowedHosts, parsePort, resolveAllowedHosts,
+  ConfigError, DEFAULT_PORT, installShutdown, listen, loadEnvFile, parseAllowedHosts, parsePort, parseRateLimit, resolveAllowedHosts,
   resolveCsvPath,
 } from '../bootstrap';
 import { deferred, errnoError as errno, sleep as tick } from './helpers';
@@ -37,6 +37,24 @@ describe('parsePort', () => {
   for (const bad of ['abc', '5000abc', '0', '70000', '-1', '50.5', '0x1F']) {
     it(`rejects ${JSON.stringify(bad)} with a message naming the value`, () => {
       assert.throws(() => parsePort(bad), (err: unknown) => err instanceof ConfigError && err.message.includes(`"${bad}"`));
+    });
+  }
+});
+
+describe('parseRateLimit', () => {
+  it('leaves the default when unset or blank', () => {
+    assert.equal(parseRateLimit(undefined), undefined);
+    assert.equal(parseRateLimit(' '), undefined);
+  });
+
+  it('accepts a whole number of requests per minute', () => {
+    assert.equal(parseRateLimit('10000'), 10000);
+    assert.equal(parseRateLimit(' 1 '), 1);
+  });
+
+  for (const bad of ['0', '-5', '2.5', 'many', '1e3', '99999999999999999999']) {
+    it(`rejects ${JSON.stringify(bad)} with a message naming the value`, () => {
+      assert.throws(() => parseRateLimit(bad), (err: unknown) => err instanceof ConfigError && err.message.includes(`"${bad}"`));
     });
   }
 });

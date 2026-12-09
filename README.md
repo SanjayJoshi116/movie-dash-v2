@@ -8,7 +8,7 @@ A full-stack movie analytics dashboard: a React frontend backed by an Express AP
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6)
 ![Ant Design](https://img.shields.io/badge/Ant%20Design-5.24-1677ff)
 
-**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 161 Playwright E2E + 219 server API + 64 frontend unit · light/dark theme · filter state persisted per-session
+**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 186 Playwright (161 E2E + 24 axe accessibility scans + 1 WebKit phone smoke) + 227 server API + 84 frontend unit · light/dark theme · filter state persisted per-session
 
 No hosted demo — this project runs locally against your own CSV dataset. See [Getting Started](#getting-started).
 
@@ -77,7 +77,9 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 - Refined glassmorphism design system — shared surface, spacing, and typography tokens (CSS custom properties + `src/utils/chartTheme.ts`) applied consistently across the sidebar/top bar and every page, with a calmer border/shadow and a muted 8-color chart palette used by every chart (single-series charts use one palette color, profit/loss a positive/negative pair); doughnut legends switch to a compact layout on phones so no legend row is dropped
 
 ### Accessibility
-- Keyboard-operable movie lists: each table row's movie name is a real button (rows keep their table semantics for screen readers), grid cards (which also expose their visible details as an accessible description) and the Dashboard's Recent Releases are focusable with `aria-label`s — `Tab` to focus, `Enter`/`Space` to open
+- Keyboard-operable movie lists: the movie name in each table row and each grid card is a real button (table rows keep their table semantics; a grid card's other visible details are its button's accessible description), and the Dashboard's Recent Releases are buttons — `Tab` to focus, `Enter`/`Space` to open. Clickable cards and list items are named by the text they show, so voice-control users can say what they see
+- Every chart is announced as an image named by its card title
+- Text, buttons, tags and placeholders meet WCAG AA contrast (4.5:1) in both themes; an automated axe scan of every main view in both themes fails the e2e run on any serious or critical WCAG 2.1 A/AA violation
 - Icon-only buttons (theme toggle, template download, chart PNG download) and the collapsed sidebar logo link have accessible names; the Filters button announces when filters are active; decorative heading/tab emoji and nav-link icons are hidden from screen readers; the background catalogue refresh is announced as a status
 - Readable in both themes (Top-10 ranks, chart PNG exports on an opaque background); release dates consistently DD-MM-YYYY
 - `BottomNav`'s active link sets `aria-current="page"` for assistive tech
@@ -98,7 +100,7 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | HTTP | Axios |
 | Backend | Express 5 (TypeScript, tsx) |
 | Data | CSV file via csv-parser |
-| Testing | Playwright (161 E2E tests), Node `node:test` via tsx (219 server API tests, 64 frontend unit tests) |
+| Testing | Playwright (161 E2E tests), Node `node:test` via tsx (219 server API tests, 84 frontend unit tests) |
 | Linting | ESLint (typescript-eslint, react-hooks, unused-imports) |
 
 ---
@@ -224,7 +226,7 @@ To open the app from a phone or another device on the same network (e.g. to chec
 | Script | Description |
 |---|---|
 | `npm run build` | Type-check and build frontend for production (`dist/`) |
-| `npm run check:bundle` | After `build`: check the bundle budget (landing-page JS ≤ 400 kB gzip, no chunk > 500 kB minified) and print per-chunk sizes |
+| `npm run check:bundle` | After `build`: check the bundle budget (landing-page JS ≤ 400 kB gzip, no chunk > 500 kB minified, per-route first-visit budgets) and its composition (no Movies/Stats-only module or heavy antd component on the landing page, named vendor chunks present, no chunk cycle); prints per-chunk sizes. `-- --list <chunk>` prints a chunk's modules |
 | `npm run build:server` | Compile Express backend to `server/dist/` |
 | `npm run server:prod` | Run the compiled backend in production mode (`--production`): serves the built app from `dist/` and the API on one port |
 | `npm start` | `build` + `build:server` + `server:prod` in one go |
@@ -234,10 +236,10 @@ To open the app from a phone or another device on the same network (e.g. to chec
 ### Testing
 | Script | Description |
 |---|---|
-| `npm run lint` | Run ESLint across the project; any warning fails (`--max-warnings 0`) |
+| `npm run lint` | Run ESLint across the project (any warning fails, `--max-warnings 0`), including the codebase's own rules (e.g. no antd `List`, no bare `React.lazy`, no raw error objects in server logs), then fail on any `@media` rule in `src/` |
 | `npm run test:server` | Run server API tests (temp CSVs + stubbed TMDB — never touches `src/movies.csv`) |
 | `npm run test:unit` | Run frontend unit tests for the shared `src/utils` helpers (no browser or server) |
-| `npm run test:e2e` | Run Playwright E2E tests (headless) |
+| `npm run test:e2e` | Run Playwright E2E tests (headless): the Chromium suite and accessibility scans, plus a phone smoke test on WebKit |
 | `npm run test:e2e:ui` | Run Playwright E2E tests with interactive UI |
 | `npm run test:e2e:report` | Open the last Playwright HTML report |
 
@@ -270,11 +272,14 @@ movie-dash-v2/
 │   ├── hosting.ts              # Built SPA + client-route fallback (production)
 │   ├── hostCheck.ts            # Host-header allowlist (DNS-rebinding guard)
 │   ├── tmdb.ts                 # TMDB client (axios + retries)
-│   └── __tests__/              # Server API tests (node:test, 219 tests)
+│   └── __tests__/              # Server API tests (node:test, 227 tests)
 ├── tests/
 │   ├── app.spec.ts             # Playwright E2E tests (161 tests)
+│   ├── a11y.spec.ts            # axe accessibility scans: 12 views × dark/light (24 tests)
+│   ├── smoke.mobile.spec.ts    # Phone smoke test on WebKit (iPhone 13 profile)
+│   ├── e2eTeardown.ts          # Deletes the e2e run's catalogue copy
 │   ├── helpers.ts              # Shared e2e helpers + mutation-guard fixture
-│   ├── unit/                   # Frontend unit tests (node:test, 64 tests)
+│   ├── unit/                   # Frontend unit tests (node:test, 84 tests)
 ├── docs/
 │   ├── screenshots/            # README screenshots
 │   └── audit-findings-2026-10-08.md  # Codebase audit; findings tracked as OpenSpec changes
@@ -284,7 +289,10 @@ movie-dash-v2/
 │   └── changes/                # In-flight changes; archive/ holds completed ones
 ├── playwright.config.ts        # Playwright configuration
 ├── scripts/
-│   └── check-bundle.mjs        # Bundle-size budget check (npm run check:bundle)
+│   ├── check-bundle.ts         # Bundle size + composition check (npm run check:bundle)
+│   ├── bundleChecks.ts         # Its pure checks (unit-tested)
+│   ├── check-no-media.mjs      # Lint step: no @media in src/**/*.css
+│   └── e2e-api.mjs             # Starts the e2e API on a temp copy of the template CSV
 ├── src/
 │   ├── contexts/
 │   │   ├── MoviesContext.tsx    # Global movie data provider (first-load vs background refresh)
@@ -361,7 +369,7 @@ Tests run automatically on every push and pull request to `main` via GitHub Acti
 
 ```bash
 # Install browsers (first time only)
-npx playwright install chromium
+npx playwright install chromium webkit
 
 # Run headless
 npm run test:e2e
@@ -373,7 +381,11 @@ npm run test:e2e:ui
 npm run test:e2e:report
 ```
 
-Tests require both the Vite frontend (port 3000) and Express backend (port 5000) to be reachable. The Playwright config starts `npm run dev` automatically if no server is already running — locally it will *reuse* whatever is already listening on port 3000, so stop other dev servers first (or run with `CI=1` to force a fresh one). Vite uses `strictPort`, so if port 3000 is held by something else `npm run dev` fails with a port-in-use error instead of quietly moving to 3001. In CI a stray `test.only` fails the run (`forbidOnly`).
+The e2e run starts its own servers: the API on port 5100, serving a fresh temporary copy of `public/movies.template.csv` (in `movie-dash-e2e` under your OS temp folder, deleted when the run ends), and Vite on port 3100. It never reuses a running `npm run dev` and never reads your `src/movies.csv`. To run it on a copy of another file, set `E2E_CSV` (e.g. `E2E_CSV=src/movies.csv npm run test:e2e` in Git Bash, or `$env:E2E_CSV='src/movies.csv'; npm run test:e2e` in PowerShell). If port 3100 or 5100 is busy the run fails at once, before any catalogue is copied. In CI a stray `test.only` fails the run (`forbidOnly`). Tests run in parallel; a local failure keeps a Playwright trace.
+
+**Accessibility scans** (`tests/a11y.spec.ts`, 24 tests): axe (`@axe-core/playwright`, WCAG 2.1 A/AA) scans the Dashboard, the Movies table, grid, movie drawer, filters drawer and Add Movie dialog, and every Stats tab, in dark and light. A serious or critical violation fails the test unless a short reviewed allowlist (`A11Y_ALLOWLIST` in `tests/helpers.ts`, one entry today: an antd-internal table row) covers it; an entry that no longer matches fails too. Each test attaches the full axe report as JSON.
+
+**Phone smoke test** (`tests/smoke.mobile.spec.ts`): one walk-through on WebKit with an iPhone 13 profile (Dashboard, bottom nav, search, a movie's drawer, a genre filter, a Stats tab, the theme toggle). The rest of the suite runs on Chromium only.
 
 ### Server API tests
 
@@ -381,7 +393,7 @@ Tests require both the Vite frontend (port 3000) and Express backend (port 5000)
 npm run test:server
 ```
 
-219 tests (Node's built-in `node:test`, run via `tsx --test`, ~5s) exercise the Express API through `createApp()` (`server/app.ts`), plus the catalogue store on its own (`server/catalogueStore.ts`). Each test gets its own CSV in an OS temp directory — **they never read or write `src/movies.csv`** — and TMDB is stubbed, so no network or API key is needed. Coverage includes every route, helmet headers, rate limiting, TMDB retry/backoff, and the catalogue-safety guarantees: serialized writes (concurrent deletes, import during delete), duplicate-import rejection, external edits surviving in-app writes, BOM / CRLF / missing-trailing-newline files (kept as they are on rewrite), blank trailing header cells, formula-escaping round-trips, commas inside a name stripped on import, `Language` codes trimmed and lower-cased on load, failed-write rollback, and accurate error codes. Also covered: the TMDB key never reaching the logs, a 15 s TMDB deadline (`Retry-After` honoured), unusable TMDB bodies rejected with `502`, unexpected handler errors returning `500` without crashing the server, duplicate-header files never being rewritten, the `ETag` changing across restarts, deletes surviving a concurrent external write, and retries on transient Windows file locks. The startup helpers (`server/bootstrap.ts`) are covered too: strict `PORT` parsing, `.env` read errors, port-in-use errors, graceful shutdown waiting for catalogue writes, and a failed startup load reported as an error instead of an empty list. Production hosting is covered as well: hashed assets cached as immutable and `index.html` as `no-cache`, the client-route fallback, JSON `404` for unknown `/api` paths, the Content-Security-Policy, and `TRUST_PROXY` (off by default; per-client rate limiting behind a proxy). The 0.13.0 routes are covered too: a backup before every rewrite (pruned to the newest 5; a failed backup refuses the rewrite), restoring a deleted movie, the byte-for-byte file download, refresh from TMDB and bulk delete (one rewrite each, a concurrent external write redone), keywords on import, person and director search, and the `Host` allowlist (`421` for unknown names). The 0.14.0 work is covered too: the import's extended columns and `Date Added` (lenient parsing, names de-duplicated as stored, the 30-column header of a new file matching the template), refresh filling blank extended columns without touching `Date Added`, and `MOVIES_CSV` path checks. Runs in CI before e2e.
+227 tests (Node's built-in `node:test`, run via `tsx --test`, ~5s) exercise the Express API through `createApp()` (`server/app.ts`), plus the catalogue store on its own (`server/catalogueStore.ts`). Each test gets its own CSV in an OS temp directory — **they never read or write `src/movies.csv`** — and TMDB is stubbed, so no network or API key is needed. Coverage includes every route, helmet headers, rate limiting, TMDB retry/backoff, and the catalogue-safety guarantees: serialized writes (concurrent deletes, import during delete), duplicate-import rejection, external edits surviving in-app writes, BOM / CRLF / missing-trailing-newline files (kept as they are on rewrite), blank trailing header cells, formula-escaping round-trips, commas inside a name stripped on import, `Language` codes trimmed and lower-cased on load, failed-write rollback, and accurate error codes. Also covered: the TMDB key never reaching the logs, a 15 s TMDB deadline (`Retry-After` honoured), unusable TMDB bodies rejected with `502`, unexpected handler errors returning `500` without crashing the server, duplicate-header files never being rewritten, the `ETag` changing across restarts, deletes surviving a concurrent external write, and retries on transient Windows file locks. The startup helpers (`server/bootstrap.ts`) are covered too: strict `PORT` parsing, `.env` read errors, port-in-use errors, graceful shutdown waiting for catalogue writes, and a failed startup load reported as an error instead of an empty list. Production hosting is covered as well: hashed assets cached as immutable and `index.html` as `no-cache`, the client-route fallback, JSON `404` for unknown `/api` paths, the Content-Security-Policy, and `TRUST_PROXY` (off by default; per-client rate limiting behind a proxy). The 0.13.0 routes are covered too: a backup before every rewrite (pruned to the newest 5; a failed backup refuses the rewrite), restoring a deleted movie, the byte-for-byte file download, refresh from TMDB and bulk delete (one rewrite each, a concurrent external write redone), keywords on import, person and director search, and the `Host` allowlist (`421` for unknown names). The 0.14.0 work is covered too: the import's extended columns and `Date Added` (lenient parsing, names de-duplicated as stored, the 30-column header of a new file matching the template), refresh filling blank extended columns without touching `Date Added`, and `MOVIES_CSV` path checks. Also `API_RATE_LIMIT` parsing. Runs in CI before e2e.
 
 ### Frontend unit tests
 
@@ -389,7 +401,7 @@ npm run test:server
 npm run test:unit
 ```
 
-64 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too. Playwright ignores `tests/unit/`. Runs in CI after the server tests.
+84 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too. Playwright ignores `tests/unit/`. Runs in CI after the server tests.
 
 ## API
 
@@ -417,7 +429,7 @@ Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cac
 - **`helmet()`** sets standard security headers on every response. The Content-Security-Policy keeps helmet's defaults (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, …) and adds only what the app loads: TMDB posters and the `data:` poster placeholder (`img-src 'self' data: https://image.tmdb.org`), and Ant Design's runtime `<style>` tags (`style-src 'self' 'unsafe-inline'`). `upgrade-insecure-requests` is left out so a plain-HTTP deployment (e.g. on a LAN) keeps working.
 - **Local-only by default** — the API listens on `127.0.0.1` (override with `HOST`, e.g. `HOST=0.0.0.0` for a deployment), and the Vite dev server listens on `localhost`. The API has no authentication, so nobody else on your Wi-Fi can list or delete your movies. `npm run dev:lan` opens the dev web app to the network, and its `/api` proxy lets LAN devices use the API too (port 5000 itself stays loopback), so use it only on a trusted network.
 - **Host-name allowlist** — requests whose `Host` header isn't a local name, the listen address or an `ALLOWED_HOSTS` entry get `421 Misdirected Request` before any route runs. That stops a DNS-rebinding page (a hostile site whose name is pointed at `127.0.0.1`) from using the API same-origin. On by default; it only switches off for `HOST=0.0.0.0` without `ALLOWED_HOSTS`.
-- **Rate limiting** — `/api/*` is capped at 300 requests/minute per client (`express-rate-limit`); over the limit returns `429`. Behind a reverse proxy, set `TRUST_PROXY` (see [Deployment](#deployment)) so clients are told apart by `X-Forwarded-For` instead of all sharing the proxy's bucket; it's off by default because trusting that header without a proxy lets clients spoof it.
+- **Rate limiting** — `/api/*` is capped at 300 requests/minute per client (`express-rate-limit`, `API_RATE_LIMIT` to change it); over the limit returns `429`. Behind a reverse proxy, set `TRUST_PROXY` (see [Deployment](#deployment)) so clients are told apart by `X-Forwarded-For` instead of all sharing the proxy's bucket; it's off by default because trusting that header without a proxy lets clients spoof it.
 - **CORS allowlist** — only `CLIENT_ORIGIN` (env var, defaults to `http://localhost:3000`) may call the API cross-origin, instead of an open `cors()` reflecting any origin. Only needed when a frontend on another origin calls the API — the single-process production setup is same-origin.
 - **Input validation** — `Movie ID` route params are length-checked before use.
 - **Error handling** — a catch-all Express error-handling middleware returns a generic `500 { error: "Internal server error" }` instead of leaking stack traces; errors are still logged server-side. Every async route forwards its errors there, so one bad request can't crash the process. Client errors from body parsing pass through as their real status (`400` malformed JSON, `413` body over 10 KB).
@@ -435,7 +447,7 @@ Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cac
 - **Memoization** — derived data (filtered/sorted movie lists, chart datasets, stat aggregations) computed with `useMemo` throughout, so expensive recalculation only happens when the underlying movies or filters actually change; every chart wrapper in `src/components/Charts/*` also memoizes its Chart.js `options` object, so an unrelated parent re-render doesn't force a full chart rebuild
 - **Tree-shaken Chart.js** — `src/main.tsx` registers only the specific controllers/elements/scales/plugins actually used, instead of Chart.js's `registerables` (the entire library)
 - **Code splitting** — Movies and Stats are `React.lazy` routes, and the Dashboard's movie drawer loads on first open. antd isn't forced into one vendor chunk, so each route only downloads the antd components it uses (Table, Slider, Drawer, Modal and so on stay out of the landing page). React and Chart.js get their own long-lived vendor chunks, and antd's theme engine plus the components every route uses go in `vendor-antd-core`/`vendor-antd-shell` (see `vite.config.ts`)
-- **Bundle budget** — `npm run check:bundle` (run in CI after the build) fails if the landing page's initial JavaScript (the entry chunk plus everything it statically imports, gzipped) goes over **400 kB**, or if any chunk is over **500 kB** minified. It prints a per-chunk size table. It's currently about 362 kB gzip, down from 517 kB
+- **Bundle budget** — `npm run check:bundle` (run in CI after the build) fails if the landing page's initial JavaScript (the entry chunk plus everything it statically imports, gzipped) goes over **400 kB**, or if any chunk is over **500 kB** minified. It also fails if a Movies/Stats-only module or a heavy antd component (table, drawer, modal, slider…) lands on the landing page, a named vendor chunk goes missing, chunks import each other in a cycle, or the Movies (200 kB), Stats (60 kB) or movie-drawer (50 kB gzip) first visit grows past its budget. It prints a per-chunk size table (also to the GitHub Actions job summary). It's currently about 362 kB gzip, down from 517 kB
 - **CSS hover lift** — stat cards and grid cards lift on hover with a CSS transform transition (`.lift-on-hover` in `src/index.css`) instead of an animation library
 
 ---
@@ -464,6 +476,7 @@ Then open **http://localhost:5000**. To rebuild and start separately (e.g. build
 | `HOST` | `127.0.0.1` | Listen address. Loopback only by default; set `0.0.0.0` to accept external connections (see [Security](#security)) |
 | `ALLOWED_HOSTS` | unset | Comma-separated extra host names the server answers to (e.g. `192.168.1.20,media-pc`; ports ignored). Any other `Host` header gets `421`. `localhost`, `127.0.0.1`, `[::1]` and a specific `HOST` are always allowed. With `HOST=0.0.0.0` and this unset the check is off and a startup warning says so; behind a reverse proxy, list the public name here |
 | `MOVIES_CSV` | `src/movies.csv` | Path of the catalogue file. A relative path is resolved against the folder the server is started from. The file may not exist yet (the first import creates it), but naming a directory, a file in a missing folder, or a path under a file stops the server at startup. Backups (`.backups/` beside the file) and **Download catalogue file** follow it. `data/` is gitignored for this (`MOVIES_CSV=data/movies.csv`); a path outside the project works too |
+| `API_RATE_LIMIT` | `300` | Requests per minute per client on `/api` (a whole number, 1 or more; anything else stops the server at startup). The e2e run raises it, since all its test workers reach the API as one client |
 | `TMDB_API_KEY` | — | Enables the in-app Add Movie search/import; without it those routes return `503` |
 | `TRUST_PROXY` | unset | Set when running behind a reverse proxy (nginx, Caddy, a PaaS router) so rate limiting sees real client IPs: a hop count (`1` = one proxy in front) is recommended; an address list Express understands (e.g. `loopback`) also works. `true` is rejected at startup, because it would trust any client-supplied `X-Forwarded-For`. Leave unset without a proxy |
 | `CLIENT_ORIGIN` | `http://localhost:3000` | CORS allowlist. Not needed for the same-origin production setup; set it only if a frontend on another origin calls the API |

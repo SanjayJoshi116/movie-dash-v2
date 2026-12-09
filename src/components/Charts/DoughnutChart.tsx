@@ -4,6 +4,7 @@ import { Doughnut } from 'react-chartjs-2';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { useClickHandlers, type ClickProps } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
+import { useChartA11yProps } from './chartTitle';
 
 // Chart.js caps a bottom legend at half the chart height and drops rows past that, so on phones
 // (where the legend wraps to many rows) every doughnut uses the compact sizing.
@@ -18,6 +19,7 @@ interface DoughnutChartProps extends ClickProps {
 }
 
 const DoughnutChart: React.FC<DoughnutChartProps> = ({ data, isDark = true, onElementClick, isClickable }) => {
+  const a11y = useChartA11yProps();
   // Strictly false (defensive): an unknown breakpoint must not count as "narrow".
   const compact = Grid.useBreakpoint().md === false;
   const click = useClickHandlers({ onElementClick, isClickable });
@@ -44,7 +46,7 @@ const DoughnutChart: React.FC<DoughnutChartProps> = ({ data, isDark = true, onEl
     };
   }, [isDark, click, compact]);
 
-  return <Doughnut data={data} options={options} />;
+  return <Doughnut {...a11y} data={data} options={options} />;
 };
 
 export default DoughnutChart;

@@ -94,7 +94,8 @@ const AppContent: React.FC = () => {
           colorInfo:     '#818cf8',
           colorSuccess:  '#34d399',
           colorWarning:  '#fbbf24',
-          colorError:    '#f87171',
+          // #f87171 is 2.8:1 on white: the light theme's danger buttons use #dc2626 (B230).
+          colorError:    isDark ? '#f87171' : '#dc2626',
           borderRadius:  12,
           fontFamily:    'Segoe UI, Roboto, sans-serif',
           ...(isDark ? {
@@ -103,11 +104,21 @@ const AppContent: React.FC = () => {
             colorBgElevated:  '#2d1b69',
             colorBorder:      'rgba(255, 255, 255, 0.12)',
           } : {}),
+          // antd's defaults (#bfbfbf / rgba white 0.25 and 0.45 on the dark surfaces) are below 4.5:1:
+          // Select placeholders and Empty descriptions failed axe color-contrast (B230).
+          colorTextPlaceholder: isDark ? '#8f8aa3' : '#6b6b80',
+          colorTextDescription: isDark ? '#a9a3c4' : '#5f6078',
         },
         components: {
           // #818cf8 reads well only on the dark background (about 2.8:1 on the light one, B203, B209,
           // B210); the light theme uses #4f46e5 for selected/hovered navigation text. Same pair as
           // index.css's --accent-text.
+          // White on #818cf8 is 3.0:1 (B230): the light theme's primary buttons use #4f46e5 (white 6.3:1),
+          // the dark theme's keep #818cf8 with dark text (6.4:1), so dark-theme links and focus colours
+          // are unchanged.
+          Button: isDark
+            ? { primaryColor: '#0d0d1a' }
+            : { colorPrimary: '#4f46e5', colorPrimaryHover: '#4338ca', colorPrimaryActive: '#3730a3' },
           Tabs: {
             inkBarColor:       accentText,
             itemActiveColor:   accentText,

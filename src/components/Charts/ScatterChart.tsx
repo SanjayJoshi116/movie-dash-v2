@@ -3,6 +3,7 @@ import { Scatter } from 'react-chartjs-2';
 import type { ChartData, ChartOptions, TooltipItem } from 'chart.js';
 import { formatNumber } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
+import { useChartA11yProps } from './chartTitle';
 
 interface ScatterChartProps {
   data: ChartData<'scatter'>;
@@ -14,6 +15,7 @@ interface ScatterChartProps {
 }
 
 const ScatterChart: React.FC<ScatterChartProps> = ({ data, isDark = true, xLabel, yLabel, pointLabels }) => {
+  const a11y = useChartA11yProps();
   const options: ChartOptions<'scatter'> = useMemo(() => {
     const { grid: gridColor, tick: tickColor } = chartInk(isDark);
 
@@ -49,7 +51,7 @@ const ScatterChart: React.FC<ScatterChartProps> = ({ data, isDark = true, xLabel
     };
   }, [isDark, xLabel, yLabel, pointLabels]);
 
-  return <Scatter data={data} options={options} />;
+  return <Scatter {...a11y} data={data} options={options} />;
 };
 
 export default ScatterChart;

@@ -9,12 +9,14 @@ interface PosterThumbProps {
   height: number;
   radius?: number;
   style?: React.CSSProperties;
+  /** Pass true inside a control named by its own text, so "<Name> poster" isn't added to that name. */
+  decorative?: boolean;
 }
 
-const PosterThumb: React.FC<PosterThumbProps> = ({ movie, width, height, radius = 6, style }) => (
+const PosterThumb: React.FC<PosterThumbProps> = ({ movie, width, height, radius = 6, style, decorative }) => (
   <img
     {...posterSrc(movie['Poster URL'] || POSTER_FALLBACK, width)}
-    alt={`${movie.Name} poster`}
+    alt={decorative ? '' : `${movie.Name} poster`}
     loading="lazy"
     onError={showPosterFallback}
     style={{ width, height, objectFit: 'cover', borderRadius: radius, flexShrink: 0, ...style }}

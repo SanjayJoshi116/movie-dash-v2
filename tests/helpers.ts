@@ -1,4 +1,5 @@
-import { test as base, expect, type Page, type Locator, type APIRequestContext, type Route } from '@playwright/test';
+import { test as base, expect, type Page, type Locator, type APIRequestContext, type Route, type TestInfo } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import { matchesSearch } from '../src/utils/search';
 import { getLanguageName } from '../src/utils/languages';
@@ -36,8 +37,9 @@ function getOnly(request: APIRequestContext): APIRequestContext {
  * mocks run first (page routes take precedence over context routes, and `route.fallback()` hands
  * unhandled requests on to it), so the guard only ever sees unmocked requests. The `request`
  * fixture is GET-only. `page.request` shares the context's API client but isn't routed, so lint
- * bans write calls on any `.request` and new browser contexts in tests/. A local run reads the
- * developer's real `src/movies.csv`, which must never be modified by e2e.
+ * bans write calls on any `.request` and new browser contexts in tests/. The e2e API serves a temp
+ * copy of the template (or of E2E_CSV, which may hold the developer's real data), so the guard is
+ * defence in depth: nothing a test does may write the catalogue.
  */
 export const test = base.extend({
   context: async ({ context }, use) => {
@@ -87,6 +89,20 @@ export function filterChip(page: Page, text: string): Locator {
   return page.getByRole('list', { name: 'Active filters' }).getByRole('listitem').filter({ hasText: text });
 }
 
+/**
+ * The Movies grid's cards, one locator per card: its name button, named "View details for <Name>"
+ * and described by the card's other details. Clicking it opens the movie, as a click anywhere on the
+ * card does (the card itself isn't a button: B229).
+ */
+export function movieCards(page: Page): Locator {
+  return page.locator('.ant-card .movie-name-button');
+}
+
+/** `text` with RegExp metacharacters escaped, for building a name pattern from data. */
+export function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 export async function waitForTable(page: Page) {
   await page.waitForSelector('.ant-table-row', { timeout: 30000 });
 }
@@ -118,19 +134,25 @@ export async function selectInDrawer(page: Page, label: string, option?: string)
   const combobox = page.getByRole('combobox', { name: label });
   await combobox.click();
   const dropdown = openDropdown(page);
-  // Exact title match: a substring filter would let "Drama" pick "Docudrama".
-  const item = option
-    ? dropdown.getByTitle(option, { exact: true })
-    : dropdown.locator('.ant-select-item-option').first();
-  // The option list is virtual (only rows in view exist), so arrow down until the option renders.
-  // (Typing would also work now that Language searches its labels, B177; arrowing keeps every Select alike.)
   await expect(dropdown).toBeVisible();
-  for (let i = 0; option && i < 300 && !(await item.isVisible()); i++) await page.keyboard.press('ArrowDown');
-  await item.click();
+  // Picked by keyboard, not a click: arrow until the active option is the wanted one (exact title, so
+  // "Drama" can't pick "Docudrama"), then Enter. The list is virtual, so arrowing also scrolls the
+  // option into existence. A click could land on a neighbouring row while the list scrolled, and on
+  // touch-emulated WebKit it sometimes didn't register at all.
+  const activeTitle = () => dropdown.evaluate((d) => d.querySelector('.ant-select-item-option-active')?.getAttribute('title') ?? null);
+  for (let i = 0; i < 300; i++) {
+    const title = await activeTitle();
+    if (title !== null && (option === undefined || title === option)) break;
+    await page.keyboard.press('ArrowDown');
+  }
+  if (option !== undefined) expect(await activeTitle(), `option "${option}" in the ${label} list`).toBe(option);
+  await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
   // Report what the Select actually selected (its tag), not the option read before the click: the
   // virtual option list can scroll in between, so the click may land on a neighbouring row.
-  const tag = page.locator('.ant-select').filter({ has: combobox }).locator('.ant-select-selection-item[title]').first();
+  // Not the responsive overflow tag ("+ 0 ..."): on a narrow Select antd shows it while measuring.
+  const tag = page.locator('.ant-select').filter({ has: combobox })
+    .locator('.ant-select-content-item:not(.ant-select-content-item-rest) .ant-select-selection-item[title]').first();
   await expect(tag).toBeVisible();
   const picked = (await tag.getAttribute('title'))!;
   if (option) expect(picked).toBe(option);
@@ -294,3 +316,63 @@ export function yearSpan(movies: ApiMovie[]): { years: number[]; yearMin: number
 
 /** Why a year-range test can't run on this dataset (the Stats slider is disabled below two years). */
 export const SINGLE_YEAR_SKIP = 'dataset spans fewer than two years — the range slider is disabled';
+
+/**
+ * A reviewed exception to the accessibility scans: a serious/critical axe violation of `rule` on an
+ * element whose axe target (joined with ' ') matches `selector`, in the scans named by `views` (the
+ * `label` passed to expectNoA11yViolations, e.g. 'movies-table-dark'). `ref` is the B-ID
+ * (BUG_BACKLOG.md) or accepted limitation it stands for; `reason` says why it isn't fixed here.
+ */
+export interface A11yException { rule: string; selector: RegExp; views: string[]; reason: string; ref: string }
+
+/** The scan labels of `views` in both themes (tests/a11y.spec.ts labels scans `<view>-<theme>`). */
+export const inBothThemes = (...views: string[]): string[] => views.flatMap((v) => [`${v}-dark`, `${v}-light`]);
+
+/**
+ * Keep this short: every entry needs a reason and a ref. A scan named in an entry's `views` fails
+ * when the entry matches nothing there, so a fixed or moved violation can't leave a stale entry
+ * behind (B237: each scan checks its own entries, so the spec needs no shared state across workers).
+ */
+export const A11Y_ALLOWLIST: A11yException[] = [
+  {
+    rule: 'aria-hidden-focus',
+    selector: /\.ant-table-measure-row/,
+    views: inBothThemes('movies-table'),
+    reason: "antd's hidden column-measure row (aria-hidden) holds copies of the header cells' sort/select controls; antd-internal.",
+    ref: 'B231',
+  },
+];
+
+const A11Y_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+/**
+ * Runs axe (WCAG 2.1 A/AA) on the page, or on `include` only, and fails on any serious or critical
+ * violation not in A11Y_ALLOWLIST. Waits for finite animations to finish first: antd's fades leave
+ * half-transparent text that axe would misjudge on contrast. (The app and antd ignore
+ * prefers-reduced-motion, so emulating it wouldn't help; endless spinners are skipped.) The full
+ * violation list, every impact level, is attached to the test as JSON.
+ */
+export async function expectNoA11yViolations(page: Page, testInfo: TestInfo, { label, include }: { label: string; include?: string }) {
+  await expect.poll(() => page.evaluate(() => document.getAnimations()
+    .filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity).length)).toBe(0);
+  let builder = new AxeBuilder({ page }).withTags(A11Y_TAGS);
+  if (include) builder = builder.include(include);
+  const { violations } = await builder.analyze();
+  await testInfo.attach(`axe-${label}.json`, { body: JSON.stringify(violations, null, 2), contentType: 'application/json' });
+  const exceptions = A11Y_ALLOWLIST.filter((e) => e.views.includes(label));
+  const used = new Set<A11yException>();
+  const blocking: string[] = [];
+  for (const v of violations) {
+    if (v.impact !== 'serious' && v.impact !== 'critical') continue;
+    for (const node of v.nodes) {
+      const target = node.target.flat().join(' ');
+      const exception = exceptions.find((e) => e.rule === v.id && e.selector.test(target));
+      if (exception) used.add(exception);
+      else blocking.push(`${v.impact} ${v.id}: ${target} — ${v.help}`);
+    }
+  }
+  for (const e of exceptions) {
+    if (!used.has(e)) blocking.push(`stale A11Y_ALLOWLIST entry (${e.ref}): ${e.rule} ${e.selector} matched nothing in this scan; remove ${label} from its views`);
+  }
+  expect(blocking, `${label}: serious/critical accessibility violations`).toEqual([]);
+}

@@ -4,6 +4,7 @@ import { Chart as ChartJS } from 'chart.js';
 import type { TooltipItem, ChartData, ChartOptions } from 'chart.js';
 import { MatrixController, MatrixElement } from 'chartjs-chart-matrix';
 import { CHART_PRIMARY, withAlpha, chartInk } from '../../utils/chartTheme';
+import { useChartA11yProps } from './chartTitle';
 
 ChartJS.register(MatrixController, MatrixElement);
 
@@ -27,6 +28,7 @@ interface MatrixChartProps {
 }
 
 const MatrixChart: React.FC<MatrixChartProps> = ({ data, xLabels, yLabels, height = 400, isDark = true }) => {
+  const a11y = useChartA11yProps();
   const chartData = useMemo(() => {
     const maxVal = Math.max(...data.map(d => d.v), 1);
     const borderColor = isDark ? 'rgba(255,255,255,0.08)' : withAlpha(CHART_PRIMARY, 0.25);
@@ -97,6 +99,7 @@ const MatrixChart: React.FC<MatrixChartProps> = ({ data, xLabels, yLabels, heigh
   return (
     <div style={{ height }}>
       <Chart
+        {...a11y}
         type={'matrix' as unknown as 'bar'}
         data={chartData as unknown as ChartData<'bar'>}
         options={options as unknown as ChartOptions<'bar'>}
