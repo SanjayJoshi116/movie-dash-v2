@@ -158,7 +158,27 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
       title="Add Movie from TMDB"
       open={open}
       onCancel={handleClose}
-      footer={<Button onClick={handleClose}>Close</Button>}
+      // TMDB's API terms ask apps that use it to show this notice; the dialog is where its data comes in.
+      // The link inherits the secondary text colour (underlined): antd's link colour, #818cf8, is about
+      // 2.8:1 on the light dialog.
+      footer={
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <Text type="secondary" style={{ fontSize: 12, textAlign: 'start', flex: '1 1 260px' }}>
+            This product uses the{' '}
+            <a
+              href="https://www.themoviedb.org"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'inherit', textDecoration: 'underline' }}
+            >
+              TMDB
+            </a>{' '}
+            API but is not endorsed or certified by TMDB.
+          </Text>
+          {/* marginLeft auto: when the notice wraps it onto its own line (narrow phones), it stays right. */}
+          <Button onClick={handleClose} style={{ marginLeft: 'auto' }}>Close</Button>
+        </div>
+      }
       width={640}
       destroyOnHidden={false}
     >

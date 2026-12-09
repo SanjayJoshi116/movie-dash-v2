@@ -1,386 +1,3 @@
-# IDEAS — Batch C · Build/lint/test config + bundle check
-
-Scope: `BUG_BACKLOG.md` §6 Batch C. Rows 6 (`vite.config.ts`), 7 (`playwright.config.ts`),
-8 (`eslint.config.mjs`) and 72 (`scripts/check-bundle.mjs`). All are CR/SR/Fix ☑ (B68–B78;
-B75, the shared dev-proxy rate-limit bucket, was closed as won't-fix). `tsconfig*`,
-`package.json` and `ci.yml` belong to Batch O (rows 91–96). They are touched below only where an
-idea needs them. Explored 2026-12-03, reviewed 2026-12-08 (table below); nothing implemented.
-Idea numbers are unchanged from the first pass (other sections point at them), so the gaps are
-the removed ideas.
-
-```
-  eslint.config.mjs ──▶ npm run lint ─┐
-  tsconfig*.json ─────▶ type-check ───┤
-  vite.config.ts ─────▶ vite build ───┼──▶ dist/.vite/manifest.json ──▶ check-bundle.mjs
-                                      │          (sizes only: 400 kB gzip landing, 500 kB/chunk)
-  playwright.config.ts ▶ test:e2e ────┘
-        webServer: `npm run dev` on :3000/:5000 → the user's REAL src/movies.csv (locally)
-```
-
----
-
-## Review 2026-12-08: which Batch C ideas stay
-
-**Proposed 2026-12-08** as four OpenSpec changes (land in this order, since 1 and 4 share `playwright.config.ts`/`ci.yml`, and 1 and 2 share `vite.config.ts`):
-
-| Change | Ideas |
-|---|---|
-| `hermetic-e2e-runs` | P1.1, P2.4 |
-| `bundle-composition-guard` | P1.2 (+P3.2), P2.2 |
-| `lint-codebase-rules` | P1.3 (+P3.5) |
-| `e2e-a11y-and-webkit-smoke` | P2.1, P3.6 |
-
-Not proposed: P3.4 (visual regression). It is built on the committed screenshot script (screenshots P1.3), which doesn't exist yet.
-
-Findings from the proposal spikes, folded into the changes:
-- The P1.2 denylist must match component `…/index.js` entries only: landing legitimately holds `antd/es/table/TableMeasureRowContext.js` and `antd/es/modal/locale.js`.
-- `chartjs-chart-matrix` is on landing by design (`vendor-charts`).
-- First-visit route costs: Movies 155.6, Stats 43.0, drawer 33.7 kB gzip.
-- `.ant-select-selection-item` is still valid in antd 6 (multi-select tags), so P1.3 doesn't ban it.
-- The P2.1 axe question is settled: hard-fail from day one, with an allowlist tied to B-IDs.
-- The P1.1 `E2E_CSV` question is settled: kept, served as a copy.
-
-Checked against the four files, `ci.yml`, `package.json` and a trial run of the type-aware rules.
-
-| Idea | Verdict | Why |
-|---|---|---|
-| P1.1 Hermetic e2e server | **kept** | `MOVIES_CSV` (0.14.0) and `PORT` (`parsePort`) already exist; only the Vite port/proxy target from env and the Playwright `webServer` are left. Removes a whole CLAUDE.md gotcha. |
-| P1.2 Chunk-composition guard | **kept, trimmed** | The real risk (Table/Drawer/Modal back on the Dashboard under 400 kB) is still unguarded. Dropped the duplicate-module check: Rolldown puts each module in exactly one chunk. Absorbs P3.2 and the `message` entry of P1.3. |
-| P1.3 Lint the mechanical rules | **kept, revised** | Dropped `react-router-dom` (not installed, so an import already fails type-check) and moved antd `message` to P1.2 (the bundle is what it costs). Added bare `lazy()`, antd-5 class names / `nth-child` in tests, and P3.5's `@media` check. |
-| P1.4 Type-aware promise lint | **removed** | Trial run (`projectService`, the three rules): 21 hits in `src`+`server`, **0 real bugs**: `navigate()` (returns `void \| Promise`), `refetch()` (never rejects, by design) and handlers that already `try/catch`. Fixing means `void` on ~20 call sites. Lint time 20 s → 53 s, and `server/__tests__` isn't in a tsconfig the project service finds. |
-| P2.1 axe scans in e2e | **kept** | Three contrast bugs (B203/B209/B210) were found by hand. `@axe-core/playwright` 4.x fits. Dropped the `eslint-plugin-jsx-a11y` add-on: its peer range stops at ESLint 9 (repo is on 10). |
-| P2.2 Budget ratchet + route budgets + summary | **kept, trimmed** | Kept route budgets (Movies P3.6 points at them) and the `$GITHUB_STEP_SUMMARY` table. Dropped the 5 kB ratchet: normal feature growth would force a baseline bump in most PRs, and P1.2 covers the regression that matters. |
-| P2.3 Cross-browser smoke | **narrowed, moved to P3.6** | The user's desktop browser is Chromium; Firefox's chunk-retry behaviour is "may", so a test can't pin it. The realistic non-Chromium client is a phone on `dev:lan` → one WebKit mobile smoke. |
-| P2.4 Faster e2e | **kept** | `trace` never fires locally (`retries: 0` + `on-first-retry`). `fullyParallel: true` parallelises within one file, so it doesn't strictly need the e2e-section spec split. Dropped CI sharding (161 tests, no need). |
-| P2.5 Vite dev ergonomics | **removed** | No observed problem: Vite's dep scan crawls lazy routes too and `antd` is pre-bundled as one barrel, so mid-run re-optimise reloads aren't happening. `preview` is unused (`npm start` serves the build). |
-| P3.1 Hidden sourcemaps | **removed** | Single-user local app: the only console is the developer's, who has the source. |
-| P3.2 Bundle report artifact | **merged into P1.2** | A `--list <chunk>` flag on `check-bundle` answers "what's in vendor-antd-shell?" locally; no CI artifact needed. |
-| P3.3 Derive `ANTD_EVERY_ROUTE` | **removed** | The costly direction (a non-every-route component added to the list) lands on the landing closure and P1.2's denylist catches it. The stale direction (a page stops using `Card`) costs a few kB. |
-| P3.4 Visual regression | **kept** | Screenshots P3.1 merged into it. Caveat stays: baselines must be generated on Linux (CI or Docker), not on the Windows dev box. |
-| P3.5 No `@media` rule | **merged into P1.3** | Same theme (mechanical rule → `npm run lint`). |
-
----
-
-## P1 — worth doing next
-
-### P1.1 Hermetic e2e server: own ports, own CSV copy
-*Implemented in `hermetic-e2e-runs` (2026-12-08, tests not yet run).*
-
-Locally, `webServer` runs `npm run dev` with `reuseExistingServer`. So e2e tests whatever holds
-:3000/:5000, which may be an orphaned `tsx watch` or another project. It also reads the user's
-**real** catalogue: the write guard in `tests/helpers.ts` exists only because of that. CLAUDE.md
-spends a whole "Known gotchas" entry on this, plus the `playwright.tmp.config.ts` workaround.
-- `webServer` (an array: API then web) starts `tsx server/server.ts` with `PORT=5100` and
-  `MOVIES_CSV=<temp copy of public/movies.template.csv>` (copied by a `globalSetup`), and
-  `vite --port 3100 --strictPort` with the proxy target from env. `reuseExistingServer: false`
-  always. `baseURL` → `http://localhost:3100`.
-- Already there: `MOVIES_CSV` (0.14.0) and `PORT` (`parsePort`). Left to do: `vite.config.ts`
-  reads its port and `/api` proxy target from env (defaults unchanged: 3000 → `127.0.0.1:5000`;
-  pairs with Batch O's `VITE_PORT`/`API_PORT`).
-- Optional `E2E_CSV=<path>` runs on a temp **copy** of another file (e.g. the real catalogue)
-  for the extra coverage 1,989 rows give; the original is never served.
-- Result: the same dataset locally and in CI, no port clash with `npm run dev`, no orphan
-  confusion, and the real CSV out of reach even if a guard is ever bypassed. Keep the guard
-  anyway (defence in depth). Then shorten the CLAUDE.md gotcha and drop the
-  `playwright.tmp.config.ts` recipe.
-- CI's "Seed CSV fixture" step becomes unnecessary.
-
-### P1.2 Chunk-composition guard, not just sizes
-*Implemented in `bundle-composition-guard` (2026-12-08, tests not yet run).*
-
-`check-bundle` checks sizes only, and there is about 68 kB of headroom (landing ≈ 332 kB vs
-400 kB budget). A regression that pulls `Table`/`Drawer`/`Modal`/`Slider` back onto the
-Dashboard could stay under budget and pass. That is exactly the "don't go back to one
-`vendor-antd`" rule in CLAUDE.md, which nothing enforces.
-- A tiny Vite plugin (`generateBundle`) writes `dist/.vite/chunks.json` (chunk file → module
-  ids, from each output chunk's `moduleIds`; **verify** Rolldown exposes it like Rollup).
-  `check-bundle` then asserts:
-  - the landing closure contains **none** of a denylist: `antd/es/(table|drawer|modal|slider|
-    segmented|popconfirm|message|notification)`, `chartjs-chart-matrix`, `MovieDrawer`,
-    `AddMovieModal`, `FiltersDrawer` (antd `message` added ~9 kB gzip to landing once, which
-    is why the app uses `Alert`; a lint rule can't see which files are on landing, this can);
-  - the named chunks exist (`vendor-react`, `vendor-charts`, `vendor-antd-core`,
-    `vendor-antd-shell`);
-  - the static-import graph has no cycle (react ← core ← shell ← index). This part needs only
-    the manifest's `imports`, no plugin.
-- `check-bundle --list <chunk>` prints a chunk's modules (was P3.2).
-- It turns the comment block in `vite.config.ts` into a test. A failure message names the
-  module and the chunk, and points at `ANTD_EVERY_ROUTE`.
-
-### P1.3 Lint the mechanical CLAUDE.md rules
-*Implemented in `lint-codebase-rules` (2026-12-08, tests not yet run).*
-
-CLAUDE.md lists many "never do X" rules that only a reviewer catches. The mechanical ones are
-cheap ESLint `no-restricted-imports` / `no-restricted-syntax` / `no-restricted-globals` entries
-(none fires today: checked 2026-12-08):
-- `src/`: `List` from `antd` (deprecated in v6, removed in v7; the app uses `.plain-list`).
-- `src/`: a `navigate(…, { state: { presetFilters } })` outside `DrilldownContext.tsx` → use
-  `useDrillDown()`.
-- `src/`: `lazy`/`React.lazy` outside `retryableLazy.ts` → use `retryableLazy()` (a bare lazy
-  route never retries a failed chunk).
-- `src/`: `.split(',')` outside `statsHelpers.ts` → use `splitNames()`.
-- `server/`: `axios.isAxiosError` outside `tmdb.ts` (use `tmdbErrorStatus`), global `fetch`
-  (the axios-not-undici rule), and `console.*`/`logger.*` called with a bare `err`/`error`
-  identifier instead of `describeError(err)` (a heuristic, but it matches how the code names
-  errors).
-- `tests/`: string literals containing `nth-child` (use `columnCells`) or antd-5 class names
-  (`.ant-tabs-tabpane`, `.ant-tabs-content-holder`, `.ant-select-selector`,
-  `.ant-select-selection-item`), which antd 6 renamed.
-- CSS (was P3.5): a ~10-line `scripts/check-no-media.mjs` failing on `@media` in `src/**/*.css`,
-  chained into `npm run lint`, so the `Grid.useBreakpoint()`-only rule is enforced. (`index.css`
-  is the only CSS file today.)
-Each entry carries its CLAUDE.md reason as the message, so the docs and the enforcement live in
-one place.
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 Automated accessibility checks in e2e
-*Implemented in `e2e-a11y-and-webkit-smoke` (2026-12-08, tests not yet run).*
-Contrast bugs were found by hand three times (B203, B209, B210), and the accessible-ui spec is
-large. Add `@axe-core/playwright` scans of Dashboard / Movies (table + grid + drawer open) /
-Stats (each tab) in both themes. Assert no serious/critical violations, with a short
-reviewed allowlist for antd internals. It is one helper in `tests/helpers.ts` plus a small spec.
-- Canvas charts are opaque to axe; that's fine, their text is already asserted via `fillText`.
-- (`eslint-plugin-jsx-a11y` was dropped: its peer range ends at ESLint 9.)
-
-### P2.2 Route budgets + CI summary
-*Implemented in `bundle-composition-guard` (2026-12-08, tests not yet run).*
-
-- **Route budgets:** for each `dynamicImports` entry (Movies, Stats, the drawer), sum its static
-  closure *minus* what landing already loaded, and budget it ("Movies route costs 140 kB on
-  first visit"). Movies P3.6 (lazy Add Movie modal) would be measured by this.
-- **Summary:** write the table as markdown to `$GITHUB_STEP_SUMMARY`, so sizes are visible on
-  every CI run without reading logs.
-- (A per-PR growth ratchet was dropped: it would need a baseline bump in most feature PRs.)
-
-### P2.4 Faster, more debuggable e2e
-*Implemented in `hermetic-e2e-runs` (2026-12-08, tests not yet run).*
-
-- `trace: 'on-first-retry'` with `retries: 0` locally means a local failure **never** has a
-  trace. Use `retain-on-failure` locally and keep `on-first-retry` in CI. One-line change.
-- `fullyParallel: true` with `workers: 2–4`: every mutation is `page.route`-mocked and each test
-  has its own context/sessionStorage, so tests can run in parallel even inside the one
-  `app.spec.ts` (splitting the file, e2e P1.1, helps readability but isn't required for this).
-  Best after P1.1, so the parallel load hits a server only e2e uses. Watch for tests that
-  depend on order or on a warm Vite cache.
-
----
-
-## P3 — nice to have / speculative
-
-### P3.4 Visual regression for charts and themes
-`toHaveScreenshot` on a few deterministic views (mocked 5-row data, fixed viewport, animations
-off): Dashboard light/dark, one chart per Stats tab. Canvas text is already asserted via
-`fillText`; this would catch layout and colour regressions that text checks miss. Keep it small:
-snapshots are brittle across OS font rendering, so run Linux-only in CI, and generate/update
-baselines on Linux too (CI artifact or Docker), never on the Windows dev box.
-- *(From screenshots P3.1.)* Build it on the committed screenshot script (screenshots P1.3): the
-  README images become the approved baselines, so a UI change that alters them is a reviewed
-  diff, not a silently outdated README.
-
-### P3.6 WebKit mobile smoke (was P2.3)
-*Implemented in `e2e-a11y-and-webkit-smoke` (2026-12-08, tests not yet run).*
-The suite runs on Chromium only. The likeliest non-Chromium client is a phone (iOS Safari)
-reaching `npm run dev:lan`. Add one `webkit` project with an iPhone device profile running a
-`@smoke` subset: load each page, BottomNav navigation, open the drawer, filter, switch theme.
-Full suite stays Chromium-only; CI installs `webkit` only for that project. Firefox is left
-out: its chunk-retry behaviour (B192/B201) is "may cache", so a test couldn't pin it.
-
-## Open questions (Batch C)
-- ~~P1.1: does a hermetic server justify adding the `MOVIES_CSV` env override now (also Batch B
-  P3.5), or should Playwright copy the template over `src/movies.csv` in a temp checkout?~~
-  Settled 2026-12-08: `MOVIES_CSV` shipped in 0.14.0 (`movies-csv-path`); P1.1 uses it.
-- ~~P1.4: are the lint-time cost and possible antd-typing noise acceptable for type-aware rules?~~
-  Settled 2026-12-08: no, idea removed (21 hits, 0 bugs, 2.5× lint time).
-- ~~P1.1: keep a way to run e2e against the real catalogue locally (`E2E_CSV` on a copy), or
-  template only?~~ Settled 2026-12-08: kept, as a copy (`hermetic-e2e-runs`).
-- ~~P2.1: hard-fail on axe violations from day one, or report-only until the baseline is clean?~~
-  Settled 2026-12-08: hard-fail, allowlist tied to B-IDs (`e2e-a11y-and-webkit-smoke`).
-
----
----
-
-# IDEAS — Batch D · App shell
-
-Scope: `BUG_BACKLOG.md` §6 Batch D, rows 9–16: `src/main.tsx`, `src/App.tsx`,
-`src/components/{Sidebar,TopBar,BottomNav,ErrorBoundary,LoadingError,ScrollToTop}.tsx` (724
-lines). All are CR/SR/Fix ☑ (B94–B101, `fix-app-shell-review`). Explored 2026-12-03; nothing
-implemented. Items marked **(verify)** come from reading the code and haven't been checked in a
-browser.
-
-```
- main.tsx ── ErrorBoundary (outer: OUTSIDE theme/ConfigProvider, reload on Try Again)
-   └─ App ── Router ── ThemeProvider ── MoviesProvider ── ScrollToTop
-                                           └─ AppContent ── ConfigProvider (tokens: hex literals)
-                                                ├─ Sidebar (sm+)  antd Menu in <nav>
-                                                ├─ TopBar         count Badge · refresh status · template · theme
-                                                ├─ Content ── ErrorBoundary(key=pathname, resetKey) ── Suspense ── Routes
-                                                └─ BottomNav (<sm)
-```
-
----
-
-## P1 — worth doing next
-
-### P1.1 The outer error view may be unreadable in dark mode (verify)
-The outermost `ErrorBoundary` (`main.tsx`) sits **outside** `ThemeProvider`/`ConfigProvider`, so
-its antd `Result` renders with antd's default *light* tokens (near-black title and subtitle text).
-But `theme-init.js` + `index.html` already paint the page `#0d0d1a` with
-`color-scheme: dark`. The result would be dark text on a dark background, exactly when the app
-has crashed and the user most needs to read "Try Again".
-- Fix options: give the outer boundary its own minimal `ConfigProvider` that reads
-  `document.documentElement.dataset.theme`, or render a plain-HTML fallback styled with the CSS
-  variables (no antd needed). The second is more robust, since the crash might be *in*
-  antd/ConfigProvider.
-- Add an e2e test that forces a crash above the router in dark mode and checks contrast (or
-  runs axe, Batch C P2.1).
-
-### P1.2 Catalogue count badge contrast on the light theme (verify)
-`TopBar`'s count `Badge` uses `color: '#818cf8'` on `rgba(129,140,248,0.15)` in both themes.
-That is the same colour B203/B209/B210 fixed elsewhere (about 2.8:1 on the light background).
-It should use `var(--accent-text)` (`#4f46e5` on light), like BottomNav. `Sidebar`'s `ACCENT`
-on the "Dash" logotype is exempt (logo text), but the hex constant is still worth replacing for
-consistency (see P2.3).
-
-### P1.3 Recover from stale deploys automatically
-`assets/*` are served `immutable`. After a redeploy (`npm start` again), an open tab's
-`index.html` references chunk hashes that no longer exist. `retryableLazy` then retries the
-**same missing URL**, so "Try Again" can never succeed; only "Reload page" works, and nothing
-tells the user that.
-- On a `ChunkLoadError`, fetch `/` with `cache: 'no-store'` and compare its entry script
-  `src` with the running one. If it differs, a new build is out: reload once automatically
-  (guarded by a sessionStorage flag, so a real network failure can't loop), or show "A new
-  version is available — Reload".
-- It sits in the route `ErrorBoundary`/`ChunkErrorBoundary` path that already identifies
-  `ChunkLoadError`.
-
-### P1.4 Errors outside render are invisible
-Error boundaries only catch render/lifecycle errors. A rejected promise in an event handler or
-timer, or a Chart.js callback throwing, goes to the console and nowhere else. Batch C P1.4
-(lint for floating promises) was dropped 2026-12-08 (no real hits), so this is the only net.
-- `main.tsx`: `window.addEventListener('unhandledrejection' | 'error')` → one non-blocking
-  `Alert`/notice ("Something went wrong in the background — details"), de-duplicated, and kept
-  off the landing bundle cost (plain DOM or the existing Alert).
-- Add **"Copy error details"** to both error views: message, stack, component stack, app
-  version, URL and user agent, ready to paste into a bug report.
-  `componentDidCatch` already has `info.componentStack` and only logs it.
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 Sidebar: plain nav links instead of antd `Menu`
-`Menu` renders `role="menu"` / `menuitem` around `<Link>`s. The ARIA menu pattern is for app
-command menus (arrow-key navigation, "menu" announcements), not site navigation, and it nests a
-link inside a menuitem. BottomNav already does it right with plain `<Link aria-current>`s in a
-`<nav>`.
-- Replace it with a styled `<ul>` of links (collapsed: icon + tooltip/`aria-label`).
-- Bonus: `menu` leaves `ANTD_EVERY_ROUTE`, shrinking `vendor-antd-shell` on the landing route
-  (measure with `check:bundle`).
-
-### P2.2 Prefetch route chunks
-Movies/Stats load only on first click (spinner via `PageLoader`). After the Dashboard has
-rendered, `requestIdleCallback(() => import('./pages/Movies'); import('./pages/Stats'))`, plus
-prefetch on nav-link hover/focus, would make navigation instant. It doesn't count toward the
-landing-route budget (dynamic imports). It goes through `retryableLazy`'s loader so a failed
-prefetch is retried properly. The Dashboard's lazy `MovieDrawer` gets the same treatment (idle
-prefetch, or on the first `pointerenter` of a card), so its first open doesn't wait for the
-network and a failed download shows up before the click.
-
-### P2.3 One source for theme colours
-The same colours are spelled out in `App.tsx` (`#818cf8`, `#4f46e5`, `#0d0d1a`, `#1a1030`,
-`#2d1b69`, Menu rgba), `Sidebar.tsx` (`ACCENT`), `TopBar.tsx` (badge rgba), `index.css` vars
-and the `index.html` inline style. P1.2 is the bug this duplication produces.
-- Add `src/theme/tokens.ts` (per-theme palette) feeding the `ConfigProvider` tokens, with a
-  unit test asserting `index.css`'s vars carry the same values (the CSS can't import TS). An
-  alternative: antd 6 `cssVar` mode, with components reading `--ant-color-primary` etc.
-
-### P2.4 Honour `prefers-reduced-motion`
-CLAUDE.md notes there is no reduced-motion handling. The shell is the one place to fix it:
-`ConfigProvider theme.token.motion = !reduced` turns antd animations off, and
-`ChartJS.defaults.animation = false` (in `main.tsx`) turns off chart animations, both from a
-`matchMedia` listener. The `.lift-on-hover` CSS can get a `@media (prefers-reduced-motion)`
-override. That is the one `@media` exception worth documenting: it is accessibility, not layout.
-- *(From screenshots P1.1.)* More evidence: two README screenshots were captured mid-animation
-  (Stats count-up frozen at wrong numbers, half-drawn doughnut). With this in place, the capture
-  script just emulates `reducedMotion: 'reduce'`.
-
-### P2.5 Remember the sidebar collapse choice
-Collapsing on desktop resets on reload. Store an explicit toggle in `localStorage`, written only
-on click (the theme's rule: never persist a derived default). An explicit choice wins over the
-`md` auto-collapse until the viewport crosses `md` again.
-
-### P2.6 Keyboard and loading-state accessibility
-- **Skip link:** "Skip to main content" as the first focusable element (it appears on focus) →
-  `<main>`. PageTitle focus covers client navigations, but not the first load or reloads.
-- **`PageLoader`:** a bare `Spin` with no text. Add `role="status"` + `.visually-hidden`
-  "Loading page…", like TopBar's refresh status.
-
-### P2.7 TopBar on phones; a home for global actions
-- On phones (`<sm`) the Sidebar is gone and the TopBar is right-aligned icons only: no app
-  name anywhere. Show the logotype on the left on mobile.
-- The template download, Batch A's "Download catalogue file", a server status / about entry and
-  the theme toggle could share one "More" menu instead of a growing row of icon buttons.
-
-### P2.8 Live / connection indicator
-When Batch A's `live-catalogue-updates` lands, a small dot in TopBar ("Live" / "Reconnecting…"
-/ "Offline") inside the existing `role="status"` region, driven by the EventSource state and
-`navigator.onLine`. Users can then tell whether what they see is current.
-
----
-
-## P3 — nice to have / speculative
-
-### P3.1 Move to a data router
-`createBrowserRouter` with route `lazy`, `errorElement` and `<ScrollRestoration>` would replace
-several hand-built pieces:
-- App's `resetKey`/`prevLocation` logic (route error elements reset per navigation by design)
-- `ScrollToTop`
-- most of `retryableLazy` (route `lazy` can retry)
-Big, cross-cutting change: Stats' `?tab=` replace sync, PageTitle focus and the drill-down
-`location.state` all need re-checking. Worth a spike, not a direct change.
-
-### P3.2 Command palette + keyboard shortcuts
-`Ctrl/⌘+K`: jump to a page or a movie by name (opens its drawer), or run an action (toggle
-theme, add movie, export). `g d` / `g m` / `g s`, `/` to focus search, `?` for help. Lazy-load
-it so the landing bundle stays flat.
-
-### P3.3 Installable, offline-capable app (PWA)
-A manifest + a small service worker that precaches the built shell and keeps the last
-`/api/movies` response (stale-while-revalidate). The phone layout (BottomNav) already suggests
-mobile use. A versioned precache also solves P1.3 at the root. Cost: SW update flow, and it must
-never cache mutations.
-
-### P3.4 Page-shaped skeletons
-`LoadingError` always draws the Dashboard's shape (4 stat cards + 2 charts), even for Movies (a
-toolbar + table) and Stats (slider + tabs). Add a `variant` prop per page so the layout doesn't
-jump when data arrives.
-
-### P3.5 Safe-area handling is half-wired
-`BottomNav` pads `env(safe-area-inset-bottom)`, but `index.html`'s viewport meta lacks
-`viewport-fit=cover`, so on iOS the inset is always 0 (dead code). The `Content` bottom padding
-is a fixed `64`. Either go edge-to-edge (`viewport-fit=cover` + padding
-`calc(64px + env(safe-area-inset-bottom))`), or drop the unused `env()`.
-
-### P3.6 About / diagnostics panel
-App version (`package.json`, injected via Vite `define`), build time, server `/api/health` (load
-status, movie count, TMDB status from Batch A), theme and breakpoint. It sits behind the "More"
-menu (P2.7) and pairs with "Copy error details" (P1.4).
-- *(From `features.txt` P3.1.)* Also a "What's new" view (the last CHANGELOG entry or the feature
-  list, rendered at build time) and the TMDB attribution notice the app arguably owes (template
-  P3.1).
-
-## Open questions (Batch D)
-- P1.1: antd-free fallback for the outer boundary, or a minimal ConfigProvider?
-- P1.3: auto-reload once, or always ask with a "New version available" prompt?
-- P3.1: spike the data-router migration, or leave the hand-built pieces (they're tested and
-  stable)?
-
----
----
-
 # IDEAS — Batch E · Contexts + hooks
 
 Scope: `BUG_BACKLOG.md` §6 Batch E, rows 17–22: `src/contexts/{MoviesContext,ThemeContext,
@@ -1028,6 +645,9 @@ to a `FilterState`, intersecting as it does for years today). This turns Stats f
 "the whole catalogue" into "any slice I can filter".
 
 ### P1.3 The Overview count-up animation costs more than it gives (verify)
+*◐ Partly done in 0.16.0 (`reduced-motion`): under reduced motion the count-up is skipped and the
+final values show from the first paint. Still open: animating from the previous value with one
+`requestAnimationFrame` loop, and the final value in the accessible text with motion on.*
 On every scope change the five counters reset to 0 and count up via `setInterval` every
 10–20 ms. That's up to ~100 `setCounts` renders per counter (~500 renders for the whole
 Overview tab). A screen reader that reads mid-animation hears wrong values. `prefers-reduced-motion`
@@ -1751,7 +1371,8 @@ a blocked resource passes silently in every other test.
   with `test.info().annotations` or an `allowConsoleErrors(page, /pattern/)` helper.
 - This is the cheapest way to catch the "it renders but logs an error" class of bugs.
 
-### P1.3 Known data instead of whatever the CSV holds
+### P1.3 Known data instead of whatever the CSV holds — ◐ partly done
+*Partly done in 0.15.0 (`hermetic-e2e-runs`): e2e serves a fresh temp copy of the template (or of `E2E_CSV`) on its own ports, so CI no longer seeds `src/movies.csv` and local runs never read the real catalogue unless asked. Still open: the rich fixture, the `@real-data` smoke tag and dropping the data-shape `test.skip`s.*
 About 87 tests read the real `src/movies.csv` locally and the 5-row template in CI. That has
 three costs. The same test exercises different paths on each machine. Five tests `skip` when the
 data doesn't fit (single year, ambiguous language), so CI may never run them. And expectations
@@ -2171,7 +1792,7 @@ is specific to its own module. Numbering is unchanged, so old references still r
 | TMDB v4 bearer token | Batch A P2.6 | `.env.example` P2.3 (B P2.5 already pointed there) |
 | Stdlib-only Python tools (no `python-dotenv` / `requests`) | Batch B P3.4 (removed on review 2026-12-08) | `requirements` P3.2 |
 | Catalogue path override (`MOVIES_CSV`) | Batch B P3.5 (✅ shipped 0.14.0) | `.env.example` P3.1 bullet, `.gitignore` P1.2 option |
-| About / diagnostics / "What's new" panel | Batch D P3.6 | `features.txt` P3.1 |
+| About / diagnostics / "What's new" panel | Batch D P3.6 *(trimmed 2026-12-09 to the TMDB attribution; panel and "What's new" dropped)* | `features.txt` P3.1 |
 | One catalogue column schema (+ shipped data dictionary) | Batch K P2.2 | template P2.4 |
 | Spec scenario → test traceability (+ feature ids, ratchet) | Batch L P2.1 | specs P2.1, `features.txt` P2.2 |
 | Rich e2e fixture instead of the template in CI | Batch M P1.3 | template P2.1 |
@@ -2185,7 +1806,7 @@ is specific to its own module. Numbering is unchanged, so old references still r
 | Identifier/path staleness check for CLAUDE.md | README P1.2 | CLAUDE.md P2.1 |
 | §0 "Automated checks" generated, kept as a series | BUG_BACKLOG P1.2 | docs reports P2.4 |
 | Cross-reference audit/review/backlog IDs (`aka`) | BUG_BACKLOG P2.1 | docs reports P2.1 |
-| Screenshots as visual-regression baselines | Batch C P3.4 | screenshots P3.1 |
+| Screenshots as visual-regression baselines | screenshots P3.1 *(was Batch C P3.4, moved 2026-12-09)* | — |
 | Light + dark README screenshots | README P3.2 | screenshots P2.2 |
 | Dependency tree size in PR summary | package-lock P2.4 | package-lock P3.3 |
 | Committed screenshot capture script | screenshots P1.3 *(most specific)* | CLAUDE.md P2.3 bullet, README P3.2 note |
@@ -2193,7 +1814,7 @@ is specific to its own module. Numbering is unchanged, so old references still r
 
 Related but **not** duplicates (cross-referenced, both kept): template P1.3 ↔ Batch A P1.3
 (keywords: template vs writers); template P2.3 ↔ L P1.1 / L P3.2 (one data generator); README
-P3.2 ↔ C P3.4 (screenshots vs visual regression); specs P3.2 ↔ C P2.1 / L P3.2 (how the
+P3.2 ↔ screenshots P3.1 (screenshots vs visual regression); specs P3.2 ↔ C P2.1 / L P3.2 (how the
 non-functional numbers get checked); features P2.1 ↔ specs P3.4 ↔ README P2.1 (one docs source).
 
 Second pass (2026-12-04, sections CLAUDE.md → IDEAS.md), related but **not** duplicates: docs
@@ -2500,13 +2121,16 @@ scan).
 
 ## P3 — nice to have / speculative
 
-### P3.1 Variables worth exposing
+### P3.1 Variables worth exposing — ◐ partly done
+*Partly done: `MOVIES_CSV` shipped in 0.14.0; `API_RATE_LIMIT` and `API_PORT` (Vite's `/api` proxy target) in 0.15.0. Still open: `TMDB_LANGUAGE`/`TMDB_REGION`, `LOG_LEVEL`/`LOG_FORMAT`, `VITE_PORT`, and the template entries.*
 Hard-coded today, all of them plausible deployment knobs:
 - The catalogue path: **already Batch B P3.5** (`MOVIES_CSV`); use that name here too.
-- `RATE_LIMIT_PER_MINUTE`: already a `createApp` option, only reachable from tests.
+- ~~`RATE_LIMIT_PER_MINUTE`~~: ✅ shipped in 0.15.0 as `API_RATE_LIMIT` (`parseRateLimit`).
 - `TMDB_LANGUAGE` / `TMDB_REGION`: localized titles and release years for non-English users.
 - `LOG_LEVEL` / `LOG_FORMAT=json`: pairs with Batch A P3.8 and the `server-request-timing` change.
 - `VITE_PORT` / `API_PORT` for dev: pairs with Batch C P1.1 (hermetic e2e ports) and O P2.3.
+  `API_PORT` ✅ shipped in 0.15.0 (`vite.config.ts` proxy target); `VITE_PORT` is still open (e2e
+  passes `--port 3100` on the command line instead).
 Each one goes through the P2.1 schema, so the template and docs come along for free.
 
 ### P3.2 Grouped, profile-style template
@@ -2812,8 +2436,8 @@ Generate `docs/screenshots/` in CI (Playwright, mocked data, fixed viewport and 
 dark, desktop and mobile. Commit them via a bot PR, or upload them as artefacts and fail when the
 pixel diff exceeds a threshold. B47 (stale screenshots) then can't recur. A short GIF of a
 drill-down (click chart → filtered table) shows the main feature better than a still.
-- Related: Batch C P3.4 (visual regression snapshots) can reuse the same deterministic,
-  mocked-data views.
+- Related: screenshots P3.1 (visual regression snapshots, was Batch C P3.4) can reuse the same
+  deterministic, mocked-data views.
 - *(From screenshots P2.2.)* Serve the matching theme with `<picture>` + `prefers-color-scheme`
   sources (GitHub supports it). The light theme and its contrast work (B203, B209, B210) is never
   shown today.
@@ -2944,8 +2568,8 @@ Each one links to its IDEAS entry or openspec change (`server-access-control`,
 ## P3 — nice to have / speculative
 
 ### P3.1 Show it in the app
-**→ Merged into Batch D P3.6** (About / diagnostics panel, which now includes "What's new" and
-TMDB attribution).
+**→ Merged into Batch D P3.6.** Its review (2026-12-09) kept only the TMDB attribution; the
+in-app "What's new" was dropped.
 
 ### P3.2 Feature tour from the same source
 With feature ids (P2.2), a first-visit tour (antd `Tour`, already in antd 6) can point at the
@@ -3334,8 +2958,8 @@ is a static asset outside `src/`, but say so in the file's comment so nobody "fi
 ### P3.1 A favicon that shows status
 While the catalogue is refreshing, the refresh failed, or the first load errored, swap the
 favicon for a variant with a small dot (amber = refreshing, red = error). A user with the tab in
-the background then sees that an import finished or the server went away. It pairs with Batch D
-P2.8 (live / connection indicator), and costs two extra SVGs and a few lines in TopBar's status
+the background then sees that an import finished or the server went away. (Batch D P2.8, the live indicator it
+paired with, was removed 2026-12-09.) It costs two extra SVGs and a few lines in TopBar's status
 effect.
 
 ### P3.2 Hashed, immutably cached
@@ -3570,7 +3194,8 @@ review, §4 untested scenarios, §5 owned elsewhere, §6 the 101-row module trac
 ### P1.1 Triage the suspected bugs sitting in IDEAS.md
 IDEAS.md has 13 headings marked **(verify)** that describe *possible defects*, not ideas, and
 they're in no bug list **(verify)**:
-- D P1.1 outer error view unreadable in dark mode; D P1.2 count badge contrast (light);
+- D P1.1 outer error view unreadable in dark mode; D P1.2 count badge contrast (light) — both
+  confirmed 2026-12-09 (1.08:1, 2.57:1);
 - E P1.2 the dev-race retry may never fire;
 - F P1.1 stat card accent contrast (light); F P2.5 keyboard focus on clickable cards;
 - G P1.4 revenue slider scale; H P1.3 a11y gaps in Add Movie and the drawer;
@@ -4042,7 +3667,7 @@ Explored 2026-12-04 by **looking at each image**; nothing implemented. **(verify
 images today.
 
 Already logged elsewhere (not repeated): generate screenshots in CI, light + dark, drill-down GIF
-(README P3.2); visual regression snapshots (Batch C P3.4); a social-preview image (favicon P3.3);
+(README P3.2); a social-preview image (favicon P3.3);
 the screenshot routine as a committed script / skill (CLAUDE.md P2.3); a real-data starter set
 (template P3.1).
 
@@ -4072,6 +3697,8 @@ captured before they loaded or fell back. So the README shows numbers the app ne
 When regenerating:
 - emulate `reducedMotion: 'reduce'` *and* make the app honour it (Batch D P2.4: Chart.js
   `animation: false`, count-up skipped). That one switch fixes both captures and helps real users;
+  *(The app side is implemented in `reduced-motion`, 2026-12-09: the capture script only needs
+  to emulate the preference.)*
 - wait until every `<img>` is `complete` (with `naturalWidth > 0` or the fallback applied), and
   for fonts (`document.fonts.ready`);
 - assert the captured numbers equal the computed ones (template P3.4's "golden numbers") before
@@ -4131,8 +3758,16 @@ and the e2e edge-case fixture (Batch M P1.3).
 
 ## P3 — nice to have / speculative
 
-### P3.1 Screenshots as the visual baseline
-**→ Merged into Batch C P3.4** (visual regression, built on this section's capture script, P1.3).
+### P3.1 Screenshots as the visual baseline (visual regression; was Batch C P3.4)
+*Moved here from Batch C P3.4 on 2026-12-09, the rest of Batch C being done.*
+`toHaveScreenshot` on a few deterministic views (mocked 5-row data, fixed viewport, animations
+off): Dashboard light/dark, one chart per Stats tab. Canvas text is already asserted via
+`fillText`; this would catch layout and colour regressions that text checks miss. Keep it small:
+snapshots are brittle across OS font rendering, so run Linux-only in CI, and generate/update
+baselines on Linux too (CI artifact or Docker), never on the Windows dev box.
+- Build it on this section's committed screenshot script (P1.3): the README images become the
+  approved baselines, so a UI change that alters them is a reviewed diff, not a silently outdated
+  README.
 
 ### P3.2 Keep binaries out of the main history
 Each regeneration adds ~750 KB to the repo forever. Options: store the images in Git LFS, or
@@ -4686,6 +4321,365 @@ Let the server read an optional `MOVIES_CSV` path; today it is fixed to
   they are missed.
 - ~~P1.6: `Date Added` local time or UTC / ISO?~~ Decided 2026-12-08: local time, the form the
   stored rows already use, so the column stays one format.
+
+---
+---
+
+# IDEAS — Batch C · Build/lint/test config + bundle check
+
+Scope: `BUG_BACKLOG.md` §6 Batch C. Rows 6 (`vite.config.ts`), 7 (`playwright.config.ts`),
+8 (`eslint.config.mjs`) and 72 (`scripts/check-bundle.mjs`). All are CR/SR/Fix ☑ (B68–B78;
+B75, the shared dev-proxy rate-limit bucket, was closed as won't-fix). `tsconfig*`,
+`package.json` and `ci.yml` belong to Batch O (rows 91–96). They are touched below only where an
+idea needs them. Explored 2026-12-03, reviewed 2026-12-08 (table below). **Batch C is finished:**
+every kept idea shipped in 0.15.0, and P3.4 (visual regression) moved to `docs/screenshots` P3.1 on
+2026-12-09. Nothing in this section is open.
+Idea numbers are unchanged from the first pass (other sections point at them), so the gaps are
+the removed ideas.
+
+```
+  eslint.config.mjs ──▶ npm run lint ─┐
+  tsconfig*.json ─────▶ type-check ───┤
+  vite.config.ts ─────▶ vite build ───┼──▶ dist/.vite/manifest.json ──▶ check-bundle.mjs
+                                      │          (sizes only: 400 kB gzip landing, 500 kB/chunk)
+  playwright.config.ts ▶ test:e2e ────┘
+        webServer: `npm run dev` on :3000/:5000 → the user's REAL src/movies.csv (locally)
+```
+
+---
+
+## Review 2026-12-08: which Batch C ideas stay
+
+**Proposed 2026-12-08** as four OpenSpec changes (land in this order, since 1 and 4 share `playwright.config.ts`/`ci.yml`, and 1 and 2 share `vite.config.ts`):
+
+| Change | Ideas | Status |
+|---|---|---|
+| `hermetic-e2e-runs` | P1.1, P2.4 | ✅ shipped 0.15.0; open for verification (3 clean runs, timings, green CI) |
+| `bundle-composition-guard` | P1.2 (+P3.2), P2.2 | ✅ shipped 0.15.0; open for green CI |
+| `lint-codebase-rules` | P1.3 (+P3.5) | ✅ shipped 0.15.0, archived 2026-12-09 |
+| `e2e-a11y-and-webkit-smoke` | P2.1, P3.6 | ✅ shipped 0.15.0; open for green CI |
+
+Not proposed: P3.4 (visual regression). It is built on the committed screenshot script (screenshots P1.3), which doesn't exist yet, so it moved to that section as screenshots P3.1 (2026-12-09).
+
+Findings from the proposal spikes, folded into the changes:
+- The P1.2 denylist must match component `…/index.js` entries only: landing legitimately holds `antd/es/table/TableMeasureRowContext.js` and `antd/es/modal/locale.js`.
+- `chartjs-chart-matrix` is on landing by design (`vendor-charts`).
+- First-visit route costs: Movies 155.6, Stats 43.0, drawer 33.7 kB gzip.
+- `.ant-select-selection-item` is still valid in antd 6 (multi-select tags), so P1.3 doesn't ban it.
+- The P2.1 axe question is settled: hard-fail from day one, with an allowlist tied to B-IDs.
+- The P1.1 `E2E_CSV` question is settled: kept, served as a copy.
+
+Checked against the four files, `ci.yml`, `package.json` and a trial run of the type-aware rules.
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Hermetic e2e server | **kept** | `MOVIES_CSV` (0.14.0) and `PORT` (`parsePort`) already exist; only the Vite port/proxy target from env and the Playwright `webServer` are left. Removes a whole CLAUDE.md gotcha. |
+| P1.2 Chunk-composition guard | **kept, trimmed** | The real risk (Table/Drawer/Modal back on the Dashboard under 400 kB) is still unguarded. Dropped the duplicate-module check: Rolldown puts each module in exactly one chunk. Absorbs P3.2 and the `message` entry of P1.3. |
+| P1.3 Lint the mechanical rules | **kept, revised** | Dropped `react-router-dom` (not installed, so an import already fails type-check) and moved antd `message` to P1.2 (the bundle is what it costs). Added bare `lazy()`, antd-5 class names / `nth-child` in tests, and P3.5's `@media` check. |
+| P1.4 Type-aware promise lint | **removed** | Trial run (`projectService`, the three rules): 21 hits in `src`+`server`, **0 real bugs**: `navigate()` (returns `void \| Promise`), `refetch()` (never rejects, by design) and handlers that already `try/catch`. Fixing means `void` on ~20 call sites. Lint time 20 s → 53 s, and `server/__tests__` isn't in a tsconfig the project service finds. |
+| P2.1 axe scans in e2e | **kept** | Three contrast bugs (B203/B209/B210) were found by hand. `@axe-core/playwright` 4.x fits. Dropped the `eslint-plugin-jsx-a11y` add-on: its peer range stops at ESLint 9 (repo is on 10). |
+| P2.2 Budget ratchet + route budgets + summary | **kept, trimmed** | Kept route budgets (Movies P3.6 points at them) and the `$GITHUB_STEP_SUMMARY` table. Dropped the 5 kB ratchet: normal feature growth would force a baseline bump in most PRs, and P1.2 covers the regression that matters. |
+| P2.3 Cross-browser smoke | **narrowed, moved to P3.6** | The user's desktop browser is Chromium; Firefox's chunk-retry behaviour is "may", so a test can't pin it. The realistic non-Chromium client is a phone on `dev:lan` → one WebKit mobile smoke. |
+| P2.4 Faster e2e | **kept** | `trace` never fires locally (`retries: 0` + `on-first-retry`). `fullyParallel: true` parallelises within one file, so it doesn't strictly need the e2e-section spec split. Dropped CI sharding (161 tests, no need). |
+| P2.5 Vite dev ergonomics | **removed** | No observed problem: Vite's dep scan crawls lazy routes too and `antd` is pre-bundled as one barrel, so mid-run re-optimise reloads aren't happening. `preview` is unused (`npm start` serves the build). |
+| P3.1 Hidden sourcemaps | **removed** | Single-user local app: the only console is the developer's, who has the source. |
+| P3.2 Bundle report artifact | **merged into P1.2** | A `--list <chunk>` flag on `check-bundle` answers "what's in vendor-antd-shell?" locally; no CI artifact needed. |
+| P3.3 Derive `ANTD_EVERY_ROUTE` | **removed** | The costly direction (a non-every-route component added to the list) lands on the landing closure and P1.2's denylist catches it. The stale direction (a page stops using `Card`) costs a few kB. |
+| P3.4 Visual regression | **kept, moved to screenshots P3.1** | Screenshots P3.1 had been merged into it; it now lives there. Caveat stays: baselines must be generated on Linux (CI or Docker), not on the Windows dev box. |
+| P3.5 No `@media` rule | **merged into P1.3** | Same theme (mechanical rule → `npm run lint`). |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 Hermetic e2e server: own ports, own CSV copy — ✅ Done
+*Done in 0.15.0 (`hermetic-e2e-runs`); the change stays open for its last verification tasks (three clean full runs in a row, timings, green CI).*
+Locally, `webServer` runs `npm run dev` with `reuseExistingServer`. So e2e tests whatever holds
+:3000/:5000, which may be an orphaned `tsx watch` or another project. It also reads the user's
+**real** catalogue: the write guard in `tests/helpers.ts` exists only because of that. CLAUDE.md
+spends a whole "Known gotchas" entry on this, plus the `playwright.tmp.config.ts` workaround.
+- `webServer` (an array: API then web) starts `tsx server/server.ts` with `PORT=5100` and
+  `MOVIES_CSV=<temp copy of public/movies.template.csv>` (copied by a `globalSetup`), and
+  `vite --port 3100 --strictPort` with the proxy target from env. `reuseExistingServer: false`
+  always. `baseURL` → `http://localhost:3100`.
+- Already there: `MOVIES_CSV` (0.14.0) and `PORT` (`parsePort`). Left to do: `vite.config.ts`
+  reads its port and `/api` proxy target from env (defaults unchanged: 3000 → `127.0.0.1:5000`;
+  pairs with Batch O's `VITE_PORT`/`API_PORT`).
+- Optional `E2E_CSV=<path>` runs on a temp **copy** of another file (e.g. the real catalogue)
+  for the extra coverage 1,989 rows give; the original is never served.
+- Result: the same dataset locally and in CI, no port clash with `npm run dev`, no orphan
+  confusion, and the real CSV out of reach even if a guard is ever bypassed. Keep the guard
+  anyway (defence in depth). Then shorten the CLAUDE.md gotcha and drop the
+  `playwright.tmp.config.ts` recipe.
+- CI's "Seed CSV fixture" step becomes unnecessary.
+
+### P1.2 Chunk-composition guard, not just sizes — ✅ Done
+*Done in 0.15.0 (`bundle-composition-guard`); the change stays open for its last verification tasks (green CI).*
+`check-bundle` checks sizes only, and there is about 68 kB of headroom (landing ≈ 332 kB vs
+400 kB budget). A regression that pulls `Table`/`Drawer`/`Modal`/`Slider` back onto the
+Dashboard could stay under budget and pass. That is exactly the "don't go back to one
+`vendor-antd`" rule in CLAUDE.md, which nothing enforces.
+- A tiny Vite plugin (`generateBundle`) writes `dist/.vite/chunks.json` (chunk file → module
+  ids, from each output chunk's `moduleIds`; **verify** Rolldown exposes it like Rollup).
+  `check-bundle` then asserts:
+  - the landing closure contains **none** of a denylist: `antd/es/(table|drawer|modal|slider|
+    segmented|popconfirm|message|notification)`, `chartjs-chart-matrix`, `MovieDrawer`,
+    `AddMovieModal`, `FiltersDrawer` (antd `message` added ~9 kB gzip to landing once, which
+    is why the app uses `Alert`; a lint rule can't see which files are on landing, this can);
+  - the named chunks exist (`vendor-react`, `vendor-charts`, `vendor-antd-core`,
+    `vendor-antd-shell`);
+  - the static-import graph has no cycle (react ← core ← shell ← index). This part needs only
+    the manifest's `imports`, no plugin.
+- `check-bundle --list <chunk>` prints a chunk's modules (was P3.2).
+- It turns the comment block in `vite.config.ts` into a test. A failure message names the
+  module and the chunk, and points at `ANTD_EVERY_ROUTE`.
+
+### P1.3 Lint the mechanical CLAUDE.md rules — ✅ Done
+*Done in 0.15.0 (`lint-codebase-rules`, archived 2026-12-09).*
+CLAUDE.md lists many "never do X" rules that only a reviewer catches. The mechanical ones are
+cheap ESLint `no-restricted-imports` / `no-restricted-syntax` / `no-restricted-globals` entries
+(none fires today: checked 2026-12-08):
+- `src/`: `List` from `antd` (deprecated in v6, removed in v7; the app uses `.plain-list`).
+- `src/`: a `navigate(…, { state: { presetFilters } })` outside `DrilldownContext.tsx` → use
+  `useDrillDown()`.
+- `src/`: `lazy`/`React.lazy` outside `retryableLazy.ts` → use `retryableLazy()` (a bare lazy
+  route never retries a failed chunk).
+- `src/`: `.split(',')` outside `statsHelpers.ts` → use `splitNames()`.
+- `server/`: `axios.isAxiosError` outside `tmdb.ts` (use `tmdbErrorStatus`), global `fetch`
+  (the axios-not-undici rule), and `console.*`/`logger.*` called with a bare `err`/`error`
+  identifier instead of `describeError(err)` (a heuristic, but it matches how the code names
+  errors).
+- `tests/`: string literals containing `nth-child` (use `columnCells`) or antd-5 class names
+  (`.ant-tabs-tabpane`, `.ant-tabs-content-holder`, `.ant-select-selector`,
+  `.ant-select-selection-item`), which antd 6 renamed.
+- CSS (was P3.5): a ~10-line `scripts/check-no-media.mjs` failing on `@media` in `src/**/*.css`,
+  chained into `npm run lint`, so the `Grid.useBreakpoint()`-only rule is enforced. (`index.css`
+  is the only CSS file today.)
+Each entry carries its CLAUDE.md reason as the message, so the docs and the enforcement live in
+one place.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 Automated accessibility checks in e2e — ✅ Done
+*Done in 0.15.0 (`e2e-a11y-and-webkit-smoke`); the change stays open for its last verification tasks (green CI).*
+Contrast bugs were found by hand three times (B203, B209, B210), and the accessible-ui spec is
+large. Add `@axe-core/playwright` scans of Dashboard / Movies (table + grid + drawer open) /
+Stats (each tab) in both themes. Assert no serious/critical violations, with a short
+reviewed allowlist for antd internals. It is one helper in `tests/helpers.ts` plus a small spec.
+- Canvas charts are opaque to axe; that's fine, their text is already asserted via `fillText`.
+- (`eslint-plugin-jsx-a11y` was dropped: its peer range ends at ESLint 9.)
+
+### P2.2 Route budgets + CI summary — ✅ Done
+*Done in 0.15.0 (`bundle-composition-guard`); the change stays open for its last verification tasks (green CI).*
+- **Route budgets:** for each `dynamicImports` entry (Movies, Stats, the drawer), sum its static
+  closure *minus* what landing already loaded, and budget it ("Movies route costs 140 kB on
+  first visit"). Movies P3.6 (lazy Add Movie modal) would be measured by this.
+- **Summary:** write the table as markdown to `$GITHUB_STEP_SUMMARY`, so sizes are visible on
+  every CI run without reading logs.
+- (A per-PR growth ratchet was dropped: it would need a baseline bump in most feature PRs.)
+
+### P2.4 Faster, more debuggable e2e — ✅ Done
+*Done in 0.15.0 (`hermetic-e2e-runs`); the change stays open for its last verification tasks (three clean full runs in a row, timings, green CI).*
+- `trace: 'on-first-retry'` with `retries: 0` locally means a local failure **never** has a
+  trace. Use `retain-on-failure` locally and keep `on-first-retry` in CI. One-line change.
+- `fullyParallel: true` with `workers: 2–4`: every mutation is `page.route`-mocked and each test
+  has its own context/sessionStorage, so tests can run in parallel even inside the one
+  `app.spec.ts` (splitting the file, e2e P1.1, helps readability but isn't required for this).
+  Best after P1.1, so the parallel load hits a server only e2e uses. Watch for tests that
+  depend on order or on a warm Vite cache.
+
+---
+
+## P3 — nice to have / speculative
+
+### P3.4 Visual regression for charts and themes — moved
+*Moved to `docs/screenshots` P3.1 (2026-12-09): it is built on that section's capture script.*
+
+### P3.6 WebKit mobile smoke (was P2.3) — ✅ Done
+*Done in 0.15.0 (`e2e-a11y-and-webkit-smoke`); the change stays open for its last verification tasks (green CI).*
+The suite runs on Chromium only. The likeliest non-Chromium client is a phone (iOS Safari)
+reaching `npm run dev:lan`. Add one `webkit` project with an iPhone device profile running a
+`@smoke` subset: load each page, BottomNav navigation, open the drawer, filter, switch theme.
+Full suite stays Chromium-only; CI installs `webkit` only for that project. Firefox is left
+out: its chunk-retry behaviour (B192/B201) is "may cache", so a test couldn't pin it.
+
+## Open questions (Batch C)
+- ~~P1.1: does a hermetic server justify adding the `MOVIES_CSV` env override now (also Batch B
+  P3.5), or should Playwright copy the template over `src/movies.csv` in a temp checkout?~~
+  Settled 2026-12-08: `MOVIES_CSV` shipped in 0.14.0 (`movies-csv-path`); P1.1 uses it.
+- ~~P1.4: are the lint-time cost and possible antd-typing noise acceptable for type-aware rules?~~
+  Settled 2026-12-08: no, idea removed (21 hits, 0 bugs, 2.5× lint time).
+- ~~P1.1: keep a way to run e2e against the real catalogue locally (`E2E_CSV` on a copy), or
+  template only?~~ Settled 2026-12-08: kept, as a copy (`hermetic-e2e-runs`).
+- ~~P2.1: hard-fail on axe violations from day one, or report-only until the baseline is clean?~~
+  Settled 2026-12-08: hard-fail, allowlist tied to B-IDs (`e2e-a11y-and-webkit-smoke`).
+
+---
+---
+
+# IDEAS — Batch D · App shell
+
+Scope: `BUG_BACKLOG.md` §6 Batch D, rows 9–16: `src/main.tsx`, `src/App.tsx`,
+`src/components/{Sidebar,TopBar,BottomNav,ErrorBoundary,LoadingError,ScrollToTop}.tsx` (724
+lines). All are CR/SR/Fix ☑ (B94–B101, `fix-app-shell-review`). Explored 2026-12-03, reviewed
+2026-12-09 (table below). **Batch D is finished:** every kept idea shipped in 0.16.0
+(`shell-theme-contrast`, `sidebar-nav-links`, `reduced-motion`, `tmdb-attribution`, all archived
+2026-12-09). Nothing in this section is open. The diagram shows the shell as it was before 0.16.0.
+Idea numbers are unchanged from the first pass (other sections point at them), so the gaps are the
+removed ideas.
+
+```
+ main.tsx ── ErrorBoundary (outer: OUTSIDE theme/ConfigProvider, reload on Try Again)
+   └─ App ── Router ── ThemeProvider ── MoviesProvider ── ScrollToTop
+                                           └─ AppContent ── ConfigProvider (tokens: hex literals)
+                                                ├─ Sidebar (sm+)  antd Menu in <nav>
+                                                ├─ TopBar         count Badge · refresh status · template · theme
+                                                ├─ Content (<main>) ── ErrorBoundary(key=pathname, resetKey) ── Suspense ── Routes
+                                                └─ BottomNav (<sm)
+```
+
+---
+
+## Review 2026-12-09: which Batch D ideas stay
+
+**Proposed 2026-12-09** as four OpenSpec changes (independent; any order):
+
+| Change | Ideas |
+|---|---|
+| `shell-theme-contrast` (✅ archived 2026-12-09) | P1.1, P1.2, P2.3 |
+| `sidebar-nav-links` (✅ archived 2026-12-09) | P2.1 |
+| `reduced-motion` (✅ archived 2026-12-09) | P2.4 |
+| `tmdb-attribution` (✅ archived 2026-12-09) | P3.6 |
+
+Checked against the code as of 0.15.0. The app is single-user and served from the same machine
+(or a phone on the LAN via `dev:lan`), so ideas about network latency, bug reports from other
+people or multi-device use don't apply. Contrast figures were computed from the code's colours.
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Outer error view in dark mode | **kept, confirmed** | antd's default heading colour `rgba(0,0,0,.88)` on the `#0d0d1a` page is **1.08:1**. Settled the open question: an antd-free fallback. |
+| P1.2 Count badge contrast (light) | **kept, confirmed** | `#818cf8` on the badge is **2.57:1** on light; `var(--accent-text)` gives 5.42:1. The axe scans don't catch it: the translucent background makes axe report it as *incomplete*, and only violations fail. A bug, not an idea: log it as a B-ID. |
+| P1.3 Stale-deploy auto-reload | **removed** | Needs a rebuild (`npm start`) while a tab is open, and the error view already offers "Reload page". Only the message is misleading ("Check your connection"); that wording tweak can ride along with P1.1. |
+| P1.4 Errors outside render | **removed** | Batch C's trial found 0 real floating promises; handlers already `try/catch` and `refetch()` never rejects. "Copy error details" is for bug reports from other users; the one user has the console. |
+| P2.1 Sidebar plain links | **kept** | Real ARIA misuse (`role="menu"` for site nav). `Menu` is used only by the Sidebar (and inside antd Table's filter dropdown, Movies route), and its 37 modules (`antd/es/menu`, `@rc-component/menu`) sit in `vendor-antd-shell` on the landing route: about 23 kB gzip as source, likely 10–15 kB minified. |
+| P2.2 Prefetch route chunks | **removed** | The server is on the same machine or LAN; a chunk arrives in milliseconds. It would add a failure path for no visible gain. |
+| P2.3 One source for theme colours | **kept, trimmed** | Colour drift between `App.tsx`, `index.css` and `index.html` produced B203/B209/B210/B230 and P1.2. Kept the token module + drift test; dropped the antd `cssVar` alternative. |
+| P2.4 Honour reduced motion | **kept, revised** | Needed by screenshots P1.1 and simplifies the axe helper's animation wait. Revised to avoid an `@media` exception: a `matchMedia` listener sets `data-motion="reduce"` on `<html>` and CSS keys off the attribute, so `check-no-media` stays absolute. |
+| P2.5 Remember sidebar collapse | **removed** | Three nav items; nobody has asked for it, and it adds stored state with md-crossing rules. |
+| P2.6 Skip link + loader status | **removed** | antd `Content` renders `<main>` and the Sidebar is a `<nav>`, so landmarks already satisfy WCAG 2.4.1. `PageLoader` shows for milliseconds on a local server. |
+| P2.7 Mobile logotype + "More" menu | **removed** | Every page has its own `PageTitle`, so phones aren't missing identity. The TopBar holds two icon buttons; the catalogue download went to the Movies toolbar, so there is no growing row to tidy. |
+| P2.8 Live / connection indicator | **removed** | Depended on `live-catalogue-updates`, deleted in the Batch A review. |
+| P3.1 Data router | **removed** | The hand-built pieces are tested and stable; migrating touches `?tab=` sync, PageTitle focus and drill-down state for no user-visible gain. Settled the open question: leave them. |
+| P3.2 Command palette | **removed** | Three pages and an always-visible search; nothing to jump to that one click doesn't reach. |
+| P3.3 PWA | **removed** | The app needs its local server to do anything; offline caching of a loopback app has no use. |
+| P3.4 Page-shaped skeletons | **removed** | The skeleton shows only on the first load from a local server, briefly. |
+| P3.5 Safe-area handling | **removed** | Without `viewport-fit=cover` Safari keeps content out of the unsafe area itself, so the `env()` padding is a harmless no-op (falls back to 0); going edge-to-edge buys nothing for a browser-tab app. |
+| P3.6 About / diagnostics panel | **trimmed to TMDB attribution** | Diagnostics and "What's new" serve other users or a release process the app doesn't have. The TMDB notice stays: TMDB's terms ask apps using its API to credit it, and today only the README does. |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 The outer error view is unreadable in dark mode
+*✅ Done: `shell-theme-contrast`, archived 2026-12-09.*
+**Confirmed 2026-12-09** (by the colours, not in a browser): the outermost `ErrorBoundary`
+(`main.tsx`) sits **outside** `ThemeProvider`/`ConfigProvider`, so its antd `Result` renders with
+antd's default *light* tokens: heading `rgba(0,0,0,.88)`. `theme-init.js` + `index.html` paint the
+page `#0d0d1a`, so the heading is about **1.08:1**, exactly when the app has crashed and the user
+needs to read "Try Again".
+- Fix (decided 2026-12-09): a plain-HTML fallback for the outer boundary, styled with the CSS
+  variables (`--text-primary`, `--export-bg`, `--accent-text`), no antd. It must work even when
+  the crash is *in* antd or the ConfigProvider. The route boundary inside the ConfigProvider is
+  unaffected and keeps its `Result`.
+- Ride-along: the chunk-load message says "Check your connection", but the likelier cause on a
+  local server is a rebuild while the tab was open. Say "The app may have been updated — reload
+  the page" and make "Reload page" the primary button for a `ChunkLoadError` (was P1.3).
+- Test: nothing above the router fails on demand today (ThemeContext even catches a throwing
+  `localStorage`), and the unit tests have no DOM. Check it once by hand (a temporary throw in
+  `App`, dark and light) rather than adding a permanent crash hook for one view.
+
+### P1.2 Catalogue count badge contrast on the light theme
+*✅ Done: `shell-theme-contrast`, archived 2026-12-09.*
+**Confirmed 2026-12-09:** `TopBar`'s count `Badge` uses `color: '#818cf8'` on
+`rgba(129,140,248,0.15)` in both themes: **2.57:1** on the light theme. `var(--accent-text)`
+(`#4f46e5` on light) gives 5.42:1, like BottomNav and the tabs (B203/B209/B210).
+- The axe scans pass today because axe can't resolve a translucent background and files the
+  check under *incomplete*; `expectNoA11yViolations` only fails on violations.
+- Log as the next B-ID and fix it with the variable (the border rgba too). `Sidebar`'s `ACCENT`
+  on the "Dash" logotype is exempt (logo text), but moves to the tokens in P2.3.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 Sidebar: plain nav links instead of antd `Menu`
+*✅ Done: `sidebar-nav-links`, archived 2026-12-09 (landing −5.6 kB gzip).*
+`Menu` renders `role="menu"` / `menuitem` around `<Link>`s. The ARIA menu pattern is for app
+command menus (arrow-key navigation, "menu" announcements), not site navigation, and it nests a
+link inside a menuitem. BottomNav already does it right with plain `<Link aria-current>`s in a
+`<nav>`.
+- Replace it with a styled `<ul>` of links (collapsed: icon + `Tooltip` and an `aria-label`).
+  Selected/hover colours come from `--accent-text`, so the `Menu` tokens in `App.tsx` go too.
+- Bundle: the app uses `Menu` only here (antd Table's filter dropdown uses it on Movies). Drop `menu` from `ANTD_EVERY_ROUTE` (`vite.config.ts`) and
+  add `antd/es/menu/index.js` to `LANDING_DENYLIST` so it can't come back unnoticed. Expect
+  roughly 10–15 kB gzip off `vendor-antd-shell` (37 modules today); record the real figure from
+  `check:bundle`.
+- e2e: nav links are already found by role and `exact` name, so tests should hold; re-run the
+  a11y scans (the `menu` role disappears from the tree).
+
+### P2.3 One source for theme colours
+*✅ Done: `shell-theme-contrast`, archived 2026-12-09.*
+The same colours are spelled out in `App.tsx` (`#818cf8`, `#4f46e5`, `#0d0d1a`, `#1a1030`,
+`#2d1b69`, `#dc2626`, the B230 text colours, Menu rgba), `Sidebar.tsx` (`ACCENT`), `TopBar.tsx`
+(badge rgba), `index.css` vars, the `index.html` inline style and `theme-init.js`'s defaults.
+Five contrast bugs (B203, B209, B210, B230, P1.2) came from one copy being fixed and another not.
+- Add `src/theme/tokens.ts` (per-theme palette) feeding the `ConfigProvider` tokens and the
+  inline-style call sites.
+- A unit test (`tests/unit/`) reads `index.css` and `index.html` as text and asserts their values
+  equal the tokens (CSS and HTML can't import TS). Optionally also checks each text/background
+  pair's contrast ≥ 4.5:1, which would have caught P1.2 where axe can't.
+- Other sections point here for their hexes: Dashboard stat-card accents (F), Movies views (G/H),
+  chart wrappers (J), favicon P2.1.
+
+### P2.4 Honour `prefers-reduced-motion`
+*✅ Done: `reduced-motion`, archived 2026-12-09.*
+The app and antd ignore it (CLAUDE.md), so the a11y helper waits for animations and two README
+screenshots were captured mid-animation (screenshots P1.1). The shell is the place to fix it:
+- One `useReducedMotion()` hook (a `matchMedia('(prefers-reduced-motion: reduce)')` listener,
+  render-safe like ThemeContext's OS listener).
+- `ConfigProvider theme.token.motion = !reduced` turns antd's animations off;
+  `ChartJS.defaults.animation = reduced ? false : …` turns chart animations off; Overview's
+  count-up shows the final number at once.
+- CSS without `@media`: the hook sets `data-motion="reduce"` on `<html>`, and `index.css` keys
+  `.lift-on-hover` (and any future transition) off `html[data-motion='reduce']`. The
+  `check-no-media` rule then needs no exception.
+- Afterwards the screenshot script and the e2e can emulate `reducedMotion: 'reduce'` instead of
+  waiting animations out (screenshots P1.1, the `expectNoA11yViolations` wait).
+
+---
+
+## P3 — nice to have / speculative
+
+### P3.6 TMDB attribution in the app (trimmed from "About / diagnostics panel")
+*✅ Done: `tmdb-attribution`, archived 2026-12-09 (the Add Movie dialog footer only).*
+The app shows TMDB posters, data and search results, but only the README carries TMDB's
+required notice ("This product uses the TMDB API but is not endorsed or certified by TMDB", with
+the TMDB logo). Show it where TMDB data enters: a small footer line in the Add Movie modal, and
+optionally under the Sidebar (desktop) — not a whole About panel.
+- Dropped on review 2026-12-09: version/build/health diagnostics and the "What's new" view
+  (from `features.txt` P3.1). They serve other users or a release process the app doesn't have.
+
+## Open questions (Batch D)
+- ~~P1.1: antd-free fallback for the outer boundary, or a minimal ConfigProvider?~~ Settled
+  2026-12-09: antd-free (the crash may be in antd).
+- ~~P1.3: auto-reload once, or always ask with a "New version available" prompt?~~ Moot: P1.3
+  removed; only its wording fix survives, inside P1.1.
+- ~~P3.1: spike the data-router migration, or leave the hand-built pieces?~~ Settled 2026-12-09:
+  leave them (P3.1 removed).
+- ~~P3.6: footer in the Add Movie modal only, or also a permanent line under the Sidebar?~~ Settled
+  2026-12-09: the Add Movie footer only (`tmdb-attribution`), where TMDB data enters the app.
 
 ---
 ---

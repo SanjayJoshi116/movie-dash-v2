@@ -52,7 +52,7 @@ test('denylist: app views, lazy pages and message/notification on landing fail',
   for (const id of [
     'src/components/AddMovieModal.tsx', 'src/components/MovieTable.tsx', 'src/pages/Stats.tsx',
     'node_modules/antd/es/message/index.js', 'node_modules/antd/es/notification/index.js',
-    'node_modules/antd/es/drawer/index.js',
+    'node_modules/antd/es/drawer/index.js', 'node_modules/antd/es/menu/index.js',
   ]) {
     assert.equal(denylistHits(chunks([id]), landing).length, 1, id);
   }

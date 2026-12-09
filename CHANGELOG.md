@@ -5,6 +5,46 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-09
+
+IDEAS.md Batch D (app shell): OpenSpec changes `shell-theme-contrast`, `sidebar-nav-links`, `reduced-motion` and `tmdb-attribution`, all archived 2026-12-09. A `/simplify` pass, a `/code-review` (high) and the first test runs found B245–B252 (`BUG_BACKLOG.md` §3ac): all fixed but B250, which is open, and B246, which is accepted.
+
+### Added
+- **Reduced motion** (`reduced-motion`). The app follows the OS "reduce motion" setting, live, with no in-app toggle:
+  - antd transitions are off (drawers, modals, tabs);
+  - charts drawn after the setting turns on don't animate (charts already on screen keep their animation until redrawn, B246);
+  - the hover lift on stat and grid cards doesn't move (the shadow and border still change);
+  - Stats Overview shows its final numbers at once instead of counting up.
+- **TMDB credit in the Add Movie dialog** (`tmdb-attribution`): "This product uses the TMDB API but is not endorsed or certified by TMDB", with a link to TMDB, as TMDB's terms require.
+- **Shell colours have one source** (`shell-theme-contrast`, `src/theme/tokens.ts`): the antd theme, Sidebar and TopBar read them, and `tests/unit/themeTokens.test.ts` fails if `index.css` or `index.html` drifts from them, or if a shell text colour drops below 4.5:1.
+- Tests: 11 unit tests (84 → 95: `themeTokens.test.ts`); 9 e2e tests (186 → 195):
+  - a new "Reduced motion" suite (4 tests);
+  - sidebar links: roles, keyboard, a collapsed tooltip on focus, and focus kept when the sidebar collapses (4 tests);
+  - the TMDB notice (1 test).
+
+### Changed
+- **The sidebar's sections are a list of links** (`sidebar-nav-links`), not an antd `Menu` (`role="menu"` is for command menus):
+  - Tab moves between links, and the current one is marked `aria-current`;
+  - collapsed, each link is an icon with its name as the accessible name and in a tooltip on hover and keyboard focus;
+  - the dark theme keeps the current link's 3 px accent bar;
+  - Menu left the landing page: `vendor-antd-shell` 107.43 → 101.23 kB gzip (−6.2 kB), landing JS 333.04 → 327.48 kB gzip (−5.6 kB);
+  - Movies' first visit grows 155.60 → 161.74 kB gzip, because antd Table's filter dropdown still uses Menu there.
+- **A page that failed to download** says the app may have been updated and puts "Reload page" first.
+- Sidebar and bottom nav share one list of sections (`src/components/navItems.tsx`).
+
+### Fixed
+- **The whole-app error screen was unreadable in dark mode** (B243, 1.08:1). It is plain HTML now (`AppCrashBoundary`, no antd), styled from the theme variables, with one "Reload page" button.
+- **The top bar's movie count failed contrast on the light theme** (B244, 2.57:1). It uses the theme's accent text colour now (5.4:1).
+- A focused sidebar link no longer loses keyboard focus when the sidebar collapses or expands (B248).
+- Dev only: hot-reloading `App.tsx` under reduced motion could switch chart animation off for good (B247).
+- Tests:
+  - the reduced-motion Overview test can now fail (B245);
+  - the flaky "90-minute movie" drill-down test is fixed (B251);
+  - the Stats refresh tests no longer time out under load (B252).
+
+### Known issues
+- The WebKit phone smoke test fails in CI but passes locally (B250). Until it is fixed, CI is red at the e2e step; every step before it passes.
+
 ## [0.15.0] - 2026-12-09
 
 IDEAS.md Batch C (dev tooling and test quality): OpenSpec changes `hermetic-e2e-runs`, `bundle-composition-guard`, `lint-codebase-rules` (archived 2026-12-09) and `e2e-a11y-and-webkit-smoke`. A `/simplify` pass, a `/code-review` (high) and `npm audit` on the diff found B227–B240 (BUG_BACKLOG §3aa); all are fixed except B240, a docs note that closes when the last three changes are archived. Verified: lint, type-check, 84 unit tests, 227 server tests, and full e2e runs on Chromium and WebKit. The first full run had 3 failures of 186: two grid-card selectors this release had renamed, and a flaky trend-click test; all three were fixed. Two later full runs passed 186/186: one with `npm run dev` running alongside (`src/movies.csv` unchanged), one on a copy of the real catalogue (`E2E_CSV=src/movies.csv`, 9.7 min, original unchanged). A third found the WebKit smoke test's genre pick failing (B242), fixed and re-checked on its own. The last fixes (B241, B242, the trend-click test) have had targeted checks only, no full run since. `hermetic-e2e-runs` tasks 1.3 and 2.3–2.6 are done; still open: 3.2 (three clean full runs in a row), 3.3 (timings) and green CI for the three open changes. `build` and `check:bundle` were not re-run after the accessibility fixes.

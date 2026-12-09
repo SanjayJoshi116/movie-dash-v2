@@ -35,6 +35,7 @@ import {
   setPageSize,
   movieCards,
   escapeRegExp,
+  runningAnimations,
 } from './helpers';
 import { getLanguageName } from '../src/utils/languages';
 import { matchesSearch } from '../src/utils/search';
@@ -273,7 +274,10 @@ test.describe('Dashboard', () => {
     await page.goto('/');
     await page.getByRole('link', { name: 'Stats', exact: true }).click();
     await expect(page.getByText("Couldn't load this page.", { exact: false })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Reload page' })).toBeVisible();
+    // On a local server a rebuild is the likelier cause, so the message says so and reload comes first.
+    await expect(page.getByText('The app may have been updated', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reload page' })).toHaveClass(/ant-btn-primary/);
+    await expect(page.getByRole('button', { name: 'Try Again' })).not.toHaveClass(/ant-btn-primary/);
     // The failed page never rendered its title, so the tab doesn't keep the Dashboard's.
     await expect(page).toHaveTitle('Something went wrong · MovieDash');
     fail = false;
@@ -874,6 +878,16 @@ test.describe('Movies Add & Delete', () => {
     await expect(modal).toBeVisible();
     return modal;
   }
+
+  test('Add Movie credits TMDB with a safe link', async ({ page }) => {
+    await page.goto('/movies');
+    const modal = await openAddMovie(page);
+    await expect(modal.getByText('API but is not endorsed or certified by TMDB.', { exact: false })).toBeVisible();
+    const link = modal.getByRole('link', { name: 'TMDB', exact: true });
+    await expect(link).toHaveAttribute('href', 'https://www.themoviedb.org');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', /noopener/);
+  });
 
   test('Add Movie: search, import, Added state and refetch', async ({ page }) => {
     // 'Added' comes from the catalogue, so the already-imported result is one of its rows.
@@ -1556,6 +1570,48 @@ test.describe('Navigation', () => {
     await expect(nav.getByRole('link', { name: 'Movies', exact: true })).toBeVisible();
   });
 
+  test('sidebar navigation is a list of links, not an ARIA menu', async ({ page }) => {
+    await page.goto('/stats');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await expect(nav.getByRole('listitem')).toHaveCount(3);
+    await expect(nav.getByRole('menu')).toHaveCount(0);
+    await expect(nav.getByRole('menuitem')).toHaveCount(0);
+    await expect(nav.getByRole('link', { name: 'Stats', exact: true })).toHaveAttribute('aria-current', 'page');
+    for (const name of ['Dashboard', 'Movies']) {
+      await expect(nav.getByRole('link', { name, exact: true })).not.toHaveAttribute('aria-current');
+    }
+  });
+
+  test('sidebar links are reached with Tab and followed with Enter', async ({ page }) => {
+    await page.goto('/');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await nav.getByRole('link', { name: 'Dashboard', exact: true }).focus();
+    await page.keyboard.press('Tab');
+    const movies = nav.getByRole('link', { name: 'Movies', exact: true });
+    await expect(movies).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Movies', exact: true })).toBeVisible();
+  });
+
+  test('a focused sidebar link keeps focus when the sidebar collapses on resize', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    const movies = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Movies', exact: true });
+    await movies.focus();
+    await page.setViewportSize({ width: 700, height: 900 });
+    await expect(page.locator('.ant-layout-sider-collapsed')).toBeVisible();
+    await expect(movies).toBeFocused();
+  });
+
+  test('collapsed sidebar links keep their names and show them in a tooltip on focus', async ({ page }) => {
+    await page.setViewportSize({ width: 700, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('.ant-layout-sider-collapsed')).toBeVisible();
+    const movies = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Movies', exact: true });
+    await movies.focus();
+    await expect(page.getByRole('tooltip')).toHaveText('Movies');
+  });
+
   test('tablet-width load starts with the sidebar collapsed', async ({ page }) => {
     await page.setViewportSize({ width: 700, height: 900 });
     await page.goto('/');
@@ -1920,6 +1976,9 @@ test.describe('Stats Page', () => {
    * refetch failing, then opens Stats through the sidebar (an in-app navigation).
    */
   async function openStatsWithFailedRefresh(page: Page, rows: ApiMovie[], victim: ApiMovie) {
+    // Two page loads, a delete, a route change, slider steps and a refresh after the beforeEach's own
+    // Stats load: under a loaded parallel run that overran the 30 s default (4 of 10 local repeats).
+    test.slow();
     const setMovies = await mockMovies(page, rows);
     let failGet = false;
     await page.route('**/api/movies', (route) => (route.request().method() === 'GET' && failGet
@@ -2177,6 +2236,49 @@ test.describe('Theme', () => {
     await page.goto('/');
     await expect(html(page)).toHaveAttribute('data-theme', 'dark');
     expect(await page.evaluate(() => localStorage.getItem('theme'))).toBe('light');
+  });
+});
+
+// ── Reduced motion ─────────────────────────────────────────────────────────
+
+test.describe('Reduced motion', () => {
+  test.use({ reducedMotion: 'reduce' });
+
+  test('the document is marked for reduced motion', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduce');
+  });
+
+  test('Stats Overview shows its final numbers without counting up', async ({ page }) => {
+    // The count-up's setInterval must never tick, so the clock is paused (install() alone keeps timers
+    // running in real time) and a count-up would leave the value at 0. Paused from the start, the lazy
+    // Stats route never shows (React's Suspense reveal waits on a timer), so Stats loads once first and
+    // the check runs on a client-side return to it, which renders the already-loaded route at once.
+    const total = (await fetchMovies(page)).length;
+    await page.clock.install();
+    await page.goto('/stats');
+    await waitForStats(page);
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await nav.getByRole('link', { name: 'Dashboard', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    await nav.getByRole('link', { name: 'Stats', exact: true }).click();
+    const label = activeTabPane(page).getByText('Total Movies', { exact: true });
+    await expect(label.locator('xpath=preceding-sibling::div[1]')).toHaveText(total.toLocaleString('en-US'));
+  });
+
+  test('the movie drawer opens without a transition', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Top Rated\b/ }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await runningAnimations(page)).toBe(0);
+  });
+
+  test('hovering a card does not move it', async ({ page }) => {
+    await page.goto('/');
+    const card = page.locator('.ant-card.lift-on-hover').first();
+    await card.hover();
+    expect(await card.evaluate((el) => getComputedStyle(el).transform)).toBe('none');
   });
 });
 
@@ -2819,6 +2921,9 @@ test.describe('Drill-down consistency', () => {
   const runtimeRows = (runtimes: number[]) => runtimes.map((r, i) => makeMovie(i + 1, { Runtime: String(r), 'Vote Average': '7.0' }));
 
   test('a 90-minute movie is in the 90–120 bar, not 60–90', async ({ page }) => {
+    // A pointer sweep (one probe per 8 px, two frames each) plus two page visits: under a loaded
+    // parallel run it overran the 30 s default.
+    test.slow();
     await mockMovies(page, runtimeRows([75, 90, 100]));
     await page.goto('/stats?tab=runtime');
     await waitForStats(page);
@@ -2836,9 +2941,11 @@ test.describe('Drill-down consistency', () => {
     await page.goBack();
     await waitForStats(page);
     await expect(canvas).toBeVisible();
-    // Same data and layout, so the second bar is where the sweep found it.
+    // Same data and layout, so the second bar comes back where the sweep found it. The chart is redrawn
+    // on the way back (bars grow in from the axis while it animates), so poll that point until the bar
+    // answers rather than checking once; a re-sweep is too slow to poll under a loaded run.
     await canvas.scrollIntoViewIfNeeded();
-    expect(await isPointerAt(page, canvas, bars[1].x, bars[1].y)).toBe(true);
+    await expect.poll(() => isPointerAt(page, canvas, bars[1].x, bars[1].y)).toBe(true);
     await page.mouse.click(bars[1].x, bars[1].y);
     await expect(page).toHaveURL('/movies');
     await expect(filterChip(page, 'Runtime: 90–100m')).toBeVisible(); // upper bound clamped to the longest runtime

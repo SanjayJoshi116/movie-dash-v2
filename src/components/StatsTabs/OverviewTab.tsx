@@ -9,6 +9,7 @@ import { groupByField, topNWithOther, isDrillableLabel, drillableLabelAt, contin
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { getLanguageName } from '../../utils/languages';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import type { Movie, StatsCounters } from '../../types/movie';
 
 interface OverviewTabProps { movies: Movie[] }
@@ -44,6 +45,7 @@ const MetricGroupCard: React.FC<{ title: string; accentColor: string; metrics: G
 
 const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
   const { isDark } = useTheme();
+  const reducedMotion = useReducedMotion();
   const [counts, setCounts] = useState<StatsCounters>({
     totalMovies: 0, avgRuntime: 0, longestRuntime: 0, shortestRuntime: 0, totalTimeSpent: 0,
   });
@@ -85,7 +87,16 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
     return { byYear, earliest, latest };
   }, [movies]);
 
+  // Reduced motion: no count-up, the values the count-up ends on from the first paint (avgRuntime and
+  // totalTimeSpent rounded, as the animation's end values are).
+  const shown: StatsCounters = reducedMotion
+    ? { totalMovies, avgRuntime: Math.round(avgRuntime), longestRuntime, shortestRuntime, totalTimeSpent: Math.round(totalTimeSpent) }
+    : counts;
+
   useEffect(() => {
+    // No intervals under reduced motion. The previous run's cleanup has already cleared them and reset
+    // prevTargetsRef, so turning the preference off animates again.
+    if (reducedMotion) return;
     const intervals = intervalsRef.current;
     const targets: StatsCounters = { totalMovies, avgRuntime, longestRuntime, shortestRuntime, totalTimeSpent };
     const prev = prevTargetsRef.current;
@@ -114,7 +125,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
       Object.values(intervals).forEach(clearInterval);
       prevTargetsRef.current = null;
     };
-  }, [totalMovies, avgRuntime, longestRuntime, shortestRuntime, totalTimeSpent]);
+  }, [totalMovies, avgRuntime, longestRuntime, shortestRuntime, totalTimeSpent, reducedMotion]);
 
   const drillDown = useDrillDown();
 
@@ -169,7 +180,7 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
             isDark={isDark}
             colSpan={24}
             metrics={[
-              { key: 'total', label: 'Total Movies', value: counts.totalMovies, color: '#818cf8' },
+              { key: 'total', label: 'Total Movies', value: shown.totalMovies, color: '#818cf8' },
               { key: 'earliest', label: 'Earliest Release', value: earliest, color: '#34d399', noGrouping: true },
               { key: 'latest', label: 'Latest Release', value: latest, color: '#f472b6', noGrouping: true },
             ]}
@@ -182,9 +193,9 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
             isDark={isDark}
             colSpan={24}
             metrics={[
-              { key: 'avg', label: 'Average Runtime', value: Math.round(counts.avgRuntime), suffix: 'mins', color: '#a78bfa' },
-              { key: 'longest', label: 'Longest Runtime', value: counts.longestRuntime, suffix: 'mins', color: '#34d399' },
-              { key: 'shortest', label: 'Shortest Runtime', value: counts.shortestRuntime, suffix: 'mins', color: '#f472b6' },
+              { key: 'avg', label: 'Average Runtime', value: Math.round(shown.avgRuntime), suffix: 'mins', color: '#a78bfa' },
+              { key: 'longest', label: 'Longest Runtime', value: shown.longestRuntime, suffix: 'mins', color: '#34d399' },
+              { key: 'shortest', label: 'Shortest Runtime', value: shown.shortestRuntime, suffix: 'mins', color: '#f472b6' },
             ]}
           />
         </Col>
@@ -194,10 +205,10 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
             accentColor="#fb923c"
             isDark={isDark}
             metrics={[
-              { key: 'mins', label: 'Total Time Spent', value: Math.round(counts.totalTimeSpent), suffix: 'mins', color: '#fb923c' },
-              { key: 'hrs', label: 'Hours Watched', value: Math.round((counts.totalTimeSpent / 60) * 10) / 10, suffix: 'hrs', color: '#38bdf8' },
-              { key: 'days', label: 'Days Watched', value: Math.round((counts.totalTimeSpent / 1440) * 10) / 10, suffix: 'days', color: '#fbbf24' },
-              { key: 'yrs', label: 'Years Watched', value: Math.round((counts.totalTimeSpent / 525600) * 10) / 10, suffix: 'yrs', color: '#e879f9' },
+              { key: 'mins', label: 'Total Time Spent', value: Math.round(shown.totalTimeSpent), suffix: 'mins', color: '#fb923c' },
+              { key: 'hrs', label: 'Hours Watched', value: Math.round((shown.totalTimeSpent / 60) * 10) / 10, suffix: 'hrs', color: '#38bdf8' },
+              { key: 'days', label: 'Days Watched', value: Math.round((shown.totalTimeSpent / 1440) * 10) / 10, suffix: 'days', color: '#fbbf24' },
+              { key: 'yrs', label: 'Years Watched', value: Math.round((shown.totalTimeSpent / 525600) * 10) / 10, suffix: 'yrs', color: '#e879f9' },
             ]}
           />
         </Col>

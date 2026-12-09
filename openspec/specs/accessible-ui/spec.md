@@ -3,9 +3,7 @@
 ## Purpose
 
 Sets a baseline for accessibility, legibility and presentation consistency across the app shell and the Dashboard, Movies and Stats pages. Keyboard and screen-reader users must be able to operate everything, and content must stay readable in both themes.
-
 ## Requirements
-
 ### Requirement: Interactive controls have accessible names
 Every interactive control SHALL expose an accessible name that describes its action, including icon-only buttons and icon-only links. Interactive elements MUST NOT be nested inside other interactive elements.
 
@@ -47,7 +45,7 @@ Rows in the movies table SHALL keep their table-row role while still opening det
 - **THEN** rows and cells are announced with their table positions, and pressing Enter on a focused row opens its details
 
 ### Requirement: Content is legible in both themes
-All text and rank indicators SHALL have sufficient contrast against their background in both light and dark themes. Exported chart images SHALL have an opaque background matching the theme they were exported from. Controls SHALL keep their labels readable at phone width rather than being squeezed until the label is cut off.
+All text and rank indicators SHALL have sufficient contrast against their background in both light and dark themes. Exported chart images SHALL have an opaque background matching the theme they were exported from. Controls SHALL keep their labels readable at phone width rather than being squeezed until the label is cut off. The top bar's catalogue count SHALL reach at least 4.5:1 against its badge in both themes.
 
 #### Scenario: Light-theme rank badges
 - **WHEN** the Top-N explorer is viewed in light theme
@@ -64,6 +62,10 @@ All text and rank indicators SHALL have sufficient contrast against their backgr
 #### Scenario: Dark-theme chart export
 - **WHEN** a user downloads a chart as PNG in dark theme and opens it in an image viewer
 - **THEN** the chart is shown on a dark opaque background
+
+#### Scenario: Light-theme catalogue count
+- **WHEN** the app is shown in light theme with the catalogue loaded
+- **THEN** the movie count in the top bar uses the theme's accent text colour and contrasts at least 4.5:1 with its badge
 
 ### Requirement: Release dates use one display format
 Every user-visible release date SHALL be shown as DD-MM-YYYY.
@@ -113,7 +115,7 @@ The app shell SHALL NOT briefly show the mobile navigation on wide screens while
 - **THEN** Movies is highlighted as the current section
 
 ### Requirement: Error screen offers real recovery
-When a page crashes, the error view SHALL fit inside the content area and SHALL clear when the user navigates, including when the user follows a navigation link to the section that is already shown. Its retry action SHALL reload the catalogue before re-rendering. In-page URL updates that replace the current history entry SHALL NOT reset the page.
+When a page crashes, the error view SHALL fit inside the content area and SHALL clear when the user navigates, including when the user follows a navigation link to the section that is already shown. Its retry action SHALL reload the catalogue before re-rendering. In-page URL updates that replace the current history entry SHALL NOT reset the page. When a page's code fails to download, the error view SHALL say that the app may have been updated or the connection lost, and SHALL offer reloading the page as its primary action. When the app itself crashes outside any page, the error view SHALL be legible in the active theme, even if the crash happened inside the UI library or the theme provider, and SHALL offer reloading the page.
 
 #### Scenario: Navigate away from a crash
 - **WHEN** the Stats page shows the error view and the user clicks Movies in the navigation
@@ -126,6 +128,18 @@ When a page crashes, the error view SHALL fit inside the content area and SHALL 
 #### Scenario: Switching Stats tabs
 - **WHEN** the user switches Stats tabs and the URL's `tab` parameter updates
 - **THEN** the Stats page is not remounted
+
+#### Scenario: Page code fails to download
+- **WHEN** the Movies page's code can't be downloaded
+- **THEN** the error view says the app may have been updated or the connection lost, "Reload page" is the primary button, and "Try Again" is still offered
+
+#### Scenario: App-level crash in dark theme
+- **WHEN** the app crashes above the page area while the dark theme is active
+- **THEN** the error view's heading and message are light text on the dark page, at least 4.5:1, and a "Reload page" button reloads the app
+
+#### Scenario: App-level crash in light theme
+- **WHEN** the app crashes above the page area while the light theme is active
+- **THEN** the error view's heading and message are dark text on the light page, at least 4.5:1
 
 ### Requirement: Catalogue count is always visible
 The catalogue count indicator SHALL show the number of movies, including when that number is zero, once a load has succeeded. It SHALL NOT show a count while the first catalogue load has failed and no data has been loaded.
@@ -216,3 +230,46 @@ When a search, import or delete request fails, the user SHALL see an error messa
 #### Scenario: Blank server error on delete
 - **WHEN** a delete request fails with a response body whose error is an empty string
 - **THEN** the details drawer shows a generic delete error message
+
+### Requirement: Motion follows the reduced-motion preference
+When the operating system or browser asks for reduced motion, the app SHALL NOT animate: drawers, modals, dropdowns and tooltips SHALL appear and disappear without transition, charts SHALL draw in their final state, summary numbers SHALL show their final values without counting up, and cards SHALL NOT move on hover. The app SHALL follow a change to the preference while it is open, without a reload. Loading indicators that show ongoing activity MAY keep moving. Without the preference, motion SHALL be as before.
+
+#### Scenario: Opening a drawer with reduced motion
+- **WHEN** reduced motion is requested and the user opens a movie's details drawer
+- **THEN** the drawer is fully shown at once, with no running transition
+
+#### Scenario: Stats Overview numbers
+- **WHEN** reduced motion is requested and the user opens Stats Overview
+- **THEN** each stat card shows its final value on first paint
+
+#### Scenario: Charts
+- **WHEN** reduced motion is requested and a chart is drawn or its data changes
+- **THEN** the chart appears in its final state without animating
+
+#### Scenario: Preference changed while open
+- **WHEN** the app is open with motion and the user turns on reduced motion in the OS
+- **THEN** the next drawer, modal or hover has no motion, without reloading the page
+
+#### Scenario: No preference
+- **WHEN** no reduced-motion preference is set
+- **THEN** drawers, charts, the Overview count-up and hover lift animate as before
+
+### Requirement: Site navigation is a list of links
+The desktop sidebar's section navigation SHALL be a list of links inside the main navigation landmark, not an ARIA menu: no element in it SHALL have the `menu` or `menuitem` role. The link for the section being shown SHALL be marked as the current page and visibly highlighted. When the sidebar is collapsed, each link SHALL keep its section name as its accessible name and SHALL show that name in a tooltip on hover and on keyboard focus.
+
+#### Scenario: Navigation roles
+- **WHEN** the app is shown on a desktop-width window
+- **THEN** the main navigation contains a list with Dashboard, Movies and Stats links, and no menu or menuitem roles
+
+#### Scenario: Current section
+- **WHEN** the user is on `/stats`
+- **THEN** the Stats link is marked as the current page and highlighted, and the other two are not
+
+#### Scenario: Collapsed sidebar names
+- **WHEN** the sidebar is collapsed and the user tabs to the Movies link
+- **THEN** the link's accessible name is "Movies" and a tooltip shows "Movies"
+
+#### Scenario: Keyboard navigation
+- **WHEN** focus is on the Dashboard link and the user presses Tab
+- **THEN** focus moves to the Movies link, and Enter navigates to the Movies page
+

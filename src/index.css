@@ -32,6 +32,9 @@ code {
   --filters-border: rgba(255, 255, 255, 0.1);
   --accent-text: #818cf8; /* selected navigation text; App.tsx's accentText is the same pair */
   --revenue-text: #fb923c; /* MovieDrawer's revenue value */
+  --nav-selected-bg: rgba(129, 140, 248, 0.12); /* Sidebar current link (was antd Menu's darkItemSelectedBg) */
+  --nav-hover-bg: rgba(255, 255, 255, 0.06);
+  --nav-selected-bar: inset 3px 0 0 #818cf8; /* the old dark Menu's 3px left accent bar; light had none */
 }
 
 [data-theme="light"] {
@@ -53,6 +56,9 @@ code {
   --row-hover: rgba(129, 140, 248, 0.15);
   --filters-bg: linear-gradient(135deg, #dde5ff 0%, #e8eeff 100%);
   --filters-border: rgba(129, 140, 248, 0.35);
+  --nav-selected-bg: rgba(129, 140, 248, 0.15); /* --accent-text on it over the glass: about 5.4:1 */
+  --nav-hover-bg: rgba(129, 140, 248, 0.08);
+  --nav-selected-bar: none;
 }
 
 /* ── Table row hover accent ──────────────────────────────────────────────── */
@@ -171,6 +177,113 @@ code {
 
 .ant-card.lift-on-hover:hover {
   transform: translateY(-2px) scale(var(--lift-scale, 1.02));
+}
+
+/* Reduced motion (the OS setting): App sets data-motion="reduce" on <html> (no @media: lint bans it).
+   The card doesn't move; the shadow/border fade stays as the hover cue. */
+html[data-motion='reduce'] .ant-card.lift-on-hover {
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+
+html[data-motion='reduce'] .ant-card.lift-on-hover:hover {
+  transform: none;
+}
+
+/* ── Sidebar navigation links (Sidebar.tsx; plain links, not antd Menu) ─────── */
+.side-nav {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.side-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.side-nav-collapsed .side-nav-link {
+  justify-content: center;
+  padding: 0;
+}
+
+.side-nav-icon {
+  display: inline-flex;
+  font-size: 16px;
+}
+
+.side-nav-link:hover {
+  color: var(--accent-text);
+  background: var(--nav-hover-bg);
+}
+
+.side-nav-link[aria-current='page'] {
+  color: var(--accent-text);
+  background: var(--nav-selected-bg);
+  box-shadow: var(--nav-selected-bar); /* inset, so the label doesn't shift */
+  font-weight: 500;
+}
+
+.side-nav-link:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+
+/* ── App-level crash view (AppCrashBoundary, main.tsx's outermost boundary) ───
+   Plain HTML, no antd: the crash may be inside antd or the theme provider, which also means no
+   ConfigProvider tokens reach it (B243). Only the theme variables, which theme-init.js has already
+   switched via data-theme. */
+.app-crash {
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 48px 24px;
+  background: var(--export-bg);
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.app-crash-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.app-crash-message {
+  margin: 0;
+  max-width: 40rem;
+  color: var(--text-secondary);
+}
+
+.app-crash-button {
+  font: inherit;
+  padding: 8px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--accent-text);
+  background: transparent;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.app-crash-button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 
 /* Text for assistive technology only (standard clip pattern). */

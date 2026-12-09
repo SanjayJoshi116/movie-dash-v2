@@ -33,8 +33,10 @@ export interface DenyRule {
  */
 export const LANDING_DENYLIST: DenyRule[] = [
   {
-    pattern: /(^|[\\/])node_modules[\\/]antd[\\/]es[\\/](table|drawer|modal|slider|segmented|popconfirm)[\\/]index\.js$/,
-    reason: 'antd component used only by Movies/Stats: it belongs in a route chunk, not on the Dashboard (see ANTD_EVERY_ROUTE in vite.config.ts)',
+    pattern: /(^|[\\/])node_modules[\\/]antd[\\/]es[\\/](table|drawer|modal|slider|segmented|popconfirm|menu)[\\/]index\.js$/,
+    // menu: the Sidebar uses plain links since sidebar-nav-links; antd Menu is left only inside Table's
+    // filter dropdown (antd/es/table/hooks/useFilter/FilterDropdown.js), i.e. the Movies route.
+    reason: 'antd component used only by Movies/Stats (menu: only inside antd Table\'s filter dropdown): it belongs in a route chunk, not on the Dashboard (see ANTD_EVERY_ROUTE in vite.config.ts)',
   },
   {
     pattern: /(^|[\\/])node_modules[\\/]antd[\\/]es[\\/](message|notification)[\\/]index\.js$/,

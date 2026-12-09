@@ -1,4 +1,4 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useLayoutEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { Layout, Result, Button, Spin, ConfigProvider, Grid, theme as antdTheme } from 'antd';
 import { MoviesProvider, useMoviesContext } from './contexts/MoviesContext';
@@ -12,6 +12,9 @@ import ErrorBoundary from './components/ErrorBoundary';
 import PageTitle from './components/PageTitle';
 import { noteNavigation } from './utils/firstPage';
 import { retryableLazy, retryFailedLazies } from './utils/retryableLazy';
+import { ACCENT, DARK_SURFACES, LIGHT_PRIMARY_BUTTON, STATUS, THEME } from './theme/tokens';
+import { useReducedMotion } from './hooks/useReducedMotion';
+import { setChartAnimation } from './utils/chartMotion';
 
 // Retryable: a failed chunk download is retried on the next render instead of cached (B10).
 const Stats = retryableLazy(() => import('./pages/Stats'));
@@ -50,7 +53,19 @@ const AppContent: React.FC = () => {
   noteNavigation(location.pathname);
   const navigationType = useNavigationType();
   const { isDark } = useTheme();
-  const accentText = isDark ? '#818cf8' : '#4f46e5';
+  // Reduced motion (OS setting): antd's motion is off via the token below; this syncs the two things
+  // outside React. data-motion on <html> lets index.css drop the hover lift without an @media rule
+  // (lint bans those), and Chart.js's global default stops chart animation for charts drawn after the
+  // change (charts already on screen keep theirs until redrawn). A layout effect, so it runs before
+  // react-chartjs-2 creates the page's charts (in passive effects) on the first render.
+  const reducedMotion = useReducedMotion();
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (reducedMotion) root.setAttribute('data-motion', 'reduce');
+    else root.removeAttribute('data-motion');
+    setChartAnimation(!reducedMotion);
+  }, [reducedMotion]);
+  const colours = THEME[isDark ? 'dark' : 'light'];
   const { refetch } = useMoviesContext();
   const screens = Grid.useBreakpoint();
   // antd 6.7's useBreakpoint() reads matchMedia in its first snapshot, so `screens` is real on the
@@ -90,24 +105,26 @@ const AppContent: React.FC = () => {
       theme={{
         algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
         token: {
-          colorPrimary:  '#818cf8',
-          colorInfo:     '#818cf8',
-          colorSuccess:  '#34d399',
-          colorWarning:  '#fbbf24',
+          colorPrimary:  ACCENT,
+          colorInfo:     ACCENT,
+          colorSuccess:  STATUS.success,
+          colorWarning:  STATUS.warning,
           // #f87171 is 2.8:1 on white: the light theme's danger buttons use #dc2626 (B230).
-          colorError:    isDark ? '#f87171' : '#dc2626',
+          colorError:    colours.error,
           borderRadius:  12,
+          // false turns off antd's transitions (drawers, modals, dropdowns, tooltips) under reduced motion.
+          motion:        !reducedMotion,
           fontFamily:    'Segoe UI, Roboto, sans-serif',
           ...(isDark ? {
-            colorBgBase:      '#0d0d1a',
-            colorBgContainer: '#1a1030',
-            colorBgElevated:  '#2d1b69',
-            colorBorder:      'rgba(255, 255, 255, 0.12)',
+            colorBgBase:      colours.exportBg,
+            colorBgContainer: DARK_SURFACES.bgContainer,
+            colorBgElevated:  DARK_SURFACES.bgElevated,
+            colorBorder:      DARK_SURFACES.border,
           } : {}),
           // antd's defaults (#bfbfbf / rgba white 0.25 and 0.45 on the dark surfaces) are below 4.5:1:
           // Select placeholders and Empty descriptions failed axe color-contrast (B230).
-          colorTextPlaceholder: isDark ? '#8f8aa3' : '#6b6b80',
-          colorTextDescription: isDark ? '#a9a3c4' : '#5f6078',
+          colorTextPlaceholder: colours.textPlaceholder,
+          colorTextDescription: colours.textDescription,
         },
         components: {
           // #818cf8 reads well only on the dark background (about 2.8:1 on the light one, B203, B209,
@@ -117,25 +134,19 @@ const AppContent: React.FC = () => {
           // the dark theme's keep #818cf8 with dark text (6.4:1), so dark-theme links and focus colours
           // are unchanged.
           Button: isDark
-            ? { primaryColor: '#0d0d1a' }
-            : { colorPrimary: '#4f46e5', colorPrimaryHover: '#4338ca', colorPrimaryActive: '#3730a3' },
+            ? { primaryColor: colours.exportBg }
+            : { colorPrimary: LIGHT_PRIMARY_BUTTON.base, colorPrimaryHover: LIGHT_PRIMARY_BUTTON.hover, colorPrimaryActive: LIGHT_PRIMARY_BUTTON.active },
           Tabs: {
-            inkBarColor:       accentText,
-            itemActiveColor:   accentText,
-            itemSelectedColor: accentText,
-            itemHoverColor:    accentText,
+            inkBarColor:       colours.accentText,
+            itemActiveColor:   colours.accentText,
+            itemSelectedColor: colours.accentText,
+            itemHoverColor:    colours.accentText,
           },
           ...(isDark ? {
-            Menu: {
-              darkItemSelectedBg:    'rgba(129, 140, 248, 0.12)',
-              darkItemSelectedColor: '#818cf8',
-            },
             Drawer: {
-              colorBgElevated: '#1a1030',
+              colorBgElevated: DARK_SURFACES.bgContainer,
             },
-          } : {
-            Menu: { itemSelectedColor: accentText },
-          }),
+          } : {}),
         },
       }}
     >

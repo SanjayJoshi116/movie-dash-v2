@@ -1,22 +1,14 @@
 import React from 'react';
-import { Button, Layout, Menu } from 'antd';
-import {
-  DashboardOutlined,
-  BarChartOutlined,
-  MenuFoldOutlined,
-  MenuUnfoldOutlined,
-  PlayCircleOutlined,
-  UnorderedListOutlined,
-} from '@ant-design/icons';
+import { Button, Layout, Tooltip } from 'antd';
+import { MenuFoldOutlined, MenuUnfoldOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { Link, useLocation } from 'react-router';
 import { normalizePath } from '../utils/path';
 import { useTheme } from '../contexts/ThemeContext';
 import { SPACING } from '../utils/chartTheme';
-import type { MenuProps } from 'antd';
+import { ACCENT } from '../theme/tokens';
+import { NAV_ITEMS } from './navItems';
 
 const { Sider } = Layout;
-
-const ACCENT = '#818cf8';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -27,24 +19,6 @@ const Sidebar: React.FC<SidebarProps> = ({ collapsed, onCollapse }) => {
   const location = useLocation();
   const path = normalizePath(location.pathname);
   const { isDark } = useTheme();
-
-  const items: MenuProps['items'] = [
-    {
-      key: '/',
-      icon: <DashboardOutlined />,
-      label: <Link to="/" aria-current={path === '/' ? 'page' : undefined}>Dashboard</Link>,
-    },
-    {
-      key: '/movies',
-      icon: <UnorderedListOutlined />,
-      label: <Link to="/movies" aria-current={path === '/movies' ? 'page' : undefined}>Movies</Link>,
-    },
-    {
-      key: '/stats',
-      icon: <BarChartOutlined />,
-      label: <Link to="/stats" aria-current={path === '/stats' ? 'page' : undefined}>Stats</Link>,
-    },
-  ];
 
   return (
     // trigger={null}: Ant's default trigger is a bare <div onClick> (no role, focus or name), so the
@@ -93,19 +67,31 @@ const Sidebar: React.FC<SidebarProps> = ({ collapsed, onCollapse }) => {
         )}
       </Link>
 
-      {/* Sider renders an <aside> and Menu is role="menu", so wrap it for a desktop nav landmark
-          (BottomNav is already a <nav> on phones). */}
+      {/* Plain links, not antd Menu: Menu renders role="menu"/"menuitem" (an app command menu, with
+          arrow-key semantics) around each link, and it put Menu on the landing route (elsewhere only antd
+          Table's filter dropdown uses it). Sider renders an <aside>, so the links get their own nav
+          landmark (BottomNav is the <nav> on phones). Collapsed, a link shows only its icon: its name moves to aria-label and a tooltip that
+          opens on hover and on keyboard focus. */}
       <nav aria-label="Main">
-        <Menu
-          theme={isDark ? 'dark' : 'light'}
-          selectedKeys={[path]}
-          items={items}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            marginTop: SPACING.sm,
-          }}
-        />
+        <ul className={collapsed ? 'side-nav side-nav-collapsed' : 'side-nav'}>
+          {/* The Tooltip is always rendered (with no title while expanded, so it never opens): toggling the
+              wrapper would remount the <a> and drop keyboard focus when the sidebar collapses or expands. */}
+          {NAV_ITEMS.map((item) => (
+            <li key={item.to}>
+              <Tooltip title={collapsed ? item.label : undefined} placement="right" trigger={['hover', 'focus']}>
+                <Link
+                  to={item.to}
+                  className="side-nav-link"
+                  aria-current={path === item.to ? 'page' : undefined}
+                  aria-label={collapsed ? item.label : undefined}
+                >
+                  <span className="side-nav-icon" aria-hidden="true">{item.icon}</span>
+                  {!collapsed && <span>{item.label}</span>}
+                </Link>
+              </Tooltip>
+            </li>
+          ))}
+        </ul>
       </nav>
 
       <Button

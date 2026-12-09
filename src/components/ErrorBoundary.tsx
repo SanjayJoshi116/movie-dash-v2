@@ -3,7 +3,9 @@ import { Result, Button } from 'antd';
 import { ChunkLoadError } from './ChunkErrorBoundary';
 import { setDocumentTitle } from '../utils/documentTitle';
 
-const CHUNK_LOAD_MESSAGE = "Couldn't load this page. Check your connection and try again, or reload the page.";
+// On a local server the likelier cause is a rebuild while the tab was open (the old chunk hashes are
+// gone, so only a reload helps); a dropped connection is the other.
+const CHUNK_LOAD_MESSAGE = "Couldn't load this page. The app may have been updated, or the connection was lost. Reload the page to continue.";
 
 interface Props {
   children: React.ReactNode;
@@ -100,15 +102,19 @@ class ErrorBoundary extends React.Component<Props, State> {
             status="error"
             title="Something went wrong"
             subTitle={this.state.message}
-            extra={[
+            // A failed download: "Reload page" first and primary (it always works; "Try Again" only
+            // after a network blip). Otherwise "Try Again" alone.
+            extra={this.state.chunkError ? [
+              <Button key="reload" type="primary" onClick={() => window.location.reload()}>
+                Reload page
+              </Button>,
+              <Button key="retry" onClick={this.handleReset}>
+                Try Again
+              </Button>,
+            ] : [
               <Button key="retry" type="primary" onClick={this.handleReset} loading={this.state.retrying}>
                 Try Again
               </Button>,
-              this.state.chunkError && (
-                <Button key="reload" onClick={() => window.location.reload()}>
-                  Reload page
-                </Button>
-              ),
             ]}
           />
         </div>

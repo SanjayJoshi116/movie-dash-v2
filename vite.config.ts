@@ -36,7 +36,7 @@ function chunkModules(): Plugin {
 // guards it: landing size, plus a denylist of Movies/Stats-only modules on landing).
 const ANTD_EVERY_ROUTE = new RegExp(
   '[\\\\/]node_modules[\\\\/]antd[\\\\/]es[\\\\/](' +
-    ['layout', 'menu', 'button', 'result', 'spin', 'grid', 'badge', 'tooltip',
+    ['layout', 'button', 'result', 'spin', 'grid', 'badge', 'tooltip',
       'alert', 'skeleton', 'typography', 'card'].join('|') +
     ')[\\\\/]index\\.js$',
 )

@@ -4,6 +4,7 @@ import { SunOutlined, MoonOutlined, DownloadOutlined, ExclamationCircleOutlined 
 import { useMovies } from '../hooks/useMovies';
 import { useTheme } from '../contexts/ThemeContext';
 import { SPACING } from '../utils/chartTheme';
+import { COUNT_BADGE } from '../theme/tokens';
 
 const { Header } = Layout;
 
@@ -39,10 +40,11 @@ const TopBar: React.FC = () => {
             overflowCount={999999}
             showZero
             title={`${movies.length.toLocaleString()} movies in catalogue`}
+            // Text in --accent-text (#4f46e5 on light: 5.4:1 on this tint; #818cf8 was 2.6:1, B244).
             style={{
-              backgroundColor: 'rgba(129,140,248,0.15)',
-              color: '#818cf8',
-              border: '1px solid rgba(129,140,248,0.3)',
+              backgroundColor: COUNT_BADGE.bg,
+              color: 'var(--accent-text)',
+              border: `1px solid ${COUNT_BADGE.border}`,
               fontWeight: 600,
               fontSize: 12,
               padding: `0 ${SPACING.sm}px`,

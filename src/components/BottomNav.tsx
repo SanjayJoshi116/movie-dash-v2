@@ -1,16 +1,10 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router';
 import { normalizePath } from '../utils/path';
-import { DashboardOutlined, BarChartOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { NAV_ITEMS } from './navItems';
 
 // The theme's accent for the active item: darker on the light theme for contrast (B209).
 const ACCENT = 'var(--accent-text)';
-
-const ITEMS = [
-  { key: '/', icon: <DashboardOutlined />, label: 'Dashboard' },
-  { key: '/movies', icon: <UnorderedListOutlined />, label: 'Movies' },
-  { key: '/stats', icon: <BarChartOutlined />, label: 'Stats' },
-];
 
 const BottomNav: React.FC = () => {
   const location = useLocation();
@@ -33,12 +27,12 @@ const BottomNav: React.FC = () => {
         paddingBottom: 'env(safe-area-inset-bottom, 0)',
       }}
     >
-      {ITEMS.map((item) => {
-        const active = normalizePath(location.pathname) === item.key;
+      {NAV_ITEMS.map((item) => {
+        const active = normalizePath(location.pathname) === item.to;
         return (
           <Link
-            key={item.key}
-            to={item.key}
+            key={item.to}
+            to={item.to}
             aria-current={active ? 'page' : undefined}
             style={{
               flex: 1,

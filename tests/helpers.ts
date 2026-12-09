@@ -345,16 +345,22 @@ export const A11Y_ALLOWLIST: A11yException[] = [
 
 const A11Y_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 
+/** How many finite animations/transitions are running now (endless spinners don't count). */
+export function runningAnimations(page: Page): Promise<number> {
+  return page.evaluate(() => document.getAnimations()
+    .filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity).length);
+}
+
 /**
  * Runs axe (WCAG 2.1 A/AA) on the page, or on `include` only, and fails on any serious or critical
  * violation not in A11Y_ALLOWLIST. Waits for finite animations to finish first: antd's fades leave
- * half-transparent text that axe would misjudge on contrast. (The app and antd ignore
- * prefers-reduced-motion, so emulating it wouldn't help; endless spinners are skipped.) The full
+ * half-transparent text that axe would misjudge on contrast. (The scans run with default motion, as
+ * most users see the app; the app honours prefers-reduced-motion since `reduced-motion`, covered by the
+ * "Reduced motion" suite in app.spec.ts. Endless spinners are skipped.) The full
  * violation list, every impact level, is attached to the test as JSON.
  */
 export async function expectNoA11yViolations(page: Page, testInfo: TestInfo, { label, include }: { label: string; include?: string }) {
-  await expect.poll(() => page.evaluate(() => document.getAnimations()
-    .filter((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity).length)).toBe(0);
+  await expect.poll(() => runningAnimations(page)).toBe(0);
   let builder = new AxeBuilder({ page }).withTags(A11Y_TAGS);
   if (include) builder = builder.include(include);
   const { violations } = await builder.analyze();

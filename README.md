@@ -54,7 +54,7 @@ Dashboard, Movies, and Statistics are split into separate pages (`/`, `/movies`,
 - Tick rows in table view to **Refresh from TMDB** (updates votes, revenue, posters and other TMDB values in place; your own columns and any value TMDB no longer reports are kept) or **Delete** them in one go; the drawer has its own **Refresh from TMDB** button
 - **Download catalogue file** saves `src/movies.csv` exactly as stored (every row and column, BOM and line endings kept), unlike Export CSV. Before every full rewrite (a delete) the server also copies the file to `src/.backups/movies.<timestamp>.csv` and keeps the newest 5; if that copy fails, the delete is refused and the file is left as it was
 - Posters load at a size suited to where they are shown (a small TMDB size for thumbnails and cards, plus a 2x variant for sharp screens) instead of the stored `w500` file everywhere; the stored `Poster URL` is never rewritten
-- Sidebar auto-collapses to icon rail below 768px (Ant Design `md` breakpoint); manual toggle (a keyboard-operable "Collapse/Expand sidebar" button) still works within a breakpoint
+- Sidebar auto-collapses to icon rail below 768px (Ant Design `md` breakpoint); manual toggle (a keyboard-operable "Collapse/Expand sidebar" button) still works within a breakpoint; collapsed, each section link shows its name in a tooltip on hover and keyboard focus
 - Below the `sm` breakpoint the sidebar is replaced by a fixed bottom nav bar, table/drawer widths go full-screen, grid view is the default, and table columns (Genres, Actors, Production Company, Country) progressively hide to fit narrow viewports
 
 ### Statistics — 6 tabs
@@ -79,13 +79,15 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 ### Accessibility
 - Keyboard-operable movie lists: the movie name in each table row and each grid card is a real button (table rows keep their table semantics; a grid card's other visible details are its button's accessible description), and the Dashboard's Recent Releases are buttons — `Tab` to focus, `Enter`/`Space` to open. Clickable cards and list items are named by the text they show, so voice-control users can say what they see
 - Every chart is announced as an image named by its card title
-- Text, buttons, tags and placeholders meet WCAG AA contrast (4.5:1) in both themes; an automated axe scan of every main view in both themes fails the e2e run on any serious or critical WCAG 2.1 A/AA violation
+- Text, buttons, tags, placeholders and the top bar's movie count meet WCAG AA contrast (4.5:1) in both themes (the shell's colours live in `src/theme/tokens.ts`, and a unit test checks the stylesheet copies and their contrast); an automated axe scan of every main view in both themes fails the e2e run on any serious or critical WCAG 2.1 A/AA violation
 - Icon-only buttons (theme toggle, template download, chart PNG download) and the collapsed sidebar logo link have accessible names; the Filters button announces when filters are active; decorative heading/tab emoji and nav-link icons are hidden from screen readers; the background catalogue refresh is announced as a status
 - Readable in both themes (Top-10 ranks, chart PNG exports on an opaque background); release dates consistently DD-MM-YYYY
 - `BottomNav`'s active link sets `aria-current="page"` for assistive tech
 - Semantic headings (`<Title>`) per page instead of relying on the top bar for page identity; each page names the browser tab ("Movies · MovieDash") and its heading takes focus after an in-app navigation, so screen readers announce the new page (the first page of a visit keeps normal focus)
-- The desktop sidebar is a `<nav>` landmark; range-slider handles are named ("Release year minimum"); filter chips have real "Remove …" buttons
-- A page whose code failed to download (flaky connection) offers **Try Again**, which downloads it again without a full reload, plus **Reload page**
+- The desktop sidebar's sections are a list of links in a `<nav>` landmark (Tab between them; the current one has `aria-current="page"`), not a `role="menu"`; range-slider handles are named ("Release year minimum"); filter chips have real "Remove …" buttons
+- A page whose code failed to download (flaky connection, or the app was updated) offers **Reload page** first, plus **Try Again**, which downloads it again without a full reload
+- If the whole app crashes, a plain error screen (no UI library, readable in both themes) offers **Reload page**
+- **Reduced motion:** when the OS asks for it (followed live, no in-app toggle), drawers, modals and tabs don't animate, newly drawn charts don't animate, the card hover lift stays still and Stats Overview shows its numbers without counting up
 
 ---
 
@@ -100,7 +102,7 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | HTTP | Axios |
 | Backend | Express 5 (TypeScript, tsx) |
 | Data | CSV file via csv-parser |
-| Testing | Playwright (161 E2E tests), Node `node:test` via tsx (219 server API tests, 84 frontend unit tests) |
+| Testing | Playwright (170 E2E tests, 24 accessibility scans, 1 WebKit phone smoke test), Node `node:test` via tsx (227 server API tests, 95 frontend unit tests) |
 | Linting | ESLint (typescript-eslint, react-hooks, unused-imports) |
 
 ---
@@ -144,7 +146,7 @@ A download button in the top bar also lets users grab the template directly from
 
 #### Where to get the data — TMDB API
 
-This project was populated using the [TMDB (The Movie Database) API](https://www.themoviedb.org/documentation/api), which is free for non-commercial use. This product uses the TMDB API but is not endorsed or certified by TMDB — check [TMDB's terms of use](https://www.themoviedb.org/documentation/api/terms-of-use) before using fetched data beyond personal/non-commercial purposes.
+This project was populated using the [TMDB (The Movie Database) API](https://www.themoviedb.org/documentation/api), which is free for non-commercial use. This product uses the TMDB API but is not endorsed or certified by TMDB (the app shows the same notice in the Add Movie dialog) — check [TMDB's terms of use](https://www.themoviedb.org/documentation/api/terms-of-use) before using fetched data beyond personal/non-commercial purposes.
 
 1. Create a free account at [themoviedb.org](https://www.themoviedb.org) and generate an API key under **Settings → API**.
 2. Use the [`/discover/movie`](https://developer.themoviedb.org/reference/discover-movie) endpoint to fetch movies in bulk, paginating through results.
@@ -274,12 +276,12 @@ movie-dash-v2/
 │   ├── tmdb.ts                 # TMDB client (axios + retries)
 │   └── __tests__/              # Server API tests (node:test, 227 tests)
 ├── tests/
-│   ├── app.spec.ts             # Playwright E2E tests (161 tests)
+│   ├── app.spec.ts             # Playwright E2E tests (170 tests)
 │   ├── a11y.spec.ts            # axe accessibility scans: 12 views × dark/light (24 tests)
 │   ├── smoke.mobile.spec.ts    # Phone smoke test on WebKit (iPhone 13 profile)
 │   ├── e2eTeardown.ts          # Deletes the e2e run's catalogue copy
 │   ├── helpers.ts              # Shared e2e helpers + mutation-guard fixture
-│   ├── unit/                   # Frontend unit tests (node:test, 84 tests)
+│   ├── unit/                   # Frontend unit tests (node:test, 95 tests)
 ├── docs/
 │   ├── screenshots/            # README screenshots
 │   └── audit-findings-2026-10-08.md  # Codebase audit; findings tracked as OpenSpec changes
@@ -304,7 +306,9 @@ movie-dash-v2/
 │   │   ├── StatsTabs/          # OverviewTab, PeopleTab, RatingsTab,
 │   │   │                       # RuntimeTab, BoxOfficeTab, ExploreTab,
 │   │   │                       # ChartBlock (shared card wrapper + PNG export)
-│   │   ├── Sidebar.tsx
+│   │   ├── Sidebar.tsx         # Section links (a list of links, tooltips when collapsed)
+│   │   ├── navItems.tsx        # The sections, shared by Sidebar and BottomNav
+│   │   ├── AppCrashBoundary.tsx # Outermost error screen: plain HTML, one Reload page button
 │   │   ├── TopBar.tsx          # Catalogue count, refresh indicator, template download, theme toggle (pages render their own heading)
 │   │   ├── DashboardSection.tsx # Title + content wrapper, standardizes Dashboard sections
 │   │   ├── FiltersDrawer.tsx   # Category/range filters, opened via the Filters button
@@ -324,6 +328,7 @@ movie-dash-v2/
 │   │   ├── Movies.tsx          # filterable table/grid catalogue
 │   │   └── Stats.tsx
 │   ├── utils/
+│   │   ├── chartMotion.ts      # Chart.js animation on/off for reduced motion
 │   │   ├── chartTheme.ts       # CHART_PALETTE + CHART_PRIMARY/POSITIVE/NEGATIVE, withAlpha(), getCardStyle(), SPACING/FONT_SIZE tokens
 │   │   ├── statsHelpers.ts     # groupByField, topNWithOther, chart bucket helpers, parseRevenue, formatRevenue
 │   │   ├── filterChips.ts      # buildFilterChips, isFiltersActive — shared by the Filters button and chips row
@@ -338,7 +343,10 @@ movie-dash-v2/
 │   ├── hooks/
 │   │   ├── useMovies.ts
 │   │   ├── useDebounce.ts
+│   │   ├── useReducedMotion.ts # Follows the OS reduced-motion setting, live
 │   │   └── usePersistedFilters.ts  # sessionStorage filters, validated on restore
+│   ├── theme/
+│   │   └── tokens.ts           # Shell colours, one source (checked by tests/unit/themeTokens.test.ts)
 │   └── types/
 │       └── movie.ts
 ```
@@ -347,18 +355,19 @@ movie-dash-v2/
 
 ## E2E Testing
 
-Playwright tests cover the full user journey across 13 suites (161 tests):
+Playwright tests cover the full user journey across 14 suites (170 tests):
 
 - **Dashboard** — layout, highlight cards (click-to-drawer), CTA navigation to Movies/Stats, Total Box Office stat click-to-tab, empty-catalogue state, a click well above a release-trend point still drilling down to that year, no legend on the single-series rating chart, Top Rated matching Stats › Explore Highest Rated (vote-count minimum), a failed movie-details download keeping the page up, retrying on the next click and offering a page reload, a drawer crash shown as the error view (not as a failed download), unknown revenue/ratings not shown as real values, accessible names on cards, Recent Releases as a list of buttons, h4 section headings, Recent Releases' empty message when no movie has a date, a failed route download recovering on Try Again (without waiting for the catalogue) and Try Again waiting for the catalogue reload after a crash, sections in order, Total Movies emphasised, a genre slice drilling down and the Other slice not clickable
 - **Movies** — layout, table/grid toggle, drawer from row and card, search, filters drawer (open/close, language/genre filters), empty state, clear/reset, active-filter dot indicator, sorting, pagination, page size, CSV export
 - **Movies Grid View** — poster image renders (real or fallback), card keyboard-activatable (Enter), grid pagination page-size changer
 - **Movies Grid Sort** — every grid sort option orders the cards as expected (mocked catalogue)
 - **Movies Advanced Filters** — director, runtime and revenue filters narrowing mocked rows to exact counts (unknown runtime/revenue excluded), revenue keyboard step of 1/100 of the span, a year-slider drag applied once on release, the language picker found by typing its name
-- **Movies Add & Delete** — Add Movie search → import → "Added" → refetch, and Delete via Popconfirm → refetch → drawer closes, the background refresh announced as a status, a new search replacing a running one, a `409` shown as "Added", a blank server error still showing a message, Import offered again after a delete, an earlier import error kept visible, a delete finishing after switching movies leaving the new drawer alone, a delete from page 3 keeping the rating sort and page, two imports in flight each with their own progress, and unknown runtime/rating/date shown as unknown (TMDB and every write are `page.route`-mocked) Also: Undo in the delete notice restoring the movie, bulk delete and bulk refresh of ticked rows (one request, a summary of what happened), a new search clearing the selection, the drawer's Refresh from TMDB showing the new values, picking another matching person, the Director toggle, and result posters loading a small TMDB size
-- **Navigation** — sidebar links, 404 page, back-to-dashboard, sidebar collapse, page title and tab title updates with focus moving to the new heading (but not on the first page, even after Stats rewrites `?tab=` or a reload), the 404 heading, navigating away from a crashed page and re-opening the crashed section from its default tab, the keyboard-operable sidebar toggle and `nav` landmark, sidebar collapsed on a tablet-width load, the collapsed logo link's name, Back keeping the scroll position while a nav link opens the new section at the top
+- **Movies Add & Delete** — Add Movie search → import → "Added" → refetch, and Delete via Popconfirm → refetch → drawer closes, the background refresh announced as a status, a new search replacing a running one, a `409` shown as "Added", a blank server error still showing a message, Import offered again after a delete, an earlier import error kept visible, a delete finishing after switching movies leaving the new drawer alone, a delete from page 3 keeping the rating sort and page, two imports in flight each with their own progress, and unknown runtime/rating/date shown as unknown (TMDB and every write are `page.route`-mocked) Also: Undo in the delete notice restoring the movie, bulk delete and bulk refresh of ticked rows (one request, a summary of what happened), a new search clearing the selection, the drawer's Refresh from TMDB showing the new values, picking another matching person, the Director toggle, result posters loading a small TMDB size, and the dialog's TMDB notice and link
+- **Navigation** — sidebar links, 404 page, back-to-dashboard, sidebar collapse, page title and tab title updates with focus moving to the new heading (but not on the first page, even after Stats rewrites `?tab=` or a reload), the 404 heading, navigating away from a crashed page and re-opening the crashed section from its default tab, the keyboard-operable sidebar toggle and `nav` landmark, sidebar collapsed on a tablet-width load, the collapsed logo link's name, Back keeping the scroll position while a nav link opens the new section at the top, sidebar links as a list of links (keyboard, a collapsed link's tooltip on focus, focus kept when the sidebar collapses)
 - **Mobile** — phone viewport shows the bottom nav instead of the sidebar, and its links work (named by their visible label only); a sort on a column hidden by narrowing the window is cleared, also for the export
 - **Stats Page** — all 6 tabs load, charts render, TopN explorer metric switching, tab persistence, Release Year Range slider + Reset, chart PNG download, tab switches that don't remount the page, whole-number count tooltips, a continuous per-year chart with no Unknown point, empty states (empty catalogue, a range with no releases), the year range clamped or reset after a refresh, Top 10 "Oldest" by release date, the Top 10 toolbar at 320 px, rating averages leaving out unrated films, no Unknown radar spoke, a gap-filled average-vote-by-year line that drills down, a co-production counted toward each country
 - **Theme** — default dark, toggle to light, reload persistence, OS changes followed live until a toggle (and ignored after), nothing saved on a first visit, another app's bare `theme` key ignored, the theme painted before React mounts, a first visit on a light-mode OS opening in light, the selected Stats tab readable on the light theme (darker accent)
+- **Reduced motion** — with the OS preference set: `data-motion="reduce"` on the page, Stats Overview showing its final numbers with timers paused, the movie drawer opening with no running animation, and the card hover lift not moving
 - **Filter Persistence** — search filter survives route changes via `sessionStorage`; filters still restore when `localStorage` is blocked, and the app works with all site storage blocked
 - **Edge Cases** — search ignoring accents and surrounding whitespace, filter chips removable by keyboard, named slider handles, a saved genre filter on a catalogue without Genres, runtime 0 treated as unknown, Export CSV's screen-reader hint and filtered filename, Language sorted by its shown name, a row missing Genres/Release Date rendering in every view (table, grid, drawer, Stats tabs), grid-card accessible descriptions, CSV export BOM + guarded header names, combined filters, pagination, sort + filter combo, a failed first load showing the server's reason with no catalogue count (and still naming the page and moving focus on navigation), a first-load 503 retried once, a non-list `/api/movies` response showing the load error (not the crash screen), Clear all dropping the search without waiting for the debounce (Playwright clock)
 - **Drill-down consistency** — clicking a Dashboard rating bar opens exactly the movies it counted (and opening the filters drawer doesn't rewrite the range, nor does moving the other vote handle); a Stats drill-down carries the Release Year Range scope; `?tab=bogus` falls back to Overview; a drill-down never renders the filters saved earlier in the session; a decade drill-down past the data is clamped like a restored range; a decade partly outside the year range lists only the years inside; a 90-minute movie lands in 90–120, not 60–90; the "> 180 min" bar lists every longer movie; an "Unknown" bar has no pointer and doesn't navigate. Bars are located on the canvas via the pointer cursor the chart wrappers set over clickable elements; expected counts come from `/api/movies`, so the tests work on any dataset
@@ -401,7 +410,7 @@ npm run test:server
 npm run test:unit
 ```
 
-84 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too. Playwright ignores `tests/unit/`. Runs in CI after the server tests.
+95 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
 
 ## API
 
@@ -448,7 +457,7 @@ Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cac
 - **Tree-shaken Chart.js** — `src/main.tsx` registers only the specific controllers/elements/scales/plugins actually used, instead of Chart.js's `registerables` (the entire library)
 - **Code splitting** — Movies and Stats are `React.lazy` routes, and the Dashboard's movie drawer loads on first open. antd isn't forced into one vendor chunk, so each route only downloads the antd components it uses (Table, Slider, Drawer, Modal and so on stay out of the landing page). React and Chart.js get their own long-lived vendor chunks, and antd's theme engine plus the components every route uses go in `vendor-antd-core`/`vendor-antd-shell` (see `vite.config.ts`)
 - **Bundle budget** — `npm run check:bundle` (run in CI after the build) fails if the landing page's initial JavaScript (the entry chunk plus everything it statically imports, gzipped) goes over **400 kB**, or if any chunk is over **500 kB** minified. It also fails if a Movies/Stats-only module or a heavy antd component (table, drawer, modal, slider…) lands on the landing page, a named vendor chunk goes missing, chunks import each other in a cycle, or the Movies (200 kB), Stats (60 kB) or movie-drawer (50 kB gzip) first visit grows past its budget. It prints a per-chunk size table (also to the GitHub Actions job summary). It's currently about 362 kB gzip, down from 517 kB
-- **CSS hover lift** — stat cards and grid cards lift on hover with a CSS transform transition (`.lift-on-hover` in `src/index.css`) instead of an animation library
+- **CSS hover lift** — stat cards and grid cards lift on hover with a CSS transform transition (`.lift-on-hover` in `src/index.css`) instead of an animation library; under reduced motion only the shadow and border change
 
 ---
 

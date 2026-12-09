@@ -19,7 +19,7 @@ import {
   Legend,
   Filler,
 } from 'chart.js';
-import ErrorBoundary from './components/ErrorBoundary';
+import AppCrashBoundary from './components/AppCrashBoundary';
 import './index.css';
 import App from './App';
 
@@ -47,11 +47,10 @@ if (!rootElement) throw new Error('Root element not found');
 
 ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
-    {/* Outermost boundary: it sits outside the router, theme and providers, so re-rendering the same
-        tree would just crash again. "Try Again" reloads the page instead, and its promise never
-        settles so the error view stays up until the page unloads (no re-render of the crashed tree). */}
-    <ErrorBoundary onReset={() => { window.location.reload(); return new Promise<never>(() => {}); }}>
+    {/* Outermost boundary, outside the router, theme and providers: plain HTML, and its one action
+        reloads the page (see AppCrashBoundary). */}
+    <AppCrashBoundary>
       <App />
-    </ErrorBoundary>
+    </AppCrashBoundary>
   </React.StrictMode>
 );
