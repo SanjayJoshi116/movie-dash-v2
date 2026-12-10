@@ -8,7 +8,7 @@ A full-stack movie analytics dashboard: a React frontend backed by an Express AP
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6)
 ![Ant Design](https://img.shields.io/badge/Ant%20Design-5.24-1677ff)
 
-**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 222 Playwright (197 E2E + 24 axe accessibility scans + 1 WebKit phone smoke) + 227 server API + 184 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable)
+**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 232 Playwright (207 E2E + 24 axe accessibility scans + 1 WebKit phone smoke) + 227 server API + 222 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable) · actor/country/company/keyword/missing-data filters with any/all matching and live option counts · multi-word search
 
 No hosted demo — this project runs locally against your own CSV dataset. See [Getting Started](#getting-started).
 
@@ -44,7 +44,9 @@ Dashboard, Movies, and Statistics are split into separate pages (`/`, `/movies`,
 
 ### Movies (`/movies`)
 - Table or grid view, toggled with a `Segmented` control — grid shows poster cards (up to 6/row on wide screens) with its own sort dropdown (name, year, rating, runtime), table is the dense sortable list
-- Always-visible search box (name, director, actor, genre, production company/country, release year, language; accents ignored, so `amelie` finds *Amélie*) plus a **Filters** button — clicking it opens a right-side drawer with grouped Category filters (language, genre, director) and Range filters (year, vote average, runtime, box-office revenue), so the page stays uncluttered until you need it. Moving one slider handle never changes the other end, the revenue slider steps by a readable amount from the keyboard, and search ignores leading/trailing spaces
+- Always-visible search box (name, director, actor, genre, production company/country, release year, language; accents ignored, so `amelie` finds *Amélie*). Every word must match, in any field and any order (`nolan 2010`, `tom hanks drama`); text in double quotes (`"star wars"`, curly quotes too) is one phrase. Plus a **Filters** button that opens a right-side drawer: Category filters (language, genre, director, actor, country, company, keyword), a Data quality section (missing poster, director, runtime, rating or release date — rows worth a Refresh from TMDB) and Range filters (year, vote average, runtime, box-office revenue). Multi-valued filters (genre, actor, country, company, keyword) have an **Any / All** switch ("All" = films with every selected value). Each option shows how many films it has with the other filters applied; an option with none is disabled unless already selected. The revenue slider is spread by order of magnitude ($1M, $10M, $100M, $1B evenly spaced) and its handles announce dollar amounts; moving one handle never changes the other end
+- A live count under the chips ("42 of 1,989 movies"), announced to screen readers; the drawer's button reads "Show 42 movies"
+- The view (Table/Grid) and each view's rows per page are remembered in this browser once you change them
 - The Filters button shows a small dot when any filter is active
 - Removable filter chips summarising every active filter, plus a one-click "Clear all", shown directly on the page (no need to open the drawer); each chip's remove button is reachable by keyboard
 - **Filters live in the address**: `/movies?q=nolan&genre=Drama&year=2010-2015&vote=7-10` (only active filters; none = bare `/movies`). Bookmark, reload or open it in a new tab and the same filters apply, even with site storage blocked. Editing filters rewrites the address without adding Back entries; drill-downs open a new entry, so Back returns to the chart. An invalid parameter is ignored, language codes are matched case-insensitively (`lang=EN`), and ranges are clamped to the data (one covering all of it is no filter). Clicking Movies in the navigation while on a filtered Movies page keeps the filters and adds no Back entry
@@ -105,7 +107,7 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | HTTP | Axios |
 | Backend | Express 5 (TypeScript, tsx) |
 | Data | CSV file via csv-parser |
-| Testing | Playwright (197 E2E tests, 24 accessibility scans, 1 WebKit phone smoke test), Node `node:test` via tsx (227 server API tests, 184 frontend unit tests) |
+| Testing | Playwright (207 E2E tests, 24 accessibility scans, 1 WebKit phone smoke test), Node `node:test` via tsx (227 server API tests, 222 frontend unit tests) |
 | Linting | ESLint (typescript-eslint, react-hooks, unused-imports) |
 
 ---
@@ -284,7 +286,7 @@ movie-dash-v2/
 │   ├── smoke.mobile.spec.ts    # Phone smoke test on WebKit (iPhone 13 profile)
 │   ├── e2eTeardown.ts          # Deletes the e2e run's catalogue copy
 │   ├── helpers.ts              # Shared e2e helpers + mutation-guard fixture
-│   ├── unit/                   # Frontend unit tests (node:test, 184 tests)
+│   ├── unit/                   # Frontend unit tests (node:test, 222 tests)
 ├── docs/
 │   ├── screenshots/            # README screenshots
 │   └── audit-findings-2026-10-08.md  # Codebase audit; findings tracked as OpenSpec changes
@@ -315,7 +317,7 @@ movie-dash-v2/
 │   │   ├── AppCrashBoundary.tsx # Outermost error screen: plain HTML, one Reload page button
 │   │   ├── TopBar.tsx          # Catalogue count, refresh indicator, template download, theme toggle (pages render their own heading)
 │   │   ├── DashboardSection.tsx # Title + content wrapper, standardizes Dashboard sections
-│   │   ├── FiltersDrawer.tsx   # Category/range filters, opened via the Filters button
+│   │   ├── FiltersDrawer.tsx   # Category/data-quality/range filters with option counts, opened via the Filters button
 │   │   ├── RangeSlider.tsx     # Range slider that applies on release (filters drawer, Stats year range)
 │   │   ├── ActiveFilters.tsx   # Removable filter chips + "Clear all"
 │   │   ├── LoadingError.tsx    # Shared skeleton-loading / error alert wrapper for page bodies (Dashboard, Movies, Stats)
@@ -337,6 +339,9 @@ movie-dash-v2/
 │   │   ├── dashboardData.ts    # computeDashboard(movies, today): every Dashboard figure; Last Added and the random pick
 │   │   ├── statsHelpers.ts     # groupByField, topNWithOther, chart bucket helpers, parseRevenue, formatRevenue
 │   │   ├── filterChips.ts      # buildFilterChips, isFiltersActive — shared by the Filters button and chips row
+│   │   ├── filterFacets.ts     # LIST_FACETS/RANGE_FACETS — every Movies filter declared once
+│   │   ├── filterMovies.ts     # filterMovies() + countFacetOptions() — the Movies predicate and drawer counts
+│   │   ├── preferences.ts      # readPref/writePref — remembered view and page sizes (localStorage)
 │   │   ├── formatDate.ts       # formatDateDDMMYYYY — release dates rendered as DD-MM-YYYY
 │   │   ├── exportCsv.ts        # moviesToCsv() + download: on-screen order, all catalogue columns, formula-safe, UTF-8 BOM
 │   │   ├── posterSize.ts       # posterSrc(): TMDB poster size + 2x srcset for the displayed width
@@ -345,6 +350,7 @@ movie-dash-v2/
 │   │   ├── movieNumbers.ts     # movieNumbers(): every numeric column parsed once per row, null = unknown
 │   │   ├── path.ts             # normalizePath — trailing-slash-safe nav highlighting
 │   │   ├── search.ts           # SEARCHABLE_FIELDS + matchesSearch() — Movies search (shared with e2e)
+│   │   ├── searchTokens.ts     # foldForSearch + searchTokens — search words/phrases (no language table)
 │   │   ├── slugify.ts          # Chart title → PNG file name
 │   │   └── languages.ts        # ISO code → display name
 │   ├── hooks/
@@ -363,13 +369,14 @@ movie-dash-v2/
 
 ## E2E Testing
 
-Playwright tests cover the full user journey across 15 suites (197 tests):
+Playwright tests cover the full user journey across 16 suites (207 tests):
 
 - **Dashboard** — layout, highlight cards (click-to-drawer), CTA navigation to Movies/Stats, Total Box Office stat click-to-tab, empty-catalogue state, a click well above a release-trend point still drilling down to that year, no legend on the single-series rating chart, Top Rated matching Stats › Explore Highest Rated (vote-count minimum), a failed movie-details download keeping the page up, retrying on the next click and offering a page reload, a drawer crash shown as the error view (not as a failed download), unknown revenue/ratings not shown as real values, accessible names on cards, Recent Releases as a list of buttons, h4 section headings, Recent Releases' empty message when no movie has a date, every stat card opening its Stats tab (click and keyboard), future-dated films kept out of Newest/Recent but counted in Total Movies, Most Voted by vote count, Last Added with and without an added date, the random pick (only qualifying film, a second press changes it, hidden when nothing qualifies), a failed route download recovering on Try Again (without waiting for the catalogue) and Try Again waiting for the catalogue reload after a crash, sections in order, Total Movies emphasised, a genre slice drilling down and the Other slice not clickable
 - **Movies** — layout, table/grid toggle, drawer from row and card, search, filters drawer (open/close, language/genre filters), empty state, clear/reset, active-filter dot indicator, sorting, pagination, page size, CSV export
 - **Movies Grid View** — poster image renders (real or fallback), card keyboard-activatable (Enter), grid pagination page-size changer
 - **Movies Grid Sort** — every grid sort option orders the cards as expected (mocked catalogue)
-- **Movies Advanced Filters** — director, runtime and revenue filters narrowing mocked rows to exact counts (unknown runtime/revenue excluded), revenue keyboard step of 1/100 of the span, a year-slider drag applied once on release, the language picker found by typing its name
+- **Movies Advanced Filters** — director, runtime and revenue filters narrowing mocked rows to exact counts (unknown runtime/revenue excluded), a year-slider drag applied once on release, the language picker found by typing its name, the actor/country/company/keyword and missing-data filters, Any/All matching (the toggle disabled until something is selected), option counts with a selected dead option still removable, the log-scale revenue slider announcing dollars
+- **Movies view and page size are remembered** — Table/Grid and each view's page size survive a reload once chosen; the phone default (Grid) applies only while nothing is saved
 - **Movies Add & Delete** — Add Movie search → import → "Added" → refetch, and Delete via Popconfirm → refetch → drawer closes, the background refresh announced as a status, a new search replacing a running one, a `409` shown as "Added", a blank server error still showing a message, Import offered again after a delete, an earlier import error kept visible, a delete finishing after switching movies leaving the new drawer alone, a delete from page 3 keeping the rating sort and page, two imports in flight each with their own progress, and unknown runtime/rating/date shown as unknown (TMDB and every write are `page.route`-mocked) Also: Undo in the delete notice restoring the movie, bulk delete and bulk refresh of ticked rows (one request, a summary of what happened), a new search clearing the selection, the drawer's Refresh from TMDB showing the new values, picking another matching person, the Director toggle, result posters loading a small TMDB size, and the dialog's TMDB notice and link
 - **Navigation** — sidebar links, 404 page, back-to-dashboard, sidebar collapse, page title and tab title updates with focus moving to the new heading (but not on the first page, even after Stats rewrites `?tab=` or a reload), the 404 heading, navigating away from a crashed page and re-opening the crashed section from its default tab, the keyboard-operable sidebar toggle and `nav` landmark, sidebar collapsed on a tablet-width load, the collapsed logo link's name, Back keeping the scroll position while a nav link opens the new section at the top, sidebar links as a list of links (keyboard, a collapsed link's tooltip on focus, focus kept when the sidebar collapses)
 - **Mobile** — phone viewport shows the bottom nav instead of the sidebar, and its links work (named by their visible label only); a sort on a column hidden by narrowing the window is cleared, also for the export
@@ -419,7 +426,7 @@ npm run test:server
 npm run test:unit
 ```
 
-184 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`), the stat value colours (`statAccents.test.ts`: every accent and its light-theme shade at 4.5:1 or more, plain and on the hero tint), the Dashboard figures (`dashboardData.test.ts`: unknown values, Most Voted, future dates, the trend end, Last Added and the random pick) and the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
+222 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`), the stat value colours (`statAccents.test.ts`: every accent and its light-theme shade at 4.5:1 or more, plain and on the hero tint), the Dashboard figures (`dashboardData.test.ts`: unknown values, Most Voted, future dates, the trend end, Last Added and the random pick) the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check), the Movies predicate (`filterMovies.test.ts`: every filter, Any/All, option counts, and each rating/vote/runtime bucket equal to its drill-down's list), multi-word and quoted search (`search.test.ts`) and the log-scale revenue slider (`filterSpans.test.ts`). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
 
 ## API
 

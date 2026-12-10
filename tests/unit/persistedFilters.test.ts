@@ -18,8 +18,14 @@ test('sanitizeFilters: valid fields are kept', () => {
   const saved: FilterState = {
     search: 'nolan',
     languages: ['en'],
-    genres: ['Drama'],
+    genres: ['Drama', 'Crime'],
     directors: ['Christopher Nolan'],
+    actors: ['Tom Hanks'],
+    countries: ['Japan'],
+    companies: ['Pixar'],
+    keywords: ['heist'],
+    missing: ['poster', 'rating'],
+    matchAll: ['genres'],
     yearRange: [2000, 2010],
     voteRange: [7, 10],
     runtimeRange: null,
@@ -44,6 +50,22 @@ test('sanitizeFilters: each bad field falls back on its own', () => {
 
 test('sanitizeFilters: missing fields take the defaults', () => {
   assert.deepEqual(sanitizeFilters({ search: 'x' }, DEFAULTS), { ...DEFAULTS, search: 'x' });
+});
+
+test('sanitizeFilters: filters saved before the new list filters restore with them at their defaults', () => {
+  const old = { search: '', languages: ['en'], genres: ['Drama'], directors: [], yearRange: [2000, 2010], voteRange: null, runtimeRange: null, revenueRange: null };
+  assert.deepEqual(sanitizeFilters(old, DEFAULTS), { ...DEFAULTS, languages: ['en'], genres: ['Drama'], yearRange: [2000, 2010] });
+});
+
+test('sanitizeFilters: unknown missing-data options are dropped', () => {
+  assert.deepEqual(sanitizeFilters({ missing: ['poster', 'banana', 3] }, DEFAULTS).missing, []);
+  assert.deepEqual(sanitizeFilters({ missing: ['poster', 'banana'] }, DEFAULTS).missing, ['poster']);
+});
+
+test('sanitizeFilters: "all" mode only for multi-valued filters with a selection', () => {
+  const result = sanitizeFilters({ genres: ['Drama'], directors: ['X'], matchAll: ['genres', 'directors', 'actors', 'bogus'] }, DEFAULTS);
+  assert.deepEqual(result.matchAll, ['genres']);
+  assert.deepEqual(sanitizeFilters({ matchAll: 'genres' }, DEFAULTS).matchAll, []);
 });
 
 test('clampFiltersToSpans: nothing to clamp returns the same object', () => {
@@ -72,4 +94,10 @@ test('clampFiltersToSpans: a range with no overlap stays (its chip stays visible
 test('clampFiltersToSpans: vote ranges are never clamped', () => {
   const filters = { ...DEFAULTS, voteRange: [2, 3.999] as [number, number] };
   assert.equal(clampFiltersToSpans(filters, SPANS), filters);
+});
+
+test('sanitizeFilters: repeated list values are kept once', () => {
+  const restored = sanitizeFilters({ ...DEFAULT_FILTERS, genres: ['Drama', 'Drama', 'Crime'], languages: ['en', 'en'] }, DEFAULT_FILTERS);
+  assert.deepEqual(restored.genres, ['Drama', 'Crime']);
+  assert.deepEqual(restored.languages, ['en']);
 });

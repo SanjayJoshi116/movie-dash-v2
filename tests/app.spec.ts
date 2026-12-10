@@ -45,6 +45,7 @@ import { voteColor } from '../src/utils/vote';
 import { slugify } from '../src/utils/slugify';
 import { formatRevenue, countIntoBuckets, parseVote, splitNames, type Bucket } from '../src/utils/statsHelpers';
 import { RATING_BUCKETS, VOTE_BUCKETS } from '../src/utils/chartBuckets';
+import { logScale } from '../src/utils/filterSpans';
 
 /** Asserts the first two `names` are in localeCompare order (dir 1 = A–Z, -1 = Z–A), compared in the browser. */
 async function expectFirstTwoOrdered(page: Page, names: Locator, dir: 1 | -1) {
@@ -604,6 +605,54 @@ test.describe('Movies', () => {
     await expect(page.locator('.ant-table-row .movie-name-button', { hasText: target.Name }).first()).toBeVisible();
   });
 
+  test('a multi-word search matches each word in any field; quotes keep a phrase together', async ({ page }) => {
+    const rows = [
+      makeMovie(1, { Name: 'Inception', Director: 'Christopher Nolan', 'Release Year': '2010', Genres: 'Science Fiction' }),
+      makeMovie(2, { Name: 'The Dark Knight', Director: 'Christopher Nolan', 'Release Year': '2008' }),
+      makeMovie(3, { Name: 'Star Wars', 'Release Year': '1977' }),
+      makeMovie(4, { Name: 'A Star Is Born', Genres: 'Wars, Drama', 'Release Year': '2018' }),
+    ];
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    await waitForTable(page);
+
+    await searchBox(page).fill('nolan 2010');
+    await expectTotal(page, searchMatchCount(rows, 'nolan 2010'));
+    await expect(page.locator('.ant-table-row .movie-name-button', { hasText: 'Inception' })).toBeVisible();
+    await expectTotal(page, 1);
+
+    await searchBox(page).fill('star wars');
+    await expectTotal(page, 2);
+    await searchBox(page).fill('"star wars"');
+    await expectTotal(page, 1);
+    await expect(page.locator('.ant-table-row .movie-name-button', { hasText: 'Star Wars' })).toBeVisible();
+  });
+
+  test('the result count follows the search and filters, and the drawer button names it', async ({ page }) => {
+    const rows = [
+      makeMovie(1, { Genres: 'Drama' }),
+      makeMovie(2, { Genres: 'Drama' }),
+      makeMovie(3, { Genres: 'Comedy' }),
+    ];
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    await waitForTable(page);
+    const count = page.getByRole('status').filter({ hasText: /movies?$/ });
+    await expect(count).toHaveText('3 movies');
+
+    await openFiltersDrawer(page);
+    await expect(page.getByRole('button', { name: 'Show 3 movies' })).toBeVisible();
+    await selectInDrawer(page, 'Genre', 'Comedy');
+    await expect(page.getByRole('button', { name: 'Show 1 movie' })).toBeVisible();
+    await page.getByRole('button', { name: 'Show 1 movie' }).click();
+    await expect(page.locator('.ant-drawer-open')).toHaveCount(0);
+    await expect(count).toHaveText('1 of 3 movies');
+
+    await page.getByRole('button', { name: 'Remove Genre: Comedy' }).click();
+    await searchBox(page).fill('Mock Movie 0');
+    await expect(count).toHaveText('3 of 3 movies');
+  });
+
   test('search with no match shows empty state', async ({ page }) => {
     await searchBox(page).fill('ZZZNOMATCH999QQQ');
     await expect(page.getByText('No movies match your filters')).toBeVisible();
@@ -739,6 +788,36 @@ test.describe('Movies', () => {
 
 // ── Movies — Grid View ──────────────────────────────────────────────────────
 
+test.describe('Movies view and page size are remembered', () => {
+  test('a chosen grid view and a table page size survive a reload', async ({ page }) => {
+    await mockMovies(page, Array.from({ length: 30 }, (_, i) => makeMovie(i + 1)));
+    await page.goto('/movies');
+    await waitForTable(page);
+    await setPageSize(page, 20);
+    await expect(page.locator('.ant-table-row')).toHaveCount(20);
+    await page.reload();
+    await waitForTable(page);
+    await expect(page.locator('.ant-table-row')).toHaveCount(20);
+
+    await page.getByText('Grid', { exact: true }).click();
+    await expect(movieCards(page).first()).toBeVisible();
+    await page.goto('/');
+    await page.goto('/movies');
+    await expect(movieCards(page).first()).toBeVisible();
+    await expect(page.locator('.ant-table')).toHaveCount(0);
+  });
+
+  test('with storage blocked the view still switches', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+    });
+    await page.goto('/movies');
+    await waitForTable(page);
+    await page.getByText('Grid', { exact: true }).click();
+    await expect(movieCards(page).first()).toBeVisible();
+  });
+});
+
 test.describe('Movies Grid View', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/movies');
@@ -857,6 +936,123 @@ test.describe('Movies Advanced Filters', () => {
     await expectTotal(page, 4);
   });
 
+  test('actor filter lists exactly the films with that actor', async ({ page }) => {
+    const rows = [
+      makeMovie(1, { 'Actors/Actresses': 'Tom Hanks, Meg Ryan' }),
+      makeMovie(2, { 'Actors/Actresses': 'Tom Hanks' }),
+      makeMovie(3, { 'Actors/Actresses': 'Meg Ryan' }),
+      makeMovie(4),
+    ];
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    await waitForTable(page);
+    await openFiltersDrawer(page);
+    await selectInDrawer(page, 'Actor', 'Tom Hanks');
+    await closeFiltersDrawer(page);
+
+    await expect(filterChip(page, 'Actor: Tom Hanks')).toBeVisible();
+    await expectTotal(page, rows.filter((m) => splitNames(m['Actors/Actresses']).includes('Tom Hanks')).length);
+  });
+
+  test('genres match any selected value by default, every one in "all" mode', async ({ page }) => {
+    // Two drawer visits, two picks and two mode switches: up to 30 s under a loaded parallel run.
+    test.slow();
+    await mockMovies(page, [
+      makeMovie(1, { Genres: 'Action, Comedy' }),
+      makeMovie(2, { Genres: 'Action' }),
+      makeMovie(3, { Genres: 'Comedy' }),
+      makeMovie(4, { Genres: 'Drama' }),
+    ]);
+    await page.goto('/movies');
+    await waitForTable(page);
+    await openFiltersDrawer(page);
+    // No selection, no mode: the toggle can't be switched yet.
+    await expect(page.getByLabel('Genre match').getByRole('radio', { name: 'All' })).toBeDisabled();
+    await selectInDrawer(page, 'Genre', 'Action');
+    await expect(page.getByLabel('Genre match').getByRole('radio', { name: 'All' })).toBeEnabled();
+    await selectInDrawer(page, 'Genre', 'Comedy');
+    await expect(page).toHaveURL(/[?&]genre=Action&genre=Comedy(&|$)/);
+    await page.getByLabel('Genre match').getByText('All', { exact: true }).click();
+    await closeFiltersDrawer(page);
+
+    await expect(filterChip(page, 'Genre (all of): Action')).toBeVisible();
+    await expect(filterChip(page, 'Genre (all of): Comedy')).toBeVisible();
+    await expect(page).toHaveURL(/[?&]all=genre(&|$)/);
+    await expectTotal(page, 1);
+
+    // Back to "any": the films with either genre.
+    await openFiltersDrawer(page);
+    await page.getByLabel('Genre match').getByText('Any', { exact: true }).click();
+    await closeFiltersDrawer(page);
+    await expect(filterChip(page, 'Genre: Action')).toBeVisible();
+    await expectTotal(page, 3);
+  });
+
+  test('options show their counts; a dead one is disabled, a selected dead one stays removable', async ({ page }) => {
+    // Three drawer round trips plus two dropdowns: 15–23 s alone, so a loaded parallel run overran
+    // the 30 s default (4 of 4 repeats).
+    test.slow();
+    await mockMovies(page, [
+      makeMovie(1, { Genres: 'Action' }),
+      makeMovie(2, { Genres: 'Action, Western' }),
+      makeMovie(3, { Genres: 'Drama' }),
+    ]);
+    await page.goto('/movies');
+    await waitForTable(page);
+    await openFiltersDrawer(page);
+    const option = (title: string) => openDropdown(page).locator(`.ant-select-item-option[title="${title}"]`);
+
+    // Western picked, then a search for a film without it (a dead option can't be picked, so the
+    // search makes it dead): Western has no film but stays selected and removable.
+    await selectInDrawer(page, 'Genre', 'Western');
+    await closeFiltersDrawer(page);
+    await searchBox(page).fill('Mock Movie 03');
+    // No rows → antd hides the pagination, so read the result count line.
+    await expect(page.getByRole('status').filter({ hasText: /movies?$/ })).toHaveText('0 of 3 movies');
+    await openFiltersDrawer(page);
+    await page.getByRole('combobox', { name: 'Genre' }).click();
+    await expect(option('Western')).toContainText('(0)');
+    await expect(option('Western')).not.toHaveClass(/ant-select-item-option-disabled/);
+    await page.keyboard.press('Escape');
+    await expect(openDropdown(page)).toHaveCount(0);
+    await closeFiltersDrawer(page);
+    await expect(filterChip(page, 'Genre: Western')).toBeVisible();
+
+    // Western removed: with the search (Movie 03, a Drama) it is now a dead option, Drama shows its film.
+    await page.getByRole('button', { name: 'Remove Genre: Western' }).click();
+    await expectTotal(page, 1);
+    await openFiltersDrawer(page);
+    await page.getByRole('combobox', { name: 'Genre' }).click();
+    await expect(option('Drama')).toContainText('(1)');
+    await expect(option('Western')).toContainText('(0)');
+    await expect(option('Western')).toHaveClass(/ant-select-item-option-disabled/);
+    await page.keyboard.press('Escape');
+  });
+
+  test('missing-data filter lists the films missing a poster or a rating', async ({ page }) => {
+    // Two drawer visits with a pick each: up to 28 s under a loaded parallel run.
+    test.slow();
+    const poster = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+    await mockMovies(page, [
+      makeMovie(1, { 'Poster URL': poster, 'Vote Average': '7.0' }),
+      makeMovie(2, { 'Poster URL': '', 'Vote Average': '6.5' }),
+      makeMovie(3, { 'Poster URL': poster, 'Vote Average': '0' }),
+    ]);
+    await page.goto('/movies');
+    await waitForTable(page);
+    await openFiltersDrawer(page);
+    await selectInDrawer(page, 'Missing data', 'Poster');
+    await closeFiltersDrawer(page);
+    await expect(filterChip(page, 'Missing: Poster')).toBeVisible();
+    await expectTotal(page, 1);
+
+    await openFiltersDrawer(page);
+    await selectInDrawer(page, 'Missing data', 'Rating');
+    await closeFiltersDrawer(page);
+    await expect(filterChip(page, 'Missing: Rating')).toBeVisible();
+    await expectTotal(page, 2);
+  });
+
   test('runtime range slider narrows to the movies inside its bounds', async ({ page }) => {
     const rows = rangeRows();
     await mockMovies(page, rows);
@@ -941,9 +1137,14 @@ test.describe('Movies Advanced Filters', () => {
     await expect(handles).toHaveCount(2);
     await handles.first().focus();
     await page.keyboard.press('ArrowRight');
-    // The chip rounds to $x.xM, so take the exact committed bounds from the handles.
-    const [lo, hi] = await handles.evaluateAll((els) => els.map((el) => Number(el.getAttribute('aria-valuenow'))));
+    // $1M–$11M spans ten times $1M, so the track is order-of-magnitude: its handles report positions.
+    // One step right moves the lower bound to the track's first position; the upper stays the max.
+    const revenues = rows.map((m) => Number(m['Box Office Revenue'])).filter((r) => r > 0);
+    const scale = logScale(Math.min(...revenues), Math.max(...revenues));
+    expect(scale, 'precondition: a log track').not.toBeNull();
+    const [lo, hi] = [scale!.fromSlider(1), Math.max(...revenues)];
     expect(hi).toBeGreaterThan(lo);
+    await expect(handles.first()).toHaveAttribute('aria-valuetext', formatRevenue(lo));
     await closeFiltersDrawer(page);
 
     await expect(filterChip(page, 'Revenue:')).toHaveText(`Revenue: ${formatRevenue(lo)}–${formatRevenue(hi)}`);
@@ -965,8 +1166,9 @@ test.describe('Movies Advanced Filters', () => {
     await handle.focus();
     await page.keyboard.press('ArrowRight');
     await closeFiltersDrawer(page);
-    // Span $1M–$2.8B → step $20M (1/100 of the span, rounded), not $1.
-    await expect(filterChip(page, 'Revenue:')).toContainText('Revenue: $21.0M–$2.8B');
+    // Span $1M–$2.8B on an order-of-magnitude track: one step multiplies by ~8 %, so $1M → $1.1M
+    // (not $1, and not tens of millions).
+    await expect(filterChip(page, 'Revenue:')).toContainText('Revenue: $1.1M–$2.8B');
     await expectTotal(page, 2);
   });
 });
@@ -2626,6 +2828,35 @@ test.describe('Filters in the address', () => {
     await waitForTable(page);
     await expect(filterChip(page, 'Genre: Comedy')).toBeVisible();
     await expectTotal(page, 5);
+  });
+
+  test('a bookmark with the new filters and an "all" mode reopens with the same chips', async ({ page }) => {
+    const mixed = [
+      makeMovie(1, { Genres: 'Action, Comedy', 'Actors/Actresses': 'Tom Hanks' }),
+      makeMovie(2, { Genres: 'Action', 'Actors/Actresses': 'Tom Hanks' }),
+      makeMovie(3, { Genres: 'Action, Comedy', 'Actors/Actresses': 'Meg Ryan' }),
+    ];
+    await mockMovies(page, mixed);
+    await page.goto('/');
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto('/movies?genre=Action&genre=Comedy&actor=Tom+Hanks&missing=poster&all=genre');
+    await waitForTable(page);
+    await expect(filterChip(page, 'Genre (all of): Action')).toBeVisible();
+    await expect(filterChip(page, 'Genre (all of): Comedy')).toBeVisible();
+    await expect(filterChip(page, 'Actor: Tom Hanks')).toBeVisible();
+    await expect(filterChip(page, 'Missing: Poster')).toBeVisible();
+    await expectTotal(page, 1);
+    await expect(page).toHaveURL(hasParam('all', 'genre'));
+  });
+
+  test('an address from before the new filters keeps its form and meaning', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?genre=Drama&year=2001-2005');
+    await waitForTable(page);
+    await expect(filterChip(page, 'Genre: Drama')).toBeVisible();
+    await expect(filterChip(page, 'Year: 2001–2005')).toBeVisible();
+    await expectTotal(page, 3);
+    await expect(page).toHaveURL(/\/movies\?genre=Drama&year=2001-2005$/);
   });
 
   test('a bare /movies in a fresh session has no filters and no parameters', async ({ page }) => {

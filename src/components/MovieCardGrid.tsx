@@ -10,6 +10,8 @@ import { voteColor } from '../utils/vote';
 import { useTheme } from '../contexts/ThemeContext';
 import { splitNames } from '../utils/statsHelpers';
 import { movieNumbers, compareByNumber } from '../utils/movieNumbers';
+import { PREF_KEYS } from '../utils/preferences';
+import { usePageSizePref } from '../hooks/usePageSizePref';
 
 interface MovieCardGridProps {
   movies: Movie[];
@@ -68,11 +70,14 @@ function cardWidth(screens: Partial<Record<'sm' | 'md' | 'lg' | 'xl', boolean>>)
   return 540;
 }
 
+const PAGE_SIZE_OPTIONS = ['12', '24', '48', '96'] as const;
+
 const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filtersKey, onDisplayedChange }) => {
   const { isDark } = useTheme();
   const screens = Grid.useBreakpoint();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(12);
+  // The last page size chosen in this browser (`PREF_KEYS.gridPageSize`), else 12.
+  const [pageSize, setPageSize] = usePageSizePref(PREF_KEYS.gridPageSize, PAGE_SIZE_OPTIONS, 12);
   const [sortKey, setSortKey] = useState<SortKey>('default');
 
   const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
@@ -203,10 +208,13 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
         pageSize={pageSize}
         total={movies.length}
         showSizeChanger={screens.sm}
-        pageSizeOptions={['12', '24', '48', '96']}
+        pageSizeOptions={[...PAGE_SIZE_OPTIONS]}
         showTotal={screens.sm ? (total, range) => `${range[0]}–${range[1]} of ${total} movies` : undefined}
         simple={!screens.sm}
-        onChange={(p, ps) => { setPage(p); setPageSize(ps); }}
+        onChange={(p, ps) => {
+          setPage(p);
+          setPageSize(ps);
+        }}
       />
     </div>
     </>

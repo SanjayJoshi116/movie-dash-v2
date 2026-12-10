@@ -14,17 +14,21 @@ import MovieCardGrid from '../components/MovieCardGrid';
 import MovieDrawer from '../components/MovieDrawer';
 import AddMovieModal from '../components/AddMovieModal';
 import LoadingError from '../components/LoadingError';
-import { splitNames } from '../utils/statsHelpers';
-import { movieNumbers } from '../utils/movieNumbers';
-import { isFiltersActive } from '../utils/filterChips';
+import { formatMovieCount, isFiltersActive } from '../utils/filterChips';
 import { exportMoviesToCsv } from '../utils/exportCsv';
-import { matchesSearch } from '../utils/search';
+import { filterMovies } from '../utils/filterMovies';
 import { computeFilterSpans, clampFiltersToSpans } from '../utils/filterSpans';
-import { DEFAULT_FILTERS, type Movie } from '../types/movie';
+import { DEFAULT_FILTERS, type FilterState, type Movie } from '../types/movie';
 import PageTitle from '../components/PageTitle';
+import { useTheme } from '../contexts/ThemeContext';
+import { THEME } from '../theme/tokens';
+import { PREF_KEYS, readPref, writePref } from '../utils/preferences';
 import { serverErrorMessage } from '../utils/httpError';
 
 const { Text } = Typography;
+
+const VIEWS = ['table', 'grid'] as const;
+type View = (typeof VIEWS)[number];
 
 // Blank (or whitespace-only) search = no search, applied at once.
 const isEmptySearch = (v: string) => v.trim() === '';
@@ -47,6 +51,7 @@ const CATALOGUE_FILE_HINT = 'Downloads src/movies.csv exactly as stored, every r
 const Movies: React.FC = () => {
   const { movies, loading, error, refetch } = useMovies();
   const screens = Grid.useBreakpoint();
+  const { isDark } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   // The filters the address carries (a drill-down, a bookmark, a reload) are the page's initial
@@ -55,8 +60,10 @@ const Movies: React.FC = () => {
   const [initialAddressFilters] = useState(() => filtersFromAddress(location.search, DEFAULT_FILTERS));
   const [filters, setFilters] = usePersistedFilters(DEFAULT_FILTERS, initialAddressFilters);
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
-  const [view, setView] = useState<'table' | 'grid'>('table');
-  const [viewDefaulted, setViewDefaulted] = useState(false);
+  // The view chosen last in this browser; until the user picks one, phones get the grid (below).
+  const [savedView] = useState(() => readPref(PREF_KEYS.moviesView, VIEWS));
+  const [view, setView] = useState<View>(savedView ?? 'table');
+  const [viewDefaulted, setViewDefaulted] = useState(savedView !== null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [addMovieOpen, setAddMovieOpen] = useState(false);
   // Table rows ticked for a bulk action; the per-movie outcome of the last one.
@@ -90,6 +97,10 @@ const Movies: React.FC = () => {
   const searchTerm = debouncedSearch.trim();
   // Changes whenever the effective filters do (debounced search) — the views reset to page 1 on it.
   const filtersKey = useMemo(() => JSON.stringify({ ...filters, search: searchTerm }), [filters, searchTerm]);
+  // The filters the list applies: a new object only when `filtersKey` changes, so typing doesn't
+  // refilter on each keystroke and a new filter field needs no extra dependency.
+  const appliedFilters = useMemo(() => JSON.parse(filtersKey) as FilterState, [filtersKey]);
+  const resultsFiltered = isFiltersActive(appliedFilters);
   const filtersActive = isFiltersActive(filters);
 
   // The address always shows the filters (`filters-in-url`), with the debounced search, so it can be
@@ -173,75 +184,16 @@ const Movies: React.FC = () => {
     finishBulk({ type: 'success', message: `Deleted ${selected.length} ${selected.length === 1 ? 'movie' : 'movies'}.` });
   };
 
-  const filteredMovies = useMemo<Movie[]>(() => {
-    return movies.filter((movie) => {
-      // Text search
-      if (searchTerm && !matchesSearch(movie, searchTerm)) return false;
+  const filteredMovies = useMemo<Movie[]>(
+    () => filterMovies(movies, appliedFilters, appliedFilters.search),
+    [movies, appliedFilters],
+  );
 
-      // Language filter
-      if (filters.languages.length > 0 && !filters.languages.includes(movie.Language)) {
-        return false;
-      }
-
-      // Genre filter
-      if (filters.genres.length > 0) {
-        const movieGenres = splitNames(movie.Genres);
-        const hasMatch = filters.genres.some(selected => movieGenres.includes(selected));
-        if (!hasMatch) return false;
-      }
-
-      // Director filter
-      if (filters.directors.length > 0 && !filters.directors.includes(movie.Director)) {
-        return false;
-      }
-
-      // Range filters: an unknown value (null — no year, unrated vote 0, runtime/revenue ≤ 0)
-      // never matches an active range.
-      const { year, vote, runtime, revenue } = movieNumbers(movie);
-
-      // Year range filter
-      if (filters.yearRange !== null) {
-        if (year === null || year < filters.yearRange[0] || year > filters.yearRange[1]) {
-          return false;
-        }
-      }
-
-      // Vote range filter — 0 means unrated (charts skip it too), so it never matches a range
-      if (filters.voteRange !== null) {
-        if (vote === null || vote < filters.voteRange[0] || vote > filters.voteRange[1]) {
-          return false;
-        }
-      }
-
-      // Runtime range filter — 0/blank means unknown (TMDB stores a missing runtime as 0), so like
-      // an unrated vote it never matches a range
-      if (filters.runtimeRange !== null) {
-        if (runtime === null || runtime < filters.runtimeRange[0] || runtime > filters.runtimeRange[1]) {
-          return false;
-        }
-      }
-
-      // Revenue range filter — 0/blank means unknown (most of the dataset), so like a missing
-      // runtime it's excluded while the filter is active rather than passing a range from $0
-      if (filters.revenueRange !== null) {
-        if (revenue === null || revenue < filters.revenueRange[0] || revenue > filters.revenueRange[1]) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [
-    searchTerm,
-    filters.languages,
-    filters.genres,
-    filters.directors,
-    filters.yearRange,
-    filters.voteRange,
-    filters.runtimeRange,
-    filters.revenueRange,
-    movies,
-  ]);
+  // "42 of 1,989 movies" while a search/filter applies (the debounced search, like the rows and the
+  // export filename), else "1,989 movies".
+  const countLabel = resultsFiltered
+    ? `${filteredMovies.length.toLocaleString('en-US')} of ${formatMovieCount(movies.length)}`
+    : formatMovieCount(movies.length);
 
   return (
     <div style={{ padding: 24 }}>
@@ -276,7 +228,8 @@ const Movies: React.FC = () => {
           style={{ maxWidth: 360, flex: '1 1 240px' }}
         />
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-          <Badge dot={filtersActive} offset={[-6, 6]} color="#38bdf8">
+          {/* Accent text colour: 3:1+ against the toolbar on both themes (`themeTokens.test.ts`). */}
+          <Badge dot={filtersActive} offset={[-6, 6]} color={THEME[isDark ? 'dark' : 'light'].accentText}>
             {/* The badge dot is colour-only — say it in the accessible name too. */}
             <Button icon={<FilterOutlined />} onClick={() => setFiltersOpen(true)} aria-label={filtersActive ? 'Filters, active' : 'Filters'}>
               Filters
@@ -303,7 +256,8 @@ const Movies: React.FC = () => {
           <Segmented
             value={view}
             onChange={(val) => {
-              setView(val as 'table' | 'grid');
+              setView(val as View);
+              writePref(PREF_KEYS.moviesView, val as View);
               // The grid has no checkboxes, so a selection there would be invisible.
               setSelectedIds([]);
             }}
@@ -323,8 +277,7 @@ const Movies: React.FC = () => {
                 const rows = displayedRef.current;
                 // Sorting alone isn't filtering: without a search/filter the rows are the full set.
                 // Use the debounced search, like the rows, so the name can't run ahead of them.
-                const filtered = isFiltersActive({ ...filters, search: searchTerm });
-                exportMoviesToCsv(rows, `${filtered ? 'movies-filtered' : 'movies'}-${rows.length}.csv`);
+                exportMoviesToCsv(rows, `${resultsFiltered ? 'movies-filtered' : 'movies'}-${rows.length}.csv`);
               }}
             >
               Export CSV
@@ -355,9 +308,16 @@ const Movies: React.FC = () => {
 
       <ActiveFilters filters={filters} onChange={setFilters} onClearAll={() => setFilters(DEFAULT_FILTERS)} />
 
+      {/* Stays mounted, so screen readers announce each new count (polite, after the search applies). */}
+      <div role="status" style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 12 }}>
+        {countLabel}
+      </div>
+
       <FiltersDrawer
         movies={movies}
         filters={filters}
+        searchTerm={searchTerm}
+        resultCount={filteredMovies.length}
         onChange={setFilters}
         open={filtersOpen}
         onClose={() => setFiltersOpen(false)}

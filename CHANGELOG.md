@@ -5,6 +5,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-10
+
+IDEAS.md Batch G (reviewed 2026-12-10): OpenSpec changes `movies-filter-facets`, `movies-search-feedback` and `movies-revenue-and-view`, implemented, reviewed (`/simplify`, `/code-review` high: B266–B272, `/security-review`: no findings) and tested; all three were archived 2026-12-10, their delta specs synced into `movie-browsing` and `accessible-ui`.
+
+### Added
+- **More ways to filter the Movies list** (`movies-filter-facets`).
+  - New filters in the Filters drawer: Actor, Country, Company and Keyword (every name in those columns, co-productions counted for each country), and a "Data quality" section with Missing data (poster, director, runtime, rating, release date) to find rows worth a "Refresh from TMDB".
+  - Genre, Actor, Country, Company and Keyword each have an Any / All switch: "All" lists only films with every selected value ("Action and Comedy"). The chips say "(all of)".
+  - Every option shows how many films it would list with the other filters applied; an option that would list none is disabled unless it is already selected.
+  - The address carries the new filters (`actor`, `country`, `company`, `keyword`, `missing`, `all`); older bookmarks open exactly as before.
+- **The Movies page remembers your view and page size** (`movies-revenue-and-view`): Table/Grid and each view's rows per page are kept in this browser once you change them; until then phones still open the grid.
+- **The Movies page says how many films match** (`movies-search-feedback`): "42 of 1,989 movies" under the filter chips, announced politely to screen readers, and the Filters drawer's button reads "Show 42 movies" while you filter.
+
+### Changed
+- **The revenue filter can be aimed** (`movies-revenue-and-view`): its slider is spread by order of magnitude ($1M, $10M, $100M, $1B evenly spaced), so "$10M–$100M" is about a third of the track instead of 3 %; moved bounds round to two significant figures, the ends are still the data's exact span, and the handles announce dollar amounts. A key press now moves about 8 % ($1M → $1.1M) instead of a hundredth of the span.
+- The Dashboard's Movies card reads "Search and filter every movie" (there is no compare feature), and the Filters "active" dot uses the theme's accent text colour, visible on the light theme (about 2:1 before, 3:1 needed).
+- **Multi-word search** (`movies-search-feedback`): every word must match, each in any field and in any order, so "nolan 2010" or "tom hanks drama" now find their films; text in double quotes (`"star wars"`) is matched as one phrase. Single-word searches list what they listed before.
+- The Movies filters are declared once (`src/utils/filterFacets.ts`) and applied by a pure `filterMovies()` (`src/utils/filterMovies.ts`); unit tests now check that every rating, vote and runtime bucket count equals the list its drill-down opens. `RUNTIME_BUCKETS` moved to `src/utils/chartBuckets.ts`.
+- `/simplify` pass: the Filters drawer reads each filter's label, placeholder and section from `LIST_FACETS` (no second table), its option lists are built only once it has been opened and aren't rebuilt while you type in the search; the Movies list refilters from one `appliedFilters` value (no hand-kept dependency list); the "N movies" text comes from `formatMovieCount`; page sizes share `usePageSizePref` (`src/hooks/usePageSizePref.ts`); the range sliders share one commit rule (`clampRange`).
+- The search's word rules moved to `src/utils/searchTokens.ts` (re-exported by `search.ts`), so the address encoding on the landing route can use them without the language table.
+- Tests: 207 Movies/app e2e (was 197; new suite "Movies view and page size are remembered"), 222 frontend unit (was 184). `selectInDrawer` now checks the picked option's own tag (a second pick in a multi Select reported the first), and three drawer tests that run 25–30 s under a loaded parallel run are `test.slow()`.
+- Narrowed runs 2026-12-10: unit 90/90 (7 files), lint and type-check clean, build + `check:bundle` OK (landing 330.59 kB gzip, Movies first visit 163.18 kB), e2e 98/98 (Movies, Filter Persistence, Filters in the address, Drill-down consistency and Mobile suites, 10 a11y scans, WebKit phone smoke) plus the Dashboard suite 31/31. The first run failed 27 tests: B273 below, plus the test faults above.
+
+### Fixed
+- **B266** — After an import, delete or background re-check moved the revenue span, the revenue slider's handles, tooltip and spoken amounts could point at the wrong dollars (or snap to the left end when the track turned linear); the slider now resyncs when its scale changes.
+- **B267** — The new e2e test "options show their counts; a dead one is disabled…" tried to pick a disabled option and could never pass; it now makes the selected option dead with a search.
+- **B268** — The Any/All switch worked with nothing selected, creating a hidden mode that reset the page and the ticked rows; it is now disabled until a value is picked.
+- **B269** — The option count's description promised "films listed if chosen"; it is the films with that value given the other filters (wording fixed, numbers unchanged).
+- **B270** — Quoted searches with extra spaces inside, or typed with curly quotes (iPhone Smart Punctuation), matched nothing.
+- **B271** — A search of only quotes was written to the address as `q=""`, so a new tab dropped the saved session filters.
+- **B272** — A repeated address value (`?genre=Drama&genre=Drama`, `?lang=EN&lang=en`) showed two chips that one Remove cleared together; repeats are now kept once.
+- **B273** — Opening the Filters drawer crashed the Movies page ("Cannot read properties of undefined (reading 'map')"): the drawer built its option counts in the same render that first marked it opened, before the option lists existed. Never released; found by the narrowed e2e run.
+
 ## [0.18.0] - 2026-12-10
 
 Gates closed 2026-12-10: `theme-system-choice` task 1.2 (`themeInit.test.ts` fails when `theme-init.js`'s fallback default is changed to light, passes once restored) and `hermetic-e2e-runs` 3.2/3.3. A clean full local e2e run on its own servers: 221/221 in 13.1 min (retries 0, Playwright's default workers, template catalogue); CI took 5 m 51 s for 211 tests with 2 workers (run 48349196590), and the real-catalogue run 9.7 min for 186 (`E2E_CSV`, 2026-12-09). No wall-clock time was recorded before the hermetic servers, so there is no before figure to compare; starting Vite and the API costs a few seconds per run.

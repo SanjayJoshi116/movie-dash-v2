@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
-import type { FilterState } from '../types/movie';
+import type { FilterState, ListFilterKey } from '../types/movie';
 import { filtersFromSearch } from '../utils/filterUrl';
+import { LIST_FACETS, RANGE_FACETS, isMatchAll } from '../utils/filterFacets';
 
 const OLD_STORAGE_KEY = 'movieDash_filters_v1';
 /** The sessionStorage key of the saved Movies filters (exported for the e2e tests). */
@@ -26,16 +27,21 @@ export function sanitizeFilters(raw: unknown, defaults: FilterState): FilterStat
   if (typeof raw !== 'object' || raw === null) return defaults;
   const r = raw as Record<string, unknown>;
   const range = (v: unknown, fallback: [number, number] | null) => (v === null ? null : isRange(v) ? v : fallback);
-  return {
-    search: typeof r.search === 'string' ? r.search : defaults.search,
-    languages: isStringArray(r.languages) ? r.languages : defaults.languages,
-    genres: isStringArray(r.genres) ? r.genres : defaults.genres,
-    directors: isStringArray(r.directors) ? r.directors : defaults.directors,
-    yearRange: range(r.yearRange, defaults.yearRange),
-    voteRange: range(r.voteRange, defaults.voteRange),
-    runtimeRange: range(r.runtimeRange, defaults.runtimeRange),
-    revenueRange: range(r.revenueRange, defaults.revenueRange),
-  };
+  const sanitized: FilterState = { ...defaults, search: typeof r.search === 'string' ? r.search : defaults.search };
+  for (const facet of LIST_FACETS) {
+    const v = r[facet.key];
+    // A field missing (filters saved before it existed) or malformed keeps its default; values
+    // outside a fixed option set (missing data) and repeats (`?genre=a&genre=a`) are dropped.
+    const values = [...new Set(isStringArray(v) ? v : defaults[facet.key])];
+    sanitized[facet.key] = facet.options ? values.filter((x) => facet.options!.some((o) => o.value === x)) : values;
+  }
+  for (const facet of RANGE_FACETS) {
+    sanitized[facet.key] = range(r[facet.key], defaults[facet.key]);
+  }
+  // Only the modes that apply ("all" on a multi-valued filter with a selection).
+  const saved = { ...sanitized, matchAll: (isStringArray(r.matchAll) ? r.matchAll : defaults.matchAll) as ListFilterKey[] };
+  sanitized.matchAll = LIST_FACETS.filter((f) => isMatchAll(saved, f)).map((f) => f.key);
+  return sanitized;
 }
 
 /**

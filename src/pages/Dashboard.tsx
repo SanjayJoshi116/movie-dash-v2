@@ -367,7 +367,7 @@ const Dashboard: React.FC = () => {
           <Col xs={24} sm={12}>
             <CtaCard
               title="Browse the full catalogue"
-              text="Search, filter, and compare every movie"
+              text="Search and filter every movie"
               buttonText="Go to Movies"
               icon={<UnorderedListOutlined />}
               primary

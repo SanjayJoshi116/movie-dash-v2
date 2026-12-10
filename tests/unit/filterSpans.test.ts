@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alignToStep, clampRange, computeFilterSpans, niceStep } from '../../src/utils/filterSpans';
+import { alignToStep, clampRange, computeFilterSpans, niceStep, logScale, roundSignificant, LOG_FLOOR, LOG_STEPS } from '../../src/utils/filterSpans';
 import type { Movie } from '../../src/types/movie';
 
 test('alignToStep: matches rc-slider alignment (B117)', () => {
@@ -38,4 +38,62 @@ test('clampRange: clamps into the span, full span → null, no overlap kept (Mov
   assert.equal(clampRange(apart, 1980, 2020), apart);
   assert.equal(clampRange(apart, 1980, 2020, true), null);
   assert.equal(clampRange(null, 1980, 2020), null);
+});
+
+// ── Order-of-magnitude revenue track (`movies-revenue-and-view`) ──
+
+test('roundSignificant: two figures, more when asked', () => {
+  assert.equal(roundSignificant(1_082_600, 2), 1_100_000);
+  assert.equal(roundSignificant(2_586_000_000, 2), 2_600_000_000);
+  assert.equal(roundSignificant(1_024_300, 3), 1_020_000);
+  assert.equal(roundSignificant(0.123, 2), 0.12);
+});
+
+test('logScale: linear (null) under ten times the start', () => {
+  assert.equal(logScale(1_000_000, 9_999_999), null);
+  assert.equal(logScale(10, 9_000_000), null); // start is the $1M floor
+  assert.equal(logScale(50_000_000, 400_000_000), null);
+  assert.notEqual(logScale(1_000_000, 10_000_000), null);
+});
+
+test('logScale: the ends are exactly the data span', () => {
+  const s = logScale(10, 2_923_706_026)!;
+  assert.equal(s.fromSlider(0), 10);
+  assert.equal(s.fromSlider(LOG_STEPS), 2_923_706_026);
+  assert.equal(s.toSlider(10), 0);
+  assert.equal(s.toSlider(2_923_706_026), LOG_STEPS);
+});
+
+test('logScale: amounts at or below $1M sit at the left end', () => {
+  const s = logScale(10, 2_900_000_000)!;
+  assert.equal(s.toSlider(500_000), 0);
+  assert.equal(s.toSlider(LOG_FLOOR), 0);
+});
+
+test('logScale: on $10–$2.9B the $10M–$100M band is about 29 positions', () => {
+  const s = logScale(10, 2_900_000_000)!;
+  const band = s.toSlider(100_000_000) - s.toSlider(10_000_000);
+  assert.ok(band > 28 && band < 30, String(band));
+});
+
+test('logScale: one key press from either end of $1M–$2.8B', () => {
+  const s = logScale(1_000_000, 2_800_000_000)!;
+  assert.equal(s.fromSlider(1), 1_100_000);
+  assert.equal(s.fromSlider(LOG_STEPS - 1), 2_600_000_000);
+});
+
+test('logScale: every position differs from its neighbours, even on a small span', () => {
+  for (const [min, max] of [[1_000_000, 11_000_000], [1_000_000, 2_800_000_000], [10, 2_923_706_026]]) {
+    const s = logScale(min, max)!;
+    for (let p = 1; p <= LOG_STEPS; p++) {
+      assert.ok(s.fromSlider(p) > s.fromSlider(p - 1), `${min}–${max} at ${p}`);
+    }
+  }
+});
+
+test('logScale: a value round-trips to within one position', () => {
+  const s = logScale(10, 2_900_000_000)!;
+  for (let p = 1; p < LOG_STEPS; p++) {
+    assert.ok(Math.abs(s.toSlider(s.fromSlider(p)) - p) < 1, String(p));
+  }
 });

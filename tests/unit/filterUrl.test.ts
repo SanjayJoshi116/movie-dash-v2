@@ -72,3 +72,51 @@ test('canonicalSearch: matches what filtersToSearch writes', () => {
   assert.equal(canonicalSearch('?q=a%20b&genre=Sci-Fi%20%26%20Fantasy'), written);
   assert.equal(canonicalSearch(''), '');
 });
+
+test('filtersToSearch: new list filters follow the old ones, then `all`, then the ranges', () => {
+  const s = filtersToSearch(state({
+    yearRange: [2010, 2015],
+    missing: ['poster'],
+    keywords: ['heist'],
+    companies: ['Pixar'],
+    countries: ['Japan'],
+    actors: ['Tom Hanks'],
+    genres: ['Action', 'Comedy'],
+    matchAll: ['genres'],
+  }));
+  assert.equal(s, 'genre=Action&genre=Comedy&actor=Tom+Hanks&country=Japan&company=Pixar&keyword=heist&missing=poster&all=genre&year=2010-2015');
+});
+
+test('filtersToSearch: an "all" mode without a selection is not written', () => {
+  assert.equal(filtersToSearch(state({ matchAll: ['actors'], genres: ['Drama'] })), 'genre=Drama');
+});
+
+test('round trip: new list filters and "all" modes come back unchanged', () => {
+  const cases: FilterState[] = [
+    state({ actors: ['Tom Hanks', 'Meg Ryan'], matchAll: ['actors'] }),
+    state({ genres: ['Action', 'Comedy'], keywords: ['heist, caper'], matchAll: ['genres'] }),
+    state({ countries: ['United Kingdom'], companies: ['A24'], missing: ['poster', 'date'] }),
+  ];
+  for (const filters of cases) {
+    assert.deepEqual(fromAddress(`?${filtersToSearch(filters)}`), filters, JSON.stringify(filters));
+  }
+});
+
+test('filtersFromSearch: unknown missing-data options and `all` names are dropped', () => {
+  assert.deepEqual(fromAddress('?missing=poster&missing=banana'), state({ missing: ['poster'] }));
+  assert.deepEqual(fromAddress('?genre=Drama&all=genre&all=director&all=bogus'), state({ genres: ['Drama'], matchAll: ['genres'] }));
+  // A mode alone filters nothing, and an address with only `all` carries no filters.
+  assert.equal(filtersFromSearch('?all=genre'), null);
+});
+
+test('old addresses keep their canonical form', () => {
+  const old = 'q=nolan&lang=en&genre=Drama&director=Christopher+Nolan&year=2010-2015&vote=7-10&runtime=90-120&revenue=1000000-2000000';
+  const filters = fromAddress(`?${old}`);
+  assert.ok(filters);
+  assert.equal(filtersToSearch(filters), old);
+});
+
+test('a search with no words (only quotes or spaces) writes no q', () => {
+  assert.equal(filtersToSearch({ ...DEFAULT_FILTERS, search: '""' }), '');
+  assert.equal(filtersToSearch({ ...DEFAULT_FILTERS, search: ' " ' }), '');
+});

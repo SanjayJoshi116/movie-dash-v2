@@ -1,5 +1,10 @@
 import type { Movie } from '../types/movie';
 import { getLanguageName } from './languages';
+import { foldForSearch, searchTokens } from './searchTokens';
+
+// Re-exported: the search rules' public home (searchTokens.ts has no language table, so the
+// landing route's address encoding can use it).
+export { foldForSearch, searchTokens };
 
 /** Raw `Movie` text fields the Movies page search matches. Add new searchable text fields here. */
 export const SEARCHABLE_FIELDS = [
@@ -14,14 +19,6 @@ export const SEARCHABLE_FIELDS = [
 ] as const satisfies readonly (keyof Movie)[];
 
 type Searchable = Partial<Pick<Movie, (typeof SEARCHABLE_FIELDS)[number]>>;
-
-/**
- * Lower-cases and strips accents/diacritics (NFD, then drop combining marks), so "amelie" finds
- * "Amélie" and "Amélie" finds "Amelie". Letters with no decomposition (ø, ß, ł) are kept as-is.
- */
-export function foldForSearch(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-}
 
 // Joins the folded fields so one `includes` checks them all; a search term can't contain it, so a
 // match never spans two fields.
@@ -42,20 +39,23 @@ function haystackOf(movie: Searchable): string {
   return haystack;
 }
 
-// The page calls matchesSearch once per movie with the same term: fold it once.
+// The page calls matchesSearch once per movie with the same term: tokenize it once.
 let lastTerm: string | undefined;
-let lastFolded = '';
+let lastTokens: string[] = [];
 
 /**
- * Whether `movie` matches the Movies page search `term` (case- and accent-insensitive substring,
- * surrounding whitespace ignored; a blank term matches everything). Also matches
- * the language's display name, since `Language` is stored as an ISO code. Shared with the e2e
- * helpers so their expected counts can't drift from the page.
+ * Whether `movie` matches the Movies page search `term`: every word (`searchTokens`) must be found,
+ * case- and accent-insensitively, as part of one of its searchable fields — different words may be
+ * found in different fields, a quoted phrase within one. No words (blank term) matches everything.
+ * Also matches the language's display name, since `Language` is stored as an ISO code. Shared with
+ * the e2e helpers so their expected counts can't drift from the page.
  */
 export function matchesSearch(movie: Searchable, term: string): boolean {
   if (term !== lastTerm) {
     lastTerm = term;
-    lastFolded = foldForSearch(term.trim());
+    lastTokens = searchTokens(term);
   }
-  return haystackOf(movie).includes(lastFolded);
+  if (lastTokens.length === 0) return true;
+  const haystack = haystackOf(movie);
+  return lastTokens.every((token) => haystack.includes(token));
 }

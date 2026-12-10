@@ -192,11 +192,15 @@ Adjusting one end of a range filter SHALL NOT change the other end. A bound set 
 - **THEN** the vote filter is 2.5–3.999, and movies rated exactly 4.0 are still not listed
 
 ### Requirement: Range controls step usefully by keyboard
-Each keyboard step on a range filter control SHALL move the value by a meaningful amount for that field. For box office revenue a step SHALL be roughly one hundredth of the slider's span, rounded to a readable amount.
+Each keyboard step on a range filter control SHALL move the value by a meaningful amount for that field. For box office revenue on an order-of-magnitude track a step SHALL multiply or divide the amount by roughly the same factor everywhere on the track (about one hundredth of the track), rounded to a readable amount; on an evenly spaced revenue track a step SHALL be roughly one hundredth of the slider's span, rounded to a readable amount.
 
 #### Scenario: Revenue by keyboard
 - **WHEN** the revenue span is $1M–$2.8B and a keyboard user presses Right Arrow on the lower handle
-- **THEN** the lower bound moves by tens of millions of dollars, not by $1
+- **THEN** the lower bound moves by a small proportion, to about $1.1M, not by $1 and not by tens of millions of dollars
+
+#### Scenario: Revenue by keyboard near the top
+- **WHEN** the revenue span is $1M–$2.8B and a keyboard user presses Left Arrow on the upper handle
+- **THEN** the upper bound moves down by a similar proportion, to about $2.6B
 
 ### Requirement: Search ignores surrounding whitespace
 Leading and trailing spaces in the search text SHALL NOT affect which movies match. Search text that is only whitespace SHALL count as no search: no search chip and no active-filters indicator.
@@ -265,11 +269,19 @@ When the application's tab becomes visible again and the catalogue was last load
 - **THEN** the last loaded data stays on screen and no error hint or banner appears
 
 ### Requirement: A filtered view has its own address
-The Movies page's address SHALL always reflect its current filters: each active filter (search text once it applies, languages, genres, directors, and the year, rating, runtime and revenue ranges) appears as a query parameter, and an unfiltered page has no filter parameters. Changing filters SHALL update the address without adding a browser history entry. Opening an address with filter parameters SHALL show exactly those filters, in a new tab as well, and they then become the session's saved filters. Opening the Movies page without filter parameters SHALL restore the filters saved in the current session, if any, and the address SHALL then show them. A filter parameter with an invalid value SHALL be ignored, leaving that filter at its default, while the other parameters still apply.
+The Movies page's address SHALL always reflect its current filters: each active filter (search text once it applies, languages, genres, directors, actors, countries, companies, keywords, missing data, the match-all choices, and the year, rating, runtime and revenue ranges) appears as a query parameter, and an unfiltered page has no filter parameters. The parameter names already in use (`q`, `lang`, `genre`, `director`, `year`, `vote`, `runtime`, `revenue`) SHALL NOT change. Changing filters SHALL update the address without adding a browser history entry. Opening an address with filter parameters SHALL show exactly those filters, in a new tab as well, and they then become the session's saved filters. Opening the Movies page without filter parameters SHALL restore the filters saved in the current session, if any, and the address SHALL then show them. A filter parameter with an invalid value SHALL be ignored, leaving that filter at its default, while the other parameters still apply.
 
 #### Scenario: Bookmark a filtered view
 - **WHEN** the user filters by genre Drama and years 2010–2015, bookmarks the page, and later opens the bookmark in a new tab
 - **THEN** the Movies page shows Drama films from 2010–2015 with those chips
+
+#### Scenario: Bookmark with the new filters
+- **WHEN** the user filters by actor Tom Hanks, genres Action and Comedy in "all" mode and missing poster, bookmarks the page, and later opens the bookmark in a new tab
+- **THEN** the same filters, match mode and chips are shown
+
+#### Scenario: Bookmark from before the new filters
+- **WHEN** the user opens an address saved before this change, such as `/movies?genre=Drama&year=2010-2015`
+- **THEN** it shows the same filters as before, with genres in "any" mode
 
 #### Scenario: Editing filters adds no history
 - **WHEN** the user arrives on the Movies page from the Dashboard, applies three filters one after another, and presses Back once
@@ -283,6 +295,138 @@ The Movies page's address SHALL always reflect its current filters: each active 
 - **WHEN** the user opens `/movies?genre=Drama&year=banana`
 - **THEN** the genre filter is Drama, the year filter is unset, and the page loads normally
 
+#### Scenario: Unknown missing-data option
+- **WHEN** the user opens `/movies?missing=poster&missing=banana`
+- **THEN** the missing-data filter is poster only and the page loads normally
+
 #### Scenario: Storage blocked
 - **WHEN** site storage is blocked and the user reloads a filtered Movies page
 - **THEN** the filters are still applied, taken from the address
+
+### Requirement: Cast, country, company and keyword filters
+The Filters drawer SHALL offer Actor, Country, Company and Keyword filters beside Language, Genre and Director. Each offers every distinct name found in its catalogue column (`Actors/Actresses`, `Production Country`, `Production Company`, `Keywords/Tags`), where a cell holding several comma-separated names contributes each name separately, and each picker SHALL be searchable by typing. A movie matches such a filter when its column holds a selected name; a movie whose column is empty or missing SHALL NOT match an active filter on it. Each selected name SHALL show as a removable chip.
+
+#### Scenario: Filter by an actor
+- **WHEN** the user selects "Tom Hanks" in the Actor filter
+- **THEN** exactly the movies whose cast lists Tom Hanks are shown, and a "Actor: Tom Hanks" chip appears
+
+#### Scenario: Co-production counts for each country
+- **WHEN** a movie's production countries are "United Kingdom, United States of America" and the user selects "United Kingdom" in the Country filter
+- **THEN** that movie is listed
+
+#### Scenario: Empty keywords never match
+- **WHEN** the user selects a keyword and a movie has no keywords
+- **THEN** that movie is not listed
+
+### Requirement: Match all of several values
+The Genre, Actor, Country, Company and Keyword filters SHALL each offer a choice between matching any selected value (the default) and matching all of them. With "all", a movie SHALL be listed only if it has every selected value. The filter's chips SHALL say which mode applies when "all" is chosen, and the choice SHALL be kept with the other filters (session, address). The choice SHALL make no difference while fewer than two values are selected.
+
+#### Scenario: Action and Comedy
+- **WHEN** the user selects the genres Action and Comedy and chooses "all"
+- **THEN** only movies whose genres include both Action and Comedy are listed, and the chips say "all of"
+
+#### Scenario: Default is any
+- **WHEN** the user selects the genres Action and Comedy without changing the mode
+- **THEN** movies with either genre are listed
+
+### Requirement: Filter options show what each choice returns
+Each option of a list filter in the Filters drawer SHALL show how many movies would be listed if it were chosen, counting with every other active filter and the search applied. In "all" mode the count SHALL also include the filter's own selected values. An option whose count is zero SHALL be disabled unless it is already selected, so it can always be removed. Options SHALL stay in their usual order.
+
+#### Scenario: Counts follow other filters
+- **WHEN** the year filter is 2010–2015 and the user opens the Genre picker
+- **THEN** each genre shows the number of 2010–2015 movies with that genre
+
+#### Scenario: Dead option disabled
+- **WHEN** no movie matching the active filters has the genre Western
+- **THEN** the Western option shows 0 and cannot be selected
+
+#### Scenario: Selected option stays removable
+- **WHEN** Western is selected and another filter change leaves it with 0 movies
+- **THEN** Western stays selected, its chip is shown, and it can still be deselected in the picker
+
+### Requirement: Filter by missing data
+The Filters drawer SHALL offer a Missing data filter with the options poster, director, runtime, rating and release date. A movie SHALL match an option when that value is unknown in the catalogue: a blank poster address, a blank director, a runtime of zero or less or unreadable, a rating of zero or less or unreadable, or a blank release date. Selecting several options SHALL list movies missing any of them. Each selected option SHALL show as a removable chip, such as "Missing: Poster".
+
+#### Scenario: Movies without a poster
+- **WHEN** the user selects "Poster" in the Missing data filter
+- **THEN** exactly the movies with a blank poster address are listed
+
+#### Scenario: Unrated counts as missing rating
+- **WHEN** a movie's vote average is 0 and the user selects "Rating" in the Missing data filter
+- **THEN** that movie is listed
+
+### Requirement: Search matches every word
+The Movies search SHALL split its text into words at whitespace and list a movie only when every word is found in at least one of the movie's searchable fields; different words MAY be found in different fields. Each word SHALL match as part of a longer word, ignoring case and accents. Text between a pair of double quotes SHALL count as one word, spaces included, and SHALL be found within a single field. A double quote without a partner SHALL be ignored. Search text with no words (blank, only spaces or only quotes) SHALL count as no search.
+
+#### Scenario: Director and year
+- **WHEN** the catalogue has "Inception" (director Christopher Nolan, released 2010) and the user searches "nolan 2010"
+- **THEN** Inception is listed, and Nolan films from other years are not
+
+#### Scenario: Words in any order
+- **WHEN** the user searches "2010 nolan"
+- **THEN** the same movies are listed as for "nolan 2010"
+
+#### Scenario: Partial words
+- **WHEN** the user searches "nol incep"
+- **THEN** Inception is listed
+
+#### Scenario: Quoted phrase
+- **WHEN** the catalogue has "Star Wars" and a film whose title contains "Star" with "Wars" only in another field, and the user searches `"star wars"`
+- **THEN** only the films with "star wars" inside one field are listed
+
+#### Scenario: Unpaired quote
+- **WHEN** the user searches `"nolan 2010`
+- **THEN** the same movies are listed as for "nolan 2010"
+
+### Requirement: The result count is shown and announced
+The Movies page SHALL show how many movies the current search and filters list, as "<shown> of <total> movies" while a search or filter is active and "<total> movies" otherwise, with thousands separated. The count SHALL follow the search as it applies (after typing pauses), not each keystroke. The count SHALL be in a region that stays on the page and that assistive technology announces politely when its text changes. The Filters drawer's confirming button SHALL name the current count ("Show 42 movies", "Show 1 movie").
+
+#### Scenario: Genre filter applied
+- **WHEN** the catalogue has 1,989 movies, 412 of them dramas, and the user filters by genre Drama
+- **THEN** the page shows "412 of 1,989 movies"
+
+#### Scenario: No filters
+- **WHEN** no search or filter is active and the catalogue has 1,989 movies
+- **THEN** the page shows "1,989 movies"
+
+#### Scenario: Count while the drawer is open
+- **WHEN** the user picks a year range in the Filters drawer that leaves 42 movies
+- **THEN** the drawer's button reads "Show 42 movies" before the drawer is closed
+
+#### Scenario: Announced to screen readers
+- **WHEN** a screen-reader user types a search and pauses
+- **THEN** the new count is announced without moving focus from the search box
+
+### Requirement: Revenue range is spread by order of magnitude
+When the catalogue's highest box office revenue is at least ten times the larger of $1M and its lowest revenue, the revenue range control SHALL space its track by order of magnitude, so that equal distances along the track multiply the amount by the same factor. Amounts at or below $1M SHALL sit at the left end. The left and right ends SHALL stand for exactly the catalogue's lowest and highest revenue. A bound the user moves SHALL be rounded to two significant figures (more only where two would give neighbouring track positions the same amount) and kept within the catalogue's span; a bound the user doesn't move SHALL keep its exact value. Chips and the address SHALL show the dollar amounts. Otherwise the control SHALL stay evenly spaced in dollars. Each handle SHALL expose its current amount in dollars to assistive technology.
+
+#### Scenario: Aim at a mid-budget band
+- **WHEN** the catalogue's revenue runs from $10 to $2.9B
+- **THEN** the $10M–$100M band takes up about 29 % of the revenue track (one of about 3.5 orders of magnitude above $1M), not about 3 %
+
+#### Scenario: Ends are the data's span
+- **WHEN** the user moves the lower handle all the way left
+- **THEN** the revenue filter is removed, as no bound narrows the data
+
+#### Scenario: Screen reader hears dollars
+- **WHEN** a screen-reader user focuses the lower revenue handle
+- **THEN** its value is announced as a dollar amount such as "$1.0M"
+
+### Requirement: The Movies view and page size are remembered
+The Movies page SHALL remember, in this browser, the view (table or grid) and each view's page size the user last chose, and use them on later visits, including after the browser is restarted. A choice SHALL be saved only when the user makes it; until the user has chosen a view, phone-width screens SHALL open the grid and wider screens the table. A saved value that is no longer offered SHALL be ignored. When browser storage is blocked, the page SHALL work as if nothing were saved.
+
+#### Scenario: Grid chosen on desktop
+- **WHEN** the user switches the Movies page to Grid, goes to the Dashboard, and comes back the next day
+- **THEN** the Movies page opens in Grid
+
+#### Scenario: Page size kept
+- **WHEN** the user sets the table to 50 rows per page and reloads the page
+- **THEN** the table shows 50 rows per page
+
+#### Scenario: No choice yet on a phone
+- **WHEN** a user who never changed the view opens the Movies page on a phone-width screen
+- **THEN** the grid is shown
+
+#### Scenario: Storage blocked
+- **WHEN** browser storage is blocked and the user switches to Grid
+- **THEN** the grid is shown and no error appears

@@ -3,38 +3,81 @@
 Scope: `BUG_BACKLOG.md` §6 Batch G. Rows 24 (`src/pages/Movies.tsx`), 30 (`FiltersDrawer.tsx`),
 31 (`ActiveFilters.tsx`), 32 (`RangeSlider.tsx`), 54 (`utils/filterChips.ts`), 55
 (`utils/filterSpans.ts`), 74 (`utils/search.ts`); 762 lines in all. All are CR/SR/Fix ☑
-(B117–B123, `fix-movies-filtering-review`). Explored 2026-12-03; nothing implemented.
-**(verify)** = from reading the code, not measured.
+(B117–B123, `fix-movies-filtering-review`). Explored 2026-12-03, reviewed 2026-12-10 (table
+below; three changes proposed, nothing implemented). Idea numbers are unchanged from the first pass (other sections point
+at them), so the gaps are the removed ideas. **(verify)** = from reading the code, not measured.
 
 Related ideas already logged elsewhere (not repeated): filters in the URL / shareable views
-(Batch E P2.1; saved views are bookmarks of those URLs), external sort hand-off (H P2.1), bulk selection (Batch A
+(Batch E P2.1, ✅ `filters-in-url`; saved views are bookmarks of those URLs), external sort hand-off (H P2.1), bulk selection (Batch A
 `catalogue-maintenance-ops`). `useDeferredValue` (E P3.4) was dropped on review 2026-12-09.
 
 ```
- toolbar: [Search……]  [Filters•] [Table|Grid] [Export CSV] [Add Movie]
+ toolbar: [Search……]  [Filters•] [Table|Grid] [Export CSV] [Download file] [Add Movie]
  chips:   Genre: Drama ✕  Year: 2010–2015 ✕  … Clear all
                 │
  filters ──▶ Movies.tsx inline predicate (search · lang · genre(any) · director · 4 ranges)
                 │                       ▲
  FiltersDrawer: 3 multi-selects + 4 RangeSliders (revenue: linear $min…$max)
  adding a filter touches: FilterState · DEFAULT_FILTERS · sanitizeFilters · drawer ·
-                          filterChips · isFiltersActive · Movies predicate · e2e helpers
+                          filterChips · isFiltersActive · Movies predicate · filterUrl · e2e helpers
 ```
+
+---
+
+## Review 2026-12-10: which Batch G ideas stay
+
+Checked against the code as of 0.18.0 and the real CSV (1,989 rows). Same frame as the Batch D–F
+reviews: one user, server on the same machine, a TMDB-sourced catalogue of ~2k rows.
+
+**Proposed 2026-12-10** as three OpenSpec changes. `movies-filter-facets` lands first; the other two touch the same files (`Movies.tsx`, `FiltersDrawer.tsx`) and follow it in either order:
+
+| Change | Ideas |
+|---|---|
+| `movies-filter-facets` (✅ archived 2026-12-10) | P1.2, P2.1, P2.2, P2.3, P2.4, P2.5 (the pure predicate first, then the facet table, then the facets on it) |
+| `movies-search-feedback` (✅ archived 2026-12-10) | P1.1, P1.3 |
+| `movies-revenue-and-view` (✅ archived 2026-12-10) | P1.4, P2.7, plus the riders P2.8 (copy) and P3.7 (dot colour) |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Multi-word search | **kept, confirmed** | `matchesSearch` does one `includes` of the whole folded term, so "nolan 2010" matches nothing. Decided 2026-12-10: each token stays a substring (as today, so "2010" still hits `Release Year`), all tokens must match; quoted phrases stay one token. |
+| P1.2 Pure `filterMovies` + unit tests | **kept** | The predicate is ~50 inline lines in `Movies.tsx`; the bucket ↔ filter rule is only proven by canvas clicks in e2e. Also the base P2.1/P2.4/P2.5 build on, and `tests/helpers.ts` can reuse it. |
+| P1.3 Result count | **kept, trimmed** | Half exists: the table's pagination says "1–10 of 42 movies" (and the grid's, from `sm` up only). Missing: phones, a live announcement, and the count while the drawer covers the list. Kept: a polite always-mounted status ("42 of 1,989 movies") + "Show 42 movies" on the drawer's Done button. |
+| P1.4 Revenue slider on a log scale | **kept, confirmed** | Real CSV: 919 films with revenue, $10 … $2.92B, median $129M. 53 % of them sit in the first 5 % of the linear track, and the whole $10M–$100M band (280 films) is ~3 % of it, a step or two. |
+| P2.1 Facet table | **kept, scoped** | Decided 2026-12-10: only as the first step of the facets change; it is what makes four new facets cheap. Today a filter touches ~9 places (diagram). |
+| P2.2 More facets | **kept, all four** | Decided 2026-12-10: Actor (3,980 names), Country (42), Company (1,525), Keywords (4,559; filled on 1,276 of 1,989 rows) via `splitNames()` and antd's virtual Select with label search. |
+| P2.3 Counts in options | **kept, trimmed** | One pass per facet against the other filters is cheap at ~2k rows; with 4k-option lists the counts are what keeps choosing from being trial and error. Show counts, sort nothing by them; zero-count options disabled unless selected. |
+| P2.4 "Match all" | **kept** | "Action and Comedy" / "both these actors" is impossible today. One Any/All toggle per multi-valued facet, a URL parameter, chip text says which. |
+| P2.5 Data-quality filter | **kept, trimmed** | Real CSV: 30 rows without a poster, 92 without runtime, 303 unrated, 16 without a release date; pairs with bulk Refresh from TMDB. Dropped "duplicate id" (Batch A found 0 and dropped that idea) and "missing revenue": 1,069 rows (54 %) lack it because TMDB has none, so a refresh doesn't fix it. |
+| P2.6 Helpful empty results | **removed** | Both views already say "No movies match your filters", and the chips with one-click removal sit right above the list. The "remove this filter → 12 movies" hint isn't worth its code. |
+| P2.7 Remember view and page size | **kept** | `view` and both `pageSize`s are component state, so leaving Movies resets them. Small: `localStorage`, written only on change (the theme rule). |
+| P2.8 Dashboard "compare" | **kept as a copy fix** | Decided 2026-12-10: no compare feature; reword the CTA ("Search and filter every movie"). One line, rides along with another change. |
+| P2.9 Exact numbers for ranges | **removed** | Sliders take arrow-key steps, and exact bounds can be typed in the address (`year=1994-1999`) since `filters-in-url`. The log revenue scale (P1.4) fixes the one slider that couldn't be aimed. |
+| P3.1 Field-scoped search syntax | **removed** | A second filter UI inside the search box for one user who has the drawer, chips and editable URLs. |
+| P3.2 Quick filter presets | **removed** | Bookmarks of filtered URLs already are presets. |
+| P3.3 Highlight matches | **removed** | Cosmetic; with multi-word search the fields that matched are usually visible in the row anyway. |
+| P3.4 Typo tolerance | **removed** | Accent folding covers the common miss; fuzzy fallback on 2k rows adds surprise matches for little gain. |
+| P3.5 Undo "Clear all" | **removed** | Rare, and a drill-down is one Back + click away. |
+| P3.6 Lazy-load Add Movie / drawer on Movies | **removed** | The Movies route costs 162 kB of its 200 kB gzip budget (`check:bundle`, 2026-12-10), and the server is local, so the saving buys no felt speed. |
+| P3.7 Filter dot colour | **kept, rider** | Still a hardcoded `#38bdf8` (~2:1 on light) while `src/theme/tokens.ts` exists; take the accent token. One line, rides along. |
 
 ---
 
 ## P1 — worth doing next
 
 ### P1.1 Multi-word search
+*✅ Done: `movies-search-feedback`, archived 2026-12-10.*
 `matchesSearch` checks whether the **whole term** is a substring of the joined fields. So
 "nolan 2010", "tom hanks drama" or "hindi 1995" match nothing, though each word matches a
 different field of the same film. That is how most people type into a search box.
-- Split the folded term on whitespace and require **every** token to match the haystack (AND).
-  Keep quoted phrases (`"star wars"`) as one token. The field separator already stops a single
-  token from spanning two fields.
-- Shared with the e2e `searchMatchCount`, so the expectations follow automatically.
+- Split the folded term on whitespace and require **every** token to be a substring of the
+  haystack (AND; decided 2026-12-10: partial words per token, as today). Keep quoted phrases
+  (`"star wars"`) as one token. The field separator already stops a single token from spanning
+  two fields.
+- Shared with the e2e `searchMatchCount`, so the expectations follow automatically. Unit-test the
+  tokenizer (quotes, extra spaces, an unclosed quote).
 
 ### P1.2 Pure `filterMovies(movies, filters)` + unit tests
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
 The filter predicate lives inline in `Movies.tsx`. The project's core consistency rule
 (bucket ↔ filter: a chart bar's count must equal the list its drill-down opens) is only tested
 by clicking canvas pixels in e2e.
@@ -42,31 +85,35 @@ by clicking canvas pixels in e2e.
   and the 0 = unknown rules, that `countIntoBuckets(...)[i] ===
   filterMovies(movies, { voteRange: bucketToRange(b) }).length`. These are cheap, exhaustive and
   deterministic, while the canvas e2e tests remain as a thin smoke layer.
-- `tests/helpers.ts` can reuse it, like `matchesSearch`.
+- `tests/helpers.ts` can reuse it, like `matchesSearch`. First step of the facets change (P2.1).
 
 ### P1.3 Announce and show the result count
-Nothing on the page states how many movies match. The list just changes, and screen-reader
-users get no feedback that a search or filter did anything.
-- Show "42 of 1,234 movies" in the toolbar/chips row, inside a polite live region that stays
-  mounted (the TopBar status pattern), updated with the *debounced* result.
+*✅ Done: `movies-search-feedback`, archived 2026-12-10.*
+The table's pagination already says "1–10 of 42 movies" (the grid's only from `sm` up), but
+phones see no count, nothing is announced, and the drawer hides the list while you filter.
+- Show "42 of 1,989 movies" in the chips row, inside a polite live region that stays mounted (the
+  TopBar status pattern), updated with the *debounced* result.
 - The same number goes on the drawer's Done button: "Show 42 movies". The drawer covers the list
   (full-width on phones), so today you filter blind.
 
-### P1.4 Revenue slider on a log scale (verify)
-Box-office revenue is extremely skewed: a few films earn billions, most far less. On a linear
-`$min…$max` slider (`niceStep(span/100)`), nearly every film sits in the first few percent of
-the track, so the slider can't select "between $10M and $100M" in practice.
+### P1.4 Revenue slider on a log scale
+*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
+**Confirmed 2026-12-10** on the real CSV: 919 films with revenue from $10 to $2.92B (median
+$129M); 53 % sit in the first 5 % of the linear track, and $10M–$100M (280 films) is about 3 % of
+it, so the `niceStep(span/100)` track can't aim at it.
 - Map the slider position logarithmically (handles move in decades: $1M, $10M, $100M, $1B),
-  convert at commit, and keep `RangeSlider`'s exact-bound logic. Chips keep showing
-  `formatRevenue` bounds.
-- Check the real catalogue's distribution first, to confirm the problem.
+  convert at commit, and keep `RangeSlider`'s exact-bound logic. Chips and the URL keep the real
+  dollar bounds (`formatRevenue`).
+- A $10 outlier would stretch the low end: start the log track at a floor (e.g. $1M or the 1st
+  percentile) with everything below it reachable at the leftmost position.
 
 ---
 
 ## P2 — clear value, more design needed
 
 ### P2.1 One facet table drives every filter
-Adding one filter today means editing about eight places (see diagram). Declare the facets once:
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+Adding one filter today means editing about nine places (see diagram). Declare the facets once:
 ```
 FACETS = [
   { key: 'languages', field: 'Language', multi: false, label: 'Language', display: getLanguageName },
@@ -76,99 +123,76 @@ FACETS = [
 ]
 ```
 The drawer selects, chips, `isFiltersActive`, `sanitizeFilters`, the predicate (P1.2) and URL
-encoding (Batch E P2.1, ✅ `filters-in-url`: today the hand-written `LIST_PARAMS`/`RANGE_PARAMS` in
-`src/utils/filterUrl.ts`) are all generated from it. Do this **before** P2.2–P2.4, which then
-become one line each.
+encoding (today the hand-written `LIST_PARAMS`/`RANGE_PARAMS` in `src/utils/filterUrl.ts`) are
+all generated from it. Decided 2026-12-10: built as the first step of the facets change, before
+P2.2–P2.5, which then become one entry each. Existing URL parameter names (`lang`, `genre`,
+`director`) must not change: bookmarks use them.
 
 ### P2.2 More facets: actor, country, company, keywords
-Today the drawer offers Language / Genre / Director only. Actors and countries are searchable
-but not filterable. Comma-joined fields (`Actors/Actresses`, `Production Country`,
-`Production Company`, and `Keywords/Tags` after Batch A `import-keywords-parity`) all split with
-`splitNames()`. Large option lists stay usable with antd's virtual Select plus label search
-(already used for Language).
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+Today the drawer offers Language / Genre / Director only. Decided 2026-12-10: add all four
+comma-joined fields, `Actors/Actresses` (3,980 names), `Production Country` (42),
+`Production Company` (1,525) and `Keywords/Tags` (4,559; filled on 1,276 of 1,989 rows), each
+split with `splitNames()`. Large option lists stay usable with antd's virtual Select plus label
+search (already used for Language). Check the Movies route budget (`check:bundle`) after: the
+option lists are data, not code, so it should not move.
 
 ### P2.3 Counts in filter options; dead options disabled
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
 "Drama (40)": facet counts computed against the *other* active filters, so the user sees what
 each choice would return, and 0-result options are greyed out (still removable if selected). It
-is cheap (one pass per facet) and is the main thing that makes faceted filtering feel helpful
-rather than trial-and-error.
+is cheap (one pass per facet over ~2k rows) and is the main thing that makes faceted filtering
+feel helpful rather than trial-and-error, more so with 4k-option actor/keyword lists. Options
+stay alphabetical.
 
 ### P2.4 "Match all" for multi-valued facets
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
 Genres match *any* selected value. "Action **and** Comedy" is impossible. Add an Any/All toggle
-per multi-valued facet (genres, keywords, actors: "films with *both* these actors"). The chip
-text says which ("Genre: all of Action, Comedy").
+per multi-valued facet (genres, actors, keywords, countries, companies: "films with *both* these
+actors"). The chip text says which ("Genre: all of Action, Comedy"), and the URL carries it (a new
+parameter per facet, absent = any, so old bookmarks keep their meaning).
 
 ### P2.5 A data-quality filter
-"Missing: poster / director / runtime / revenue / rating / release date", plus "duplicate id"
-when Batch A P1.4 lands. It answers "what needs fixing?" in the app, and pairs with
-Batch A's `Refresh from TMDB` (select the filtered rows → refresh). The
-0 = unknown rules already define "missing" for each field.
-
-### P2.6 Helpful empty results
-With no matches, the table shows antd's generic "No data". Instead show "No movies match", list
-the active chips with one-click removal, and suggest the single filter whose removal would
-return the most results ("Remove Year: 2030–2031 → 12 movies").
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+"Missing: poster / director / runtime / rating / release date" (real CSV: 30 / 0 / 92 / 303 / 16
+rows). It answers "what needs fixing?" in the app, and pairs with `Refresh from TMDB` (select the
+filtered rows → refresh). The 0 = unknown rules (`movieNumbers`) already define "missing" for
+each field. Missing revenue (1,069 rows) is left out: TMDB has no figure for them, so a refresh
+can't fix it. Duplicate ids were dropped with Batch A P1.4 (none in the CSV).
 
 ### P2.7 Remember view and page size
-Table/Grid resets to Table on every visit (phones: Grid), and the page size resets too. Persist
-an explicit choice (`localStorage`, written only on change, like the theme rule). The
-breakpoint default still applies until the user picks.
+*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
+Table/Grid resets to Table on every visit (phones: Grid), and both page sizes reset too
+(component state in `Movies.tsx`, `MovieTable`, `MovieCardGrid`). Persist an explicit choice
+(`localStorage`, written only on change, try/catch-wrapped, like the theme rule). The breakpoint
+default still applies until the user picks.
 
 ### P2.8 The Dashboard promises "compare"
+*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
 The Dashboard CTA says "Search, filter, and **compare** every movie", but there is no compare
-feature. Either fix the copy, or build it: select 2–4 movies (the table selection from
-`catalogue-maintenance-ops`) → a side-by-side drawer (poster, year, runtime, vote/votes, revenue
-vs budget, genres, director, cast overlap).
-
-### P2.9 Exact numbers for ranges
-Sliders suit browsing but are fiddly for exact bounds ("1994–1999", "≥ 7.5"). Add a small
-min/max `InputNumber` pair under each `RangeSlider`, kept in sync with it and committing on
-blur/Enter. The keyboard step logic stays as is.
+feature. Decided 2026-12-10: fix the copy ("Search and filter every movie"); no compare feature.
+A one-line rider on another change.
 
 ---
 
 ## P3 — nice to have / speculative
 
-### P3.1 Field-scoped search syntax
-`director:nolan year:2010..2015 genre:drama vote:>7` parsed in the search box into real filters
-(chips appear and the text is consumed). Unknown prefixes stay plain text. A power-user layer
-on top of P1.1 + P2.1.
-
-### P3.2 Quick filter presets
-A row of one-click chips above the list: "Rated 7+", "2020s", "Under 100 min", "Blockbusters
-($100M+)". Each just sets a range. Users can bookmark their own now that filters live in the URL (E P2.1, ✅ `filters-in-url`).
-
-### P3.3 Highlight matches
-Mark the matched text in the Name/Director cells (and grid card titles) using the same folded
-token positions, so it's clear *why* a row matched a search like "drama".
-
-### P3.4 Typo tolerance
-Fall back to a fuzzy match (edit distance ≤ 1–2 on tokens of 5 characters or more) only when the
-exact search returns nothing, with a note: "No exact matches; showing close matches for
-'godfater'".
-
-### P3.5 Undo "Clear all"
-"Filters cleared · Undo" for a few seconds after Clear all (or after removing the last chip). It
-restores the previous `FilterState`, since a drill-down plus three refinements is tedious to
-rebuild.
-
-### P3.6 Lazy-load the Add Movie modal on Movies
-`AddMovieModal` (and `MovieDrawer`) are eager imports inside the Movies route chunk. Lazy-load
-them on first open, the Dashboard's drawer pattern, to shrink the Movies route cost (Batch C
-P2.2 route budgets would measure it). Extract the Dashboard's `drawerMounted` +
-`ChunkErrorBoundary` + inline retry `Alert` wiring into a `<LazyMount>` component first, so this
-and any later lazy piece (Stats tabs, I1 P3.4) is one line.
-
 ### P3.7 Filter dot colour
+*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
 The Filters badge dot is hardcoded `#38bdf8` (about 2:1 against the light background; non-text
-contrast asks 3:1). The accessible name already carries "active", so this is cosmetic. Fold it
-into the shared tokens (Batch D P2.3).
+contrast asks 3:1). The accessible name already carries "active", so this is cosmetic. Take the
+accent from `src/theme/tokens.ts` (`THEME[...].accentText`, 4.5:1+ on both themes). A one-line
+rider on another change.
 
 ## Open questions (Batch G)
-- P1.1: should a multi-word search also accept partial words per token (today's substring
-  behaviour), or whole words only?
-- P2.1: worth the refactor now, or only when the next filter is added?
-- P2.8: build compare, or just fix the Dashboard copy?
+- ~~P1.1: partial words per token, or whole words only?~~ Settled 2026-12-10: partial (substring
+  per token, as today).
+- ~~P2.1: worth the refactor now, or only when the next filter is added?~~ Settled 2026-12-10:
+  as the first step of the facets change.
+- ~~P2.8: build compare, or just fix the Dashboard copy?~~ Settled 2026-12-10: fix the copy.
+- ~~P1.4: where should the log track start (a fixed $1M floor, or the data's 1st percentile)?~~
+  Settled 2026-12-10 in `movies-revenue-and-view`: a fixed $1M floor (stable decade marks; the
+  percentile moves with every import).
 
 ---
 ---

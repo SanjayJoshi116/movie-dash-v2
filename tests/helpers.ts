@@ -159,8 +159,10 @@ export async function selectInDrawer(page: Page, label: string, option?: string)
   // Report what the Select actually selected (its tag), not the option read before the click: the
   // virtual option list can scroll in between, so the click may land on a neighbouring row.
   // Not the responsive overflow tag ("+ 0 ..."): on a narrow Select antd shows it while measuring.
-  const tag = page.locator('.ant-select').filter({ has: combobox })
-    .locator('.ant-select-content-item:not(.ant-select-content-item-rest) .ant-select-selection-item[title]').first();
+  // A multi Select may already hold earlier picks, so look for this option's own tag.
+  const tags = page.locator('.ant-select').filter({ has: combobox })
+    .locator('.ant-select-content-item:not(.ant-select-content-item-rest) .ant-select-selection-item[title]');
+  const tag = option === undefined ? tags.first() : tags.and(page.getByTitle(option, { exact: true }));
   await expect(tag).toBeVisible();
   const picked = (await tag.getAttribute('title'))!;
   if (option) expect(picked).toBe(option);

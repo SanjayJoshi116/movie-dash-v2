@@ -527,6 +527,17 @@ Not bugs, left as they are (from `/simplify`): `vite.config.ts` re-implements `p
 - **B264 — The WebKit phone smoke test timed out at Stats `?tab=people`** once (30 s) in a loaded 4-worker run of 64 tests (2026-12-10, `stat-value-contrast`/`dashboard-*` narrowed run): the People tab showed selected but the address hadn't changed within 10 s. It passed alone right after (43 s with server start-up). Untouched by the change; same load pattern as B263. Watch it; consider `test.slow()` or a longer step timeout for the WebKit project if it recurs. *(Low, M)*
 - ~~**B265 — Light-theme link buttons were about 2.8:1**~~ ✅ Fixed 2026-12-10. `src/pages/Dashboard.tsx` "Pick something to watch" (new in `dashboard-starting-points`) and "Full analytics" are `type="link"` Buttons, coloured by antd's `colorLink` (derived from `colorInfo` = `ACCENT` `#818cf8`); `App.tsx` overrode only the light Button's `colorPrimary`. axe can't judge text on the gradient, so the a11y scan missed it. Fix: the light `components.Button` also sets `colorLink`/`colorLinkHover`/`colorLinkActive` from `LIGHT_PRIMARY_BUTTON` (`#4f46e5`, 6.2:1); dark unchanged. e2e: Theme › "link buttons use the darker accent on the light theme (B265)". *(Medium, H)*
 
+## 3ae. Found 2026-12-10 (Batch G: `/simplify` + `/code-review` high of the 0.19.0 working tree: `movies-filter-facets`, `movies-revenue-and-view`, `movies-search-feedback`)
+
+- ✅ *Fixed 2026-12-10 (`RangeSlider` resyncs its draft when `scale` changes).* **B266 — After a refresh the revenue slider's handles could point at the wrong amounts.** The draft is kept in log-scale positions but was only recomputed when the dollar value changed; an import/delete/re-check that moved revenueMin/Max left the handles, tooltip and `aria-valuetext` wrong, and a log → linear switch snapped both handles left. *(Medium, H)*
+- ✅ *Fixed 2026-12-10 (test reworked: the search makes the selected option dead).* **B267 — e2e "options show their counts; a dead one is disabled…" could never pass.** After Western, "Director 3" counted 0 and was disabled, and `selectInDrawer` arrows past disabled options. *(Medium, H)*
+- ✅ *Fixed 2026-12-10 (toggle disabled, reads `isMatchAll`).* **B268 — The Any/All toggle worked with nothing selected**: a hidden mode that changed `filtersKey` (page 1, bulk selection cleared) and was dropped on restore. *(Low, H)*
+- ✅ *Fixed 2026-12-10 (comment says what is counted).* **B269 — The drawer's option count was described as "listed if chosen"**; in Any mode with a selection it is the films with that value, given the other filters (user's choice: keep the number, fix the wording). *(Low, H)*
+- ✅ *Fixed 2026-12-10 (`searchTokens`).* **B270 — Two quoted searches never matched**: runs of whitespace inside a phrase (now collapsed to one space) and typographic double quotes “ ” „ ‟ from iOS Smart Punctuation (now quotes; apostrophes stay text). *(Low, H)*
+- ✅ *Fixed 2026-12-10 (`filtersToSearch` writes `q` only with words).* **B271 — A quotes-only search still wrote `q=""`**, so the address counted as filtered and replaced the saved session filters in a new tab. The tokenizer moved to `src/utils/searchTokens.ts` (no language table) so the landing route's `filterUrl.ts` can use it. *(Low, H)*
+- ✅ *Fixed 2026-12-10 (`sanitizeFilters` de-duplicates).* **B272 — Repeated list values** (`?genre=Drama&genre=Drama`, or `?lang=EN&lang=en` after lower-casing) gave duplicate chips (same React key) that one Remove cleared together. Older than this change; now reachable on all eight list filters. *(Low, H)*
+- ✅ *Fixed 2026-12-10 (found by the Batch G narrowed test run; `FiltersDrawer` builds its option lists when `open || opened`).* **B273 — Opening the Filters drawer crashed the Movies page** ("Cannot read properties of undefined (reading 'map')", route error view). The render-phase `setOpened(true)` doesn't stop the render that calls it: that render still saw `opened` false, so the option lists were empty while `counts` (gated on `open`) were built, and `.map` on a missing list threw. 24 of 27 narrowed e2e failures. The same run fixed three test-side faults: `selectInDrawer` read the *first* tag of a multi Select, so a second pick reported the first one (it now finds the picked option's tag); `expectTotal(page, 0)` waits on pagination antd hides with no rows (B267's test now reads the result count line); and three drawer tests that run 25–30 s under a loaded parallel run are `test.slow()`. *(High, H)*
+
 ## 4. Spec scenarios with no test at all
 
 None left (2026-11-23, v0.12.1). The last gaps were covered by e2e tests (136 → 153) and one unit test:
@@ -587,6 +598,7 @@ Started 2026-11-04. Covers 86 source modules (67 at start, rows 76–80 added 20
 | R | Modules added in 0.16.0 (Batch D: shell colours, crash view, sidebar links, reduced motion) | 128–133 | ◐ | ☐ | ☑ | Rows 128–131 and 133 covered by the `/simplify` and `/code-review` (high) of the Batch D diff: B245–B252 (§3ac), all fixed (B250 confirmed by green CI on ca17799), B246 accepted. Row 132 is new in the fixes. No SR yet |
 | S | Modules added in 0.17.0 (Batch E: load decisions, theme rule, filters in the address, catalogue numbers) | 134–141 | ☑ | ☐ | ☑ | Covered by the `/simplify` and `/code-review` (high) of the Batch E diff: B253–B263 (§3ad), all fixed but B262/B263 (open). `catalogue-load-resilience`, `filters-in-url` and `movie-numbers-layer` archived 2026-12-09 (rows 134, 136–140 Fix ☑); rows 135 and 141 Fix ☑ with `theme-system-choice`, archived 2026-12-10. No SR yet |
 | T | Modules added in 0.18.0 (Batch F: Dashboard model, stat value colours) | 142–145 | ☐ | ☐ | ☐ | Not reviewed. Narrowed runs and a full local e2e run passed (2026-12-10); the stat test found `#dc2626` at 4.45:1 on the hero tint, fixed in the change (`#b91c1c`) |
+| U | Modules added in 0.19.0 (Batch G: filter facets, search words, remembered view/page size) | 146–151 | ☑ | ☑ | ☑ | `/simplify` + `/code-review` (high) of the 0.19.0 working tree: B266–B272 (§3ae), all fixed; the narrowed run found B273 (fixed); `/security-review`: no findings. Narrowed runs passed and all three changes archived 2026-12-10 |
 
 ### Server (highest security priority)
 
@@ -821,3 +833,13 @@ Batch C (2026-11-07, rows 6, 7, 8, 72): CR found 10 (9 confirmed, B75 plausible 
 | 143 | `tests/unit/dashboardData.test.ts` | T | ☐ | ☐ | ☐ |
 | 144 | `tests/unit/statAccents.test.ts` (`stat-value-contrast`) | T | ☐ | ☐ | ☐ |
 | 145 | `tests/unit/contrast.ts` (WCAG helpers, moved from `themeTokens.test.ts`) | T | ☐ | ☐ | ☐ |
+
+### Added in 0.19.0 (Batch U, Batch G changes)
+| # | Module | Batch | CR | SR | Fix |
+|---|---|---|---|---|---|
+| 146 | `src/utils/filterFacets.ts` (`movies-filter-facets`: the filter table) | U | ☑ | ☑ | ☑ |
+| 147 | `src/utils/filterMovies.ts` (`movies-filter-facets`: the Movies predicate, moved out of `Movies.tsx`) | U | ☑ | ☑ | ☑ |
+| 148 | `tests/unit/filterMovies.test.ts` (incl. bucket ↔ filter checks) | U | ☑ | ☑ | ☑ |
+| 149 | `src/utils/preferences.ts` (`movies-revenue-and-view`: remembered view and page sizes) | U | ☑ | ☑ | ☑ |
+| 150 | `src/utils/searchTokens.ts` (search word rules, split from `search.ts` for the landing route; B270/B271) | U | ☑ | ☑ | ☑ |
+| 151 | `src/hooks/usePageSizePref.ts` (remembered page size, shared by `MovieTable`/`MovieCardGrid`) | U | ☑ | ☑ | ☑ |

@@ -78,3 +78,17 @@ for (const name of ['dark', 'light'] as const) {
     });
   }
 }
+
+// The Movies toolbar's "filters active" dot is THEME[…].accentText on the toolbar gradient
+// (--filters-bg): a non-text indicator, so 3:1 against every gradient stop (`movies-revenue-and-view`).
+for (const { name, cssSelector } of THEMES) {
+  test(`${name}: the Filters dot is at least 3:1 on the toolbar`, () => {
+    const toolbar = declaration(ruleBody(css, cssSelector, 'src/index.css'), '--filters-bg', `src/index.css ${cssSelector}`);
+    const stops = toolbar.match(/#[0-9a-f]{6}\b|#[0-9a-f]{3}\b/g) ?? [];
+    assert.ok(stops.length > 0, `no colour stops in --filters-bg (${name}): ${toolbar}`);
+    for (const stop of stops) {
+      const ratio = contrast(parseColour(THEME[name].accentText), parseColour(stop));
+      assert.ok(ratio >= 3, `${name} dot on ${stop}: ${ratio.toFixed(2)}:1`);
+    }
+  });
+}

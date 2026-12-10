@@ -20,3 +20,16 @@ export const VOTE_BUCKETS: Bucket[] = Array.from({ length: 10 }, (_, i) => ({
   min: i,
   maxExclusive: i === 9 ? Infinity : i + 1,
 }));
+
+/**
+ * Stats › Runtime "Runtime Distribution": half-open [min, maxExclusive), so a 90-minute film is in
+ * 90–120 only. The open-ended last bucket drills down to the dataset's actual max runtime.
+ */
+export const RUNTIME_BUCKETS: Bucket[] = [
+  { label: '< 60 min',    min: 0,   maxExclusive: 60 },
+  { label: '60–90 min',   min: 60,  maxExclusive: 90 },
+  { label: '90–120 min',  min: 90,  maxExclusive: 120 },
+  { label: '120–150 min', min: 120, maxExclusive: 150 },
+  { label: '150–180 min', min: 150, maxExclusive: 180 },
+  { label: '> 180 min',   min: 180, maxExclusive: Infinity },
+];

@@ -87,3 +87,60 @@ export function niceStep(x: number): number {
   const lead = x / pow;
   return (lead >= 5 ? 5 : lead >= 2 ? 2 : 1) * pow;
 }
+
+/** A slider track that maps positions to values non-linearly (`RangeSlider`'s `scale`). */
+export interface SliderScale {
+  /** The track in positions: `min`…`max` by `step`. */
+  min: number;
+  max: number;
+  step: number;
+  /** Value → position (clamped to the track). */
+  toSlider: (value: number) => number;
+  /** Position → value: the ends are exactly the data's min/max. */
+  fromSlider: (position: number) => number;
+}
+
+/** Revenue at or below this sits at the left end of an order-of-magnitude track. */
+export const LOG_FLOOR = 1_000_000;
+/** Positions on an order-of-magnitude track: a key press is one hundredth of it. */
+export const LOG_STEPS = 100;
+
+/** `v` rounded to `digits` significant figures. */
+export function roundSignificant(v: number, digits: number): number {
+  if (!Number.isFinite(v) || v === 0) return v;
+  const scale = 10 ** (Math.floor(Math.log10(Math.abs(v))) - digits + 1);
+  // Divide by a power of ten below 1 rather than multiply by its float, which drifts (0.1 * 3).
+  return scale >= 1 ? Math.round(v / scale) * scale : Math.round(v * (1 / scale)) / (1 / scale);
+}
+
+/**
+ * An order-of-magnitude track for `min`…`max` (box office revenue, `movies-revenue-and-view`):
+ * equal distances multiply the amount by the same factor, from `max(min, LOG_FLOOR)` up; amounts at
+ * or below that sit at position 0. Position 0 is exactly `min` and `LOG_STEPS` exactly `max`; other
+ * positions are rounded to two significant figures, more only where two would equal a neighbouring
+ * position's amount, so every key press changes the value. `null` (stay linear) when `max` is less
+ * than ten times the start.
+ */
+export function logScale(min: number, max: number): SliderScale | null {
+  const lo = Math.max(min, LOG_FLOOR);
+  if (!Number.isFinite(max) || max < 10 * lo) return null;
+  const span = Math.log(max / lo);
+  const raw = (p: number) => lo * Math.exp((span * p) / LOG_STEPS);
+  const roundAt = (p: number, digits: number) =>
+    p <= 0 ? min : p >= LOG_STEPS ? max : Math.min(Math.max(roundSignificant(raw(p), digits), min), max);
+  return {
+    min: 0,
+    max: LOG_STEPS,
+    step: 1,
+    toSlider: (v) => (v <= lo ? 0 : v >= max ? LOG_STEPS : (LOG_STEPS * Math.log(v / lo)) / span),
+    fromSlider: (p) => {
+      if (p <= 0) return min;
+      if (p >= LOG_STEPS) return max;
+      for (let digits = 2; digits < 10; digits++) {
+        const v = roundAt(p, digits);
+        if (v > roundAt(p - 1, digits) && v < roundAt(p + 1, digits)) return v;
+      }
+      return raw(p);
+    },
+  };
+}

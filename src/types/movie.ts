@@ -30,11 +30,23 @@ type MissingColumn = Exclude<keyof Movie, (typeof CATALOGUE_COLUMNS)[number]>;
 const _allColumnsListed: [MissingColumn] extends [never] ? true : never = true;
 void _allColumnsListed;
 
+/** The Movies page's list filters: each holds the selected values (see `LIST_FACETS`). */
+export type ListFilterKey =
+  | 'languages' | 'genres' | 'directors' | 'actors' | 'countries' | 'companies' | 'keywords' | 'missing';
+
 export interface FilterState {
   search: string;
   languages: string[];
   genres: string[];
   directors: string[];
+  actors: string[];
+  countries: string[];
+  companies: string[];
+  keywords: string[];
+  /** Missing-data options (`MISSING_OPTIONS`): lists the movies missing any of them. */
+  missing: string[];
+  /** Keys of the multi-valued list filters in "all" mode (a movie needs every selected value). */
+  matchAll: ListFilterKey[];
   yearRange: [number, number] | null;
   voteRange: [number, number] | null;
   runtimeRange: [number, number] | null;
@@ -47,6 +59,12 @@ export const DEFAULT_FILTERS: FilterState = {
   languages: [],
   genres: [],
   directors: [],
+  actors: [],
+  countries: [],
+  companies: [],
+  keywords: [],
+  missing: [],
+  matchAll: [],
   yearRange: null,
   voteRange: null,
   runtimeRange: null,

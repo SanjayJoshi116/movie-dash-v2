@@ -5,7 +5,8 @@ import BarChart from '../Charts/BarChart';
 import HorizontalBarChart from '../Charts/HorizontalBarChart';
 import PolarAreaChart from '../Charts/PolarAreaChart';
 import ChartBlock from './ChartBlock';
-import { groupByField, topNWithOther, makePolar, drillableLabelAt, bucketIndexOf, bucketToRange, averagesBy, type Bucket } from '../../utils/statsHelpers';
+import { groupByField, topNWithOther, makePolar, drillableLabelAt, bucketIndexOf, bucketToRange, averagesBy } from '../../utils/statsHelpers';
+import { RUNTIME_BUCKETS } from '../../utils/chartBuckets';
 import { computeFilterSpans } from '../../utils/filterSpans';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -14,17 +15,6 @@ import type { Movie } from '../../types/movie';
 import { movieNumbers } from '../../utils/movieNumbers';
 
 interface RuntimeTabProps { movies: Movie[] }
-
-// Half-open [min, maxExclusive) — a 90-minute film is in 90–120 only. Shared by chart and click;
-// the open-ended last bucket drills down to the dataset's actual max runtime.
-const RUNTIME_BUCKETS: Bucket[] = [
-  { label: '< 60 min',    min: 0,   maxExclusive: 60 },
-  { label: '60–90 min',   min: 60,  maxExclusive: 90 },
-  { label: '90–120 min',  min: 90,  maxExclusive: 120 },
-  { label: '120–150 min', min: 120, maxExclusive: 150 },
-  { label: '150–180 min', min: 150, maxExclusive: 180 },
-  { label: '> 180 min',   min: 180, maxExclusive: Infinity },
-];
 
 const RuntimeTab: React.FC<RuntimeTabProps> = ({ movies }) => {
   const { isDark } = useTheme();

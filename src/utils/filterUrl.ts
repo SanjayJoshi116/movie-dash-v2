@@ -1,25 +1,17 @@
-import type { FilterState } from '../types/movie';
+import type { FilterState, ListFilterKey } from '../types/movie';
+import { LIST_FACETS, MATCH_ALL_PARAM, RANGE_FACETS, isMatchAll } from './filterFacets';
+import { searchTokens } from './searchTokens';
 
-// The Movies page's address carries its filters (`filters-in-url`):
-//   /movies?q=nolan&lang=en&genre=Drama&genre=Crime&director=…&year=2010-2015&vote=7-10&runtime=…&revenue=…
-// Only active filters appear, always in this order, so an unchanged state gives the same address.
-// Lists repeat their parameter (one value each): names may contain commas.
+// The Movies page's address carries its filters (`filters-in-url`, `movies-filter-facets`):
+//   /movies?q=nolan&lang=en&genre=Drama&genre=Crime&director=…&actor=…&country=…&company=…&keyword=…
+//          &missing=poster&all=genre&year=2010-2015&vote=7-10&runtime=…&revenue=…
+// Only active filters appear, always in this order (`LIST_FACETS`, then `all`, then
+// `RANGE_FACETS`), so an unchanged state gives the same address. Lists repeat their parameter (one
+// value each): names may contain commas. `all` names the list filters in "all" mode by parameter.
 
-const LIST_PARAMS = [
-  ['lang', 'languages'],
-  ['genre', 'genres'],
-  ['director', 'directors'],
-] as const;
-
-const RANGE_PARAMS = [
-  ['year', 'yearRange'],
-  ['vote', 'voteRange'],
-  ['runtime', 'runtimeRange'],
-  ['revenue', 'revenueRange'],
-] as const;
-
-/** Every parameter this module reads; an address with none of them carries no filters. */
-const FILTER_PARAMS: readonly string[] = ['q', ...LIST_PARAMS.map(([p]) => p), ...RANGE_PARAMS.map(([p]) => p)];
+/** Every parameter that carries a filter; an address with none of them carries no filters. `all`
+ *  alone is a mode without a filter, so it doesn't count. */
+const FILTER_PARAMS: readonly string[] = ['q', ...LIST_FACETS.map((f) => f.param), ...RANGE_FACETS.map((f) => f.param)];
 
 const NUMBER = /^\d+(\.\d+)?$/;
 
@@ -37,13 +29,17 @@ function parseRange(raw: string | null): [number, number] | undefined {
  */
 export function filtersToSearch(filters: FilterState, search = filters.search.trim()): string {
   const params = new URLSearchParams();
-  if (search) params.append('q', search);
-  for (const [param, key] of LIST_PARAMS) {
-    for (const value of filters[key]) params.append(param, value);
+  // A search with no words (blank, only quotes) is no search, as for `isFiltersActive`.
+  if (searchTokens(search).length > 0) params.append('q', search);
+  for (const facet of LIST_FACETS) {
+    for (const value of filters[facet.key]) params.append(facet.param, value);
   }
-  for (const [param, key] of RANGE_PARAMS) {
-    const range = filters[key];
-    if (range) params.append(param, `${range[0]}-${range[1]}`);
+  for (const facet of LIST_FACETS) {
+    if (isMatchAll(filters, facet)) params.append(MATCH_ALL_PARAM, facet.param);
+  }
+  for (const range of RANGE_FACETS) {
+    const bounds = filters[range.key];
+    if (bounds) params.append(range.param, `${bounds[0]}-${bounds[1]}`);
   }
   return params.toString();
 }
@@ -60,15 +56,21 @@ export function filtersFromSearch(search: string): Partial<FilterState> | null {
   const filters: Partial<FilterState> = {};
   const q = params.get('q');
   if (q !== null) filters.search = q;
-  for (const [param, key] of LIST_PARAMS) {
+  for (const facet of LIST_FACETS) {
     // Language codes are stored trimmed and lower-cased (B146), so a typed ?lang=EN matches too.
-    const raw = param === 'lang' ? params.getAll(param).map((v) => v.trim().toLowerCase()) : params.getAll(param);
-    const values = raw.filter((v) => v !== '');
-    if (values.length > 0) filters[key] = values;
+    const raw = params.getAll(facet.param);
+    const values = (facet.normalizeParam ? raw.map(facet.normalizeParam) : raw).filter((v) => v !== '');
+    if (values.length > 0) filters[facet.key] = values;
   }
-  for (const [param, key] of RANGE_PARAMS) {
-    const range = parseRange(params.get(param));
-    if (range) filters[key] = range;
+  const matchAll: ListFilterKey[] = [];
+  for (const param of params.getAll(MATCH_ALL_PARAM)) {
+    const facet = LIST_FACETS.find((f) => f.multi && f.param === param);
+    if (facet && !matchAll.includes(facet.key)) matchAll.push(facet.key);
+  }
+  if (matchAll.length > 0) filters.matchAll = matchAll;
+  for (const range of RANGE_FACETS) {
+    const bounds = parseRange(params.get(range.param));
+    if (bounds) filters[range.key] = bounds;
   }
   return filters;
 }

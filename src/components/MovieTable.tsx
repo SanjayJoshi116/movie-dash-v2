@@ -5,6 +5,8 @@ import type { Movie } from '../types/movie';
 import { getLanguageName } from '../utils/languages';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
 import { compareByNumber } from '../utils/movieNumbers';
+import { PREF_KEYS } from '../utils/preferences';
+import { usePageSizePref } from '../hooks/usePageSizePref';
 
 interface MovieTableProps {
   movies: Movie[];
@@ -122,13 +124,16 @@ const columns: ColumnsType<Movie> = [
   },
 ];
 
+const PAGE_SIZE_OPTIONS = ['5', '10', '20', '50'] as const;
+
 const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey, onDisplayedChange, selectedIds, onSelectionChange }) => {
   const screens = Grid.useBreakpoint();
   // Sort and pagination are controlled (not Ant-internal) so they survive a catalogue refresh,
   // the page can reset on filter change, and the sorted order can be reported for export.
   const [sort, setSort] = useState<SortState>({ columnKey: undefined, order: null });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  // The last page size chosen in this browser (`PREF_KEYS.tablePageSize`), else 10.
+  const [pageSize, setPageSize] = usePageSizePref(PREF_KEYS.tablePageSize, PAGE_SIZE_OPTIONS, 10);
 
   const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
   if (filtersKey !== prevFiltersKey) {
@@ -195,7 +200,7 @@ const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey,
                 current: safePage,
                 pageSize,
                 showSizeChanger: true,
-                pageSizeOptions: ['5', '10', '20', '50'],
+                pageSizeOptions: [...PAGE_SIZE_OPTIONS],
                 showTotal: (total, range) => `${range[0]}–${range[1]} of ${total} movies`,
               }
             : { current: safePage, pageSize, simple: true }

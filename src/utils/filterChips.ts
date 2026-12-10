@@ -1,11 +1,34 @@
-import type { FilterState } from '../types/movie';
+import type { FilterState, ListFilterKey } from '../types/movie';
 import { getLanguageName } from './languages';
 import { formatRevenue } from './statsHelpers';
+import { searchTokens } from './searchTokens';
+import { LIST_FACETS, RANGE_FACETS, isMatchAll, withListValues, type ListFacet, type RangeFilterKey } from './filterFacets';
 
 // Chips show the real bounds (drill-downs send e.g. [2, 3.999] so the list matches the bar),
 // trimmed to at most 3 decimals: 2 → "2", 6.5 → "6.5", 3.999 → "3.999".
 function formatVote(n: number): string {
   return String(Number(n.toFixed(3)));
+}
+
+/** How each range filter's chip reads; a new range filter fails to compile until it has one. */
+const RANGE_CHIPS: Record<RangeFilterKey, (range: [number, number]) => string> = {
+  yearRange: ([lo, hi]) => `Year: ${lo}–${hi}`,
+  voteRange: ([lo, hi]) => `Vote: ${formatVote(lo)}–${formatVote(hi)}`,
+  runtimeRange: ([lo, hi]) => `Runtime: ${Math.round(lo)}–${Math.round(hi)}m`,
+  revenueRange: ([lo, hi]) => `Revenue: ${formatRevenue(lo)}–${formatRevenue(hi)}`,
+};
+
+// Display rules that need a module the landing route doesn't load (filterFacets.ts is on it).
+const DISPLAY: Partial<Record<ListFilterKey, (value: string) => string>> = { languages: getLanguageName };
+
+/** How a list filter's value is shown (option label, chip): a fixed option's label, a language's name, else as stored. */
+export function displayFacetValue(facet: ListFacet, value: string): string {
+  return facet.options?.find((o) => o.value === value)?.label ?? DISPLAY[facet.key]?.(value) ?? value;
+}
+
+/** "1 movie", "1,989 movies". */
+export function formatMovieCount(n: number): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'movie' : 'movies'}`;
 }
 
 export interface FilterChip {
@@ -14,16 +37,15 @@ export interface FilterChip {
   onClose: () => void;
 }
 
+// A search with no words (blank, only spaces or quotes) is no search.
+const hasSearch = (search: string) => searchTokens(search).length > 0;
+
+/** Whether any search or filter is active ("all" mode alone filters nothing). */
 export function isFiltersActive(filters: FilterState): boolean {
   return (
-    filters.search.trim() !== '' ||
-    filters.languages.length > 0 ||
-    filters.genres.length > 0 ||
-    filters.directors.length > 0 ||
-    filters.yearRange !== null ||
-    filters.voteRange !== null ||
-    filters.runtimeRange !== null ||
-    filters.revenueRange !== null
+    hasSearch(filters.search) ||
+    LIST_FACETS.some((f) => filters[f.key].length > 0) ||
+    RANGE_FACETS.some((f) => filters[f.key] !== null)
   );
 }
 
@@ -31,41 +53,25 @@ export function buildFilterChips(filters: FilterState, onChange: (filters: Filte
   const chips: FilterChip[] = [];
 
   const term = filters.search.trim();
-  if (term) {
+  if (hasSearch(term)) {
     chips.push({ key: 'search', label: `Search: ${term}`, onClose: () => onChange({ ...filters, search: '' }) });
   }
-  filters.languages.forEach((lang) => {
-    chips.push({
-      key: `lang-${lang}`,
-      label: `Language: ${getLanguageName(lang)}`,
-      onClose: () => onChange({ ...filters, languages: filters.languages.filter((l) => l !== lang) }),
-    });
-  });
-  filters.genres.forEach((genre) => {
-    chips.push({
-      key: `genre-${genre}`,
-      label: `Genre: ${genre}`,
-      onClose: () => onChange({ ...filters, genres: filters.genres.filter((g) => g !== genre) }),
-    });
-  });
-  filters.directors.forEach((director) => {
-    chips.push({
-      key: `director-${director}`,
-      label: `Director: ${director}`,
-      onClose: () => onChange({ ...filters, directors: filters.directors.filter((d) => d !== director) }),
-    });
-  });
-  if (filters.yearRange) {
-    chips.push({ key: 'year', label: `Year: ${filters.yearRange[0]}–${filters.yearRange[1]}`, onClose: () => onChange({ ...filters, yearRange: null }) });
+  for (const facet of LIST_FACETS) {
+    const selected = filters[facet.key];
+    const prefix = isMatchAll(filters, facet) ? `${facet.label} (all of)` : facet.label;
+    for (const value of selected) {
+      chips.push({
+        key: `${facet.param}-${value}`,
+        label: `${prefix}: ${displayFacetValue(facet, value)}`,
+        onClose: () => onChange(withListValues(filters, facet.key, selected.filter((v) => v !== value))),
+      });
+    }
   }
-  if (filters.voteRange) {
-    chips.push({ key: 'vote', label: `Vote: ${formatVote(filters.voteRange[0])}–${formatVote(filters.voteRange[1])}`, onClose: () => onChange({ ...filters, voteRange: null }) });
-  }
-  if (filters.runtimeRange) {
-    chips.push({ key: 'runtime', label: `Runtime: ${Math.round(filters.runtimeRange[0])}–${Math.round(filters.runtimeRange[1])}m`, onClose: () => onChange({ ...filters, runtimeRange: null }) });
-  }
-  if (filters.revenueRange) {
-    chips.push({ key: 'revenue', label: `Revenue: ${formatRevenue(filters.revenueRange[0])}–${formatRevenue(filters.revenueRange[1])}`, onClose: () => onChange({ ...filters, revenueRange: null }) });
+  for (const facet of RANGE_FACETS) {
+    const range = filters[facet.key];
+    if (range) {
+      chips.push({ key: facet.param, label: RANGE_CHIPS[facet.key](range), onClose: () => onChange({ ...filters, [facet.key]: null }) });
+    }
   }
 
   return chips;
