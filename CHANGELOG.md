@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.17.0] - 2026-12-09
 
-IDEAS.md Batch E (reviewed 2026-12-09): OpenSpec changes `catalogue-load-resilience`, `theme-system-choice`, `movie-numbers-layer` and `filters-in-url`, all implemented. A `/simplify` pass, a `/code-review` (high) and narrowed test runs (the changed unit files; the affected e2e suites) found B253–B263 (`BUG_BACKLOG.md` §3ad): all fixed but B262 and B263, which are open. The four changes stay open until their full-suite runs and CI pass on this release. `bundle-composition-guard` and `e2e-a11y-and-webkit-smoke` (0.15.0) were archived 2026-12-09 after CI went green on `ca17799`; `hermetic-e2e-runs` still waits on three clean local full runs and its timings.
+IDEAS.md Batch E (reviewed 2026-12-09): OpenSpec changes `catalogue-load-resilience`, `theme-system-choice`, `movie-numbers-layer` and `filters-in-url`, all implemented. A `/simplify` pass, a `/code-review` (high) and narrowed test runs (the changed unit files; the affected e2e suites) found B253–B263 (`BUG_BACKLOG.md` §3ad): all fixed but B262 and B263, which are open. The four changes stay open until their full-suite runs and CI pass on this release. `bundle-composition-guard` and `e2e-a11y-and-webkit-smoke` (0.15.0) were archived 2026-12-09 after CI went green on `ca17799`; `hermetic-e2e-runs` still waits on its gate (reworded: a green CI run with 0 flaky tests plus one clean full local run) and its timings.
 
 ### Added
 - **Filters live in the address** (`filters-in-url`). The Movies page's URL always shows its active filters, e.g. `/movies?q=nolan&genre=Drama&year=2010-2015&vote=7-10`; no filters = bare `/movies`.

@@ -583,7 +583,7 @@ Started 2026-11-04. Covers 86 source modules (67 at start, rows 76–80 added 20
 | P | Modules added in 0.13.0 (catalogue store, routes, recovery, maintenance, host check, poster sizes) | 102–116 | ☐ | ☐ | ☐ | Not reviewed. B216–B218 (§3y) came from the first test run, not a review |
 | Q | Modules added in 0.15.0 (Batch C: bundle guard, hermetic e2e, lint rules, a11y + WebKit specs) | 117–127 | ◐ | ☐ | ◐ | Rows 117–124 covered by the `/code-review` (high) + `/simplify` of the Batch C diff: B227–B240 (§3aa), all fixed but B240. Rows 125–127 are new in the fixes. No SR yet |
 | R | Modules added in 0.16.0 (Batch D: shell colours, crash view, sidebar links, reduced motion) | 128–133 | ◐ | ☐ | ☑ | Rows 128–131 and 133 covered by the `/simplify` and `/code-review` (high) of the Batch D diff: B245–B252 (§3ac), all fixed (B250 confirmed by green CI on ca17799), B246 accepted. Row 132 is new in the fixes. No SR yet |
-| S | Modules added in 0.17.0 (Batch E: load decisions, theme rule, filters in the address, catalogue numbers) | 134–141 | ☑ | ☐ | ◐ | Covered by the `/simplify` and `/code-review` (high) of the Batch E diff: B253–B263 (§3ad), all fixed but B262/B263 (open). Fix ☑ once the four changes are archived. No SR yet |
+| S | Modules added in 0.17.0 (Batch E: load decisions, theme rule, filters in the address, catalogue numbers) | 134–141 | ☑ | ☐ | ◐ | Covered by the `/simplify` and `/code-review` (high) of the Batch E diff: B253–B263 (§3ad), all fixed but B262/B263 (open). `catalogue-load-resilience`, `filters-in-url` and `movie-numbers-layer` archived 2026-12-09 (rows 134, 136–140 Fix ☑); rows 135 and 141 wait on `theme-system-choice`. No SR yet |
 
 ### Server (highest security priority)
 
@@ -806,11 +806,11 @@ Batch C (2026-11-07, rows 6, 7, 8, 72): CR found 10 (9 confirmed, B75 plausible 
 ### Added in 0.17.0 (Batch S, Batch E changes)
 | # | Module | Batch | CR | SR | Fix |
 |---|---|---|---|---|---|
-| 134 | `src/contexts/moviesLoad.ts` (`catalogue-load-resilience`) | S | ☑ | ☐ | ◐ |
+| 134 | `src/contexts/moviesLoad.ts` (`catalogue-load-resilience`) | S | ☑ | ☐ | ☑ |
 | 135 | `src/theme/resolveTheme.ts` (`theme-system-choice`) | S | ☑ | ☐ | ◐ |
-| 136 | `src/utils/filterUrl.ts` (`filters-in-url`; B256) | S | ☑ | ☐ | ◐ |
-| 137 | `src/utils/movieNumbers.ts` (`movie-numbers-layer`; B254, B257) | S | ☑ | ☐ | ◐ |
-| 138 | `tests/unit/filterUrl.test.ts` | S | ☑ | ☐ | ◐ |
-| 139 | `tests/unit/movieNumbers.test.ts` | S | ☑ | ☐ | ◐ |
-| 140 | `tests/unit/moviesLoad.test.ts` | S | ☑ | ☐ | ◐ |
+| 136 | `src/utils/filterUrl.ts` (`filters-in-url`; B256) | S | ☑ | ☐ | ☑ |
+| 137 | `src/utils/movieNumbers.ts` (`movie-numbers-layer`; B254, B257) | S | ☑ | ☐ | ☑ |
+| 138 | `tests/unit/filterUrl.test.ts` | S | ☑ | ☐ | ☑ |
+| 139 | `tests/unit/movieNumbers.test.ts` | S | ☑ | ☐ | ☑ |
+| 140 | `tests/unit/moviesLoad.test.ts` | S | ☑ | ☐ | ☑ |
 | 141 | `tests/unit/themeInit.test.ts` | S | ☑ | ☐ | ◐ |

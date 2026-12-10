@@ -22,4 +22,4 @@
 ## 4. Docs and verification
 
 - [x] 4.1 CLAUDE.md: `MoviesContext` paragraph (classification, backoff, unreachable message, visibility re-check, ETag skip, one hook name); IDEAS.md Batch E P1.1/P1.2/P2.4/P2.6 (reducer half)/P3.5 status
-- [ ] 4.2 `npm run lint`, `npm run type-check`, `npm run test:unit`, `npm run test:e2e` (when the user allows test runs)
+- [x] 4.2 `npm run lint`, `npm run type-check`, `npm run test:unit`, `npm run test:e2e` (when the user allows test runs) — ✅ CI green on 6804e8d (2026-12-09)

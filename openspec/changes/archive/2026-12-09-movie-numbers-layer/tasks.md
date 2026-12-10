@@ -14,4 +14,4 @@
 
 - [x] 3.1 Grep: no `parseInt(`/`parseFloat(`/`Date.parse(`/`new Date(` on a catalogue field outside `movieNumbers.ts`/`statsHelpers.ts` (label/average parses excluded, design 5)
 - [x] 3.2 CLAUDE.md: `movieNumbers` in the `statsHelpers`/unknown-value notes ("read numbers through `movieNumbers()`"); IDEAS.md Batch E P2.2 status (and Batch K's pointer)
-- [ ] 3.3 `npm run lint`, `npm run type-check`, `npm run test:unit`, `npm run test:e2e` (when the user allows test runs) — e2e unchanged is the regression check
+- [x] 3.3 `npm run lint`, `npm run type-check`, `npm run test:unit`, `npm run test:e2e` (when the user allows test runs) — e2e unchanged is the regression check — ✅ CI green on 6804e8d (2026-12-09)

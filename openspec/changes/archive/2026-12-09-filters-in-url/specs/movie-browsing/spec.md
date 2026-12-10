@@ -37,8 +37,12 @@ Filters restored from the current browser session or read from the page's addres
 - **THEN** the genre filter is still applied after the reload
 
 #### Scenario: Address range beyond the data
+- **WHEN** the user opens a Movies address whose year range is 1900–2010 and the catalogue spans 1950–2024
+- **THEN** the year chip shows 1950–2010 and the address is updated to match
+
+#### Scenario: Address range covering all the data
 - **WHEN** the user opens a Movies address whose year range is 1900–2100 and the catalogue spans 1950–2024
-- **THEN** the year chip shows 1950–2024 and the address is updated to match
+- **THEN** no year filter is applied, no year chip is shown, and the year parameter is removed from the address
 
 ### Requirement: Drill-down filters are the first filters shown
 When the Movies page opens from a drill-down, the drill-down's filters SHALL be the first filters the page renders: the filters saved earlier in the session SHALL NOT be shown first. A drill-down SHALL open the Movies page at an address carrying its filters, as a new browser history entry, so Back returns to the page the drill-down started from. The drill-down's ranges SHALL be clamped to the current data span in the same way as restored filters, and SHALL replace the saved filters for the rest of the session.

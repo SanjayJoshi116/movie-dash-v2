@@ -8,7 +8,7 @@ Locally, `npm run test:e2e` reuses whatever answers on ports 3000/5000, which ma
 - The API serves a **temporary copy** of `public/movies.template.csv`, made fresh for each run and deleted afterwards. `E2E_CSV=<path>` swaps in a copy of another file (e.g. the real catalogue, for wider data coverage); the original is never served.
 - `vite.config.ts` reads the `/api` proxy target's port from `API_PORT` (default 5000, so `npm run dev` is unchanged).
 - Local failures keep a trace (`retain-on-failure`); CI keeps `on-first-retry`.
-- Tests run in parallel (`fullyParallel: true`), gated on three clean consecutive runs.
+- Tests run in parallel (`fullyParallel: true`), gated on a green CI run with 0 flaky tests plus one clean full local run.
 - CI drops its "Seed CSV fixture" step. CLAUDE.md's port/orphan gotcha and the `playwright.tmp.config.ts` recipe shrink to what still applies to `npm run dev`.
 - The write guard stays (defence in depth).
 

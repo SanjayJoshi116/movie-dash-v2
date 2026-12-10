@@ -62,7 +62,7 @@ Range sliders SHALL show their changing value while being dragged, and SHALL app
 - **THEN** the results update once, to the final range
 
 ### Requirement: Restored filters are valid
-Filters restored from the current browser session SHALL be checked before use. A field with an invalid shape SHALL fall back to its default. A restored range SHALL be clamped to the span of the current catalogue data. Filters SHALL still be restored when session storage works but persistent (local) storage is blocked.
+Filters restored from the current browser session or read from the page's address SHALL be checked before use. A field with an invalid shape SHALL fall back to its default. A restored range SHALL be clamped to the span of the current catalogue data. Filters SHALL still be restored when session storage works but persistent (local) storage is blocked.
 
 #### Scenario: Corrupted saved filters
 - **WHEN** the saved filter data has an invalid value for genres
@@ -71,6 +71,14 @@ Filters restored from the current browser session SHALL be checked before use. A
 #### Scenario: Only local storage blocked
 - **WHEN** the browser blocks local storage but allows session storage, and the user reloads the Movies page with a genre filter applied
 - **THEN** the genre filter is still applied after the reload
+
+#### Scenario: Address range beyond the data
+- **WHEN** the user opens a Movies address whose year range is 1900–2010 and the catalogue spans 1950–2024
+- **THEN** the year chip shows 1950–2010 and the address is updated to match
+
+#### Scenario: Address range covering all the data
+- **WHEN** the user opens a Movies address whose year range is 1900–2100 and the catalogue spans 1950–2024
+- **THEN** no year filter is applied, no year chip is shown, and the year parameter is removed from the address
 
 ### Requirement: Preferences degrade gracefully without storage
 The application SHALL load and work normally when browser storage is unavailable. Theme and filter preferences then simply aren't remembered. The theme SHALL be saved only when the user chooses one with the theme toggle. Until the user has chosen, the theme SHALL follow the operating system's colour-scheme preference, including changes made while the application is open. The saved theme SHALL be stored under a key specific to this application, so other applications served from the same origin neither read nor change it.
@@ -107,7 +115,7 @@ Typed search text MAY be applied after a short pause. Clearing the search (empty
 - **THEN** the export contains the unfiltered list
 
 ### Requirement: Drill-down filters are the first filters shown
-When the Movies page opens from a drill-down, the drill-down's filters SHALL be the first filters the page renders: the filters saved earlier in the session SHALL NOT be shown first. The drill-down's ranges SHALL be clamped to the current data span in the same way as restored filters, and SHALL replace the saved filters for the rest of the session.
+When the Movies page opens from a drill-down, the drill-down's filters SHALL be the first filters the page renders: the filters saved earlier in the session SHALL NOT be shown first. A drill-down SHALL open the Movies page at an address carrying its filters, as a new browser history entry, so Back returns to the page the drill-down started from. The drill-down's ranges SHALL be clamped to the current data span in the same way as restored filters, and SHALL replace the saved filters for the rest of the session.
 
 #### Scenario: Drill-down after a saved search
 - **WHEN** the user searched for a title on the Movies page, went to the Dashboard and clicked a genre bar
@@ -116,6 +124,14 @@ When the Movies page opens from a drill-down, the drill-down's filters SHALL be 
 #### Scenario: Drill-down range beyond the data
 - **WHEN** a decade drill-down's year range is 2020–2029 and the latest release year in the catalogue is 2024
 - **THEN** the year filter chip shows 2020–2024, as a restored range would
+
+#### Scenario: Drill-down address can be reopened
+- **WHEN** the user clicks a genre bar on the Dashboard and reloads the Movies page that opens
+- **THEN** the same genre filter is applied after the reload
+
+#### Scenario: Back after a drill-down
+- **WHEN** the user drills down from the Stats People tab and presses Back
+- **THEN** the Stats page shows the People tab
 
 ### Requirement: Malformed catalogue responses show the load error
 A successful catalogue response whose body is not a list of movies SHALL be treated as a failed load. On the first load the page SHALL show the load-error view with a retry action. On a later refresh the last loaded data SHALL stay on screen and the refresh error SHALL be shown. The application SHALL NOT show its crash screen for this case.
@@ -216,3 +232,45 @@ Wherever a TMDB poster is shown, the app SHALL request the smallest TMDB image s
 #### Scenario: Non-TMDB poster
 - **WHEN** a movie's `Poster URL` points somewhere other than TMDB's image host
 - **THEN** that URL is used as stored
+
+### Requirement: The catalogue is re-checked when the tab returns
+When the application's tab becomes visible again and the catalogue was last loaded more than about a minute earlier, the application SHALL re-check the catalogue in the background. The re-check SHALL NOT show a loading indicator or an error: if it fails, the last loaded data stays on screen with no message. If the server reports that the catalogue has not changed, the data on screen SHALL stay exactly as it was, with no re-sorting, re-paging or redraw. If it has changed, the new data SHALL appear under the same rules as any catalogue refresh (on-screen state preserved).
+
+#### Scenario: File edited while the tab was hidden
+- **WHEN** the user leaves the tab for several minutes, a movie is added to the catalogue file by another program, and the user returns to the tab
+- **THEN** the new movie appears without a page reload, and the table keeps its sort and page
+
+#### Scenario: Nothing changed
+- **WHEN** the user returns to the tab after several minutes and the catalogue has not changed
+- **THEN** no loading indicator appears and the page is not re-rendered with new data
+
+#### Scenario: Quick tab switch
+- **WHEN** the user switches away and back within a few seconds of the last load
+- **THEN** no catalogue request is made
+
+#### Scenario: Server unreachable on return
+- **WHEN** the user returns to the tab after several minutes and the server is not running
+- **THEN** the last loaded data stays on screen and no error hint or banner appears
+
+### Requirement: A filtered view has its own address
+The Movies page's address SHALL always reflect its current filters: each active filter (search text once it applies, languages, genres, directors, and the year, rating, runtime and revenue ranges) appears as a query parameter, and an unfiltered page has no filter parameters. Changing filters SHALL update the address without adding a browser history entry. Opening an address with filter parameters SHALL show exactly those filters, in a new tab as well, and they then become the session's saved filters. Opening the Movies page without filter parameters SHALL restore the filters saved in the current session, if any, and the address SHALL then show them. A filter parameter with an invalid value SHALL be ignored, leaving that filter at its default, while the other parameters still apply.
+
+#### Scenario: Bookmark a filtered view
+- **WHEN** the user filters by genre Drama and years 2010–2015, bookmarks the page, and later opens the bookmark in a new tab
+- **THEN** the Movies page shows Drama films from 2010–2015 with those chips
+
+#### Scenario: Editing filters adds no history
+- **WHEN** the user arrives on the Movies page from the Dashboard, applies three filters one after another, and presses Back once
+- **THEN** the browser returns to the Dashboard
+
+#### Scenario: New tab without parameters
+- **WHEN** the user opens `/movies` in a new tab
+- **THEN** no filters are applied and the address has no filter parameters
+
+#### Scenario: Invalid parameter
+- **WHEN** the user opens `/movies?genre=Drama&year=banana`
+- **THEN** the genre filter is Drama, the year filter is unset, and the page loads normally
+
+#### Scenario: Storage blocked
+- **WHEN** site storage is blocked and the user reloads a filtered Movies page
+- **THEN** the filters are still applied, taken from the address

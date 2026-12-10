@@ -15,9 +15,9 @@
 
 - [x] 3.1 `tests/helpers.ts` `expectMoviesPage(page)`; replace exact `toHaveURL('/movies')` checks that can now carry parameters
 - [x] 3.2 New tests: bookmark → fresh session opens the same filters; drill-down + reload keeps the filter; Back after a Stats drill-down shows the tab; three edits + one Back returns to the Dashboard; `?genre=…&year=banana`; storage blocked + reload keeps filters; bare `/movies` in a fresh session has no parameters
-- [ ] 3.3 Existing Filter Persistence and drill-down suites pass unchanged apart from 3.1
+- [x] 3.3 Existing Filter Persistence and drill-down suites pass unchanged apart from 3.1 — ✅ CI green on 6804e8d (2026-12-09)
 
 ## 4. Docs and verification
 
 - [x] 4.1 CLAUDE.md: `usePersistedFilters` (address first), drill-downs (address, not router state), lint list (`presetFilters` without exception), Movies page notes; IDEAS.md Batch E P2.1 status and the pointers in Batches F (P2.4), G (P2.1, P3.2), H (P2.1), I1
-- [ ] 4.2 `npm run lint`, `npm run type-check`, `npm run test:unit`, `npm run test:e2e` (when the user allows test runs)
+- [x] 4.2 `npm run lint`, `npm run type-check`, `npm run test:unit`, `npm run test:e2e` (when the user allows test runs) — ✅ CI green on 6804e8d (2026-12-09)
