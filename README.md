@@ -8,7 +8,7 @@ A full-stack movie analytics dashboard: a React frontend backed by an Express AP
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178c6)
 ![Ant Design](https://img.shields.io/badge/Ant%20Design-5.24-1677ff)
 
-**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 211 Playwright (186 E2E + 24 axe accessibility scans + 1 WebKit phone smoke) + 227 server API + 121 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable)
+**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 222 Playwright (197 E2E + 24 axe accessibility scans + 1 WebKit phone smoke) + 227 server API + 184 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable)
 
 No hosted demo — this project runs locally against your own CSV dataset. See [Getting Started](#getting-started).
 
@@ -31,10 +31,11 @@ No hosted demo — this project runs locally against your own CSV dataset. See [
 Dashboard, Movies, and Statistics are split into separate pages (`/`, `/movies`, `/stats`) rather than one crowded screen — a landing summary, the filterable catalogue, and deep-dive analytics each get their own layout and loading state instead of competing for space. All three, plus every other breakpoint-dependent element (sidebar/bottom-nav, drawer widths, table columns), are responsive via Ant Design's `Grid.useBreakpoint()` — see [Known gotchas](./CLAUDE.md#known-gotchas) for why there are no `@media` queries in the codebase.
 
 ### Dashboard (`/`)
-- Landing summary: stat cards (total movies — hero-styled, average rating, average runtime, total box office), each with an icon
-- Highlight cards — top rated, most popular, newest release — with a poster thumbnail; clickable/keyboard-activatable to open that movie's detail drawer
-- Total Box Office stat card is clickable, jumping straight to the Stats page's Box Office tab
-- Recent Releases list with poster thumbnails, keyboard-accessible (`Enter`/`Space`) like the rest of the app
+- Landing summary: stat cards (total movies — hero-styled, average rating, average runtime, total box office), each with an icon; values stay readable on the light theme (a darker shade of each accent, 4.5:1 or more)
+- Every stat card opens the Stats tab behind its figure: Total Movies → Overview, Average Rating → Ratings, Average Runtime → Runtime, Total Box Office → Box Office (click or `Enter`/`Space`)
+- Highlight cards — top rated, most voted (by vote count, e.g. "36,110 votes"), newest release, last added (the latest addition to the catalogue, with the day it was added) — with a poster thumbnail; clickable/keyboard-activatable to open that movie's detail drawer
+- "Pick something to watch" opens a random well-rated, already released film (rated 7+); press again for a different one
+- Recent Releases list with poster thumbnails, keyboard-accessible (`Enter`/`Space`) like the rest of the app. Films dated after today (announced films) never appear as Newest Release or in Recent Releases, and the release trend stops at the current year
 - Trend/breakdown mini-charts (release year, genre, rating distribution) are clickable — clicking a data point/slice/bar jumps to Movies pre-filtered to that year, genre, or rating range (years and bars with no movies aren't clickable)
 - Skeleton placeholder layout while data loads, instead of a bare spinner; the page heading stays above it (and above a load error), so the tab title and screen-reader focus are right in every state
 - A catalogue server that isn't running yet is retried for about 7 s with the skeleton up; if it never answers, the page says "Can't reach the catalogue server" and names `npm run dev` / `npm start`. Returning to the tab after more than a minute quietly re-checks the catalogue (no spinner; sort and page kept)
@@ -104,7 +105,7 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | HTTP | Axios |
 | Backend | Express 5 (TypeScript, tsx) |
 | Data | CSV file via csv-parser |
-| Testing | Playwright (186 E2E tests, 24 accessibility scans, 1 WebKit phone smoke test), Node `node:test` via tsx (227 server API tests, 121 frontend unit tests) |
+| Testing | Playwright (197 E2E tests, 24 accessibility scans, 1 WebKit phone smoke test), Node `node:test` via tsx (227 server API tests, 184 frontend unit tests) |
 | Linting | ESLint (typescript-eslint, react-hooks, unused-imports) |
 
 ---
@@ -283,7 +284,7 @@ movie-dash-v2/
 │   ├── smoke.mobile.spec.ts    # Phone smoke test on WebKit (iPhone 13 profile)
 │   ├── e2eTeardown.ts          # Deletes the e2e run's catalogue copy
 │   ├── helpers.ts              # Shared e2e helpers + mutation-guard fixture
-│   ├── unit/                   # Frontend unit tests (node:test, 120 tests)
+│   ├── unit/                   # Frontend unit tests (node:test, 184 tests)
 ├── docs/
 │   ├── screenshots/            # README screenshots
 │   └── audit-findings-2026-10-08.md  # Codebase audit; findings tracked as OpenSpec changes
@@ -332,7 +333,8 @@ movie-dash-v2/
 │   │   └── Stats.tsx
 │   ├── utils/
 │   │   ├── chartMotion.ts      # Chart.js animation on/off for reduced motion
-│   │   ├── chartTheme.ts       # CHART_PALETTE + CHART_PRIMARY/POSITIVE/NEGATIVE, withAlpha(), getCardStyle(), SPACING/FONT_SIZE tokens
+│   │   ├── chartTheme.ts       # CHART_PALETTE + CHART_PRIMARY/POSITIVE/NEGATIVE, STAT_ACCENTS/statValueColor(), withAlpha(), getCardStyle(), SPACING/FONT_SIZE tokens
+│   │   ├── dashboardData.ts    # computeDashboard(movies, today): every Dashboard figure; Last Added and the random pick
 │   │   ├── statsHelpers.ts     # groupByField, topNWithOther, chart bucket helpers, parseRevenue, formatRevenue
 │   │   ├── filterChips.ts      # buildFilterChips, isFiltersActive — shared by the Filters button and chips row
 │   │   ├── formatDate.ts       # formatDateDDMMYYYY — release dates rendered as DD-MM-YYYY
@@ -361,9 +363,9 @@ movie-dash-v2/
 
 ## E2E Testing
 
-Playwright tests cover the full user journey across 15 suites (185 tests):
+Playwright tests cover the full user journey across 15 suites (197 tests):
 
-- **Dashboard** — layout, highlight cards (click-to-drawer), CTA navigation to Movies/Stats, Total Box Office stat click-to-tab, empty-catalogue state, a click well above a release-trend point still drilling down to that year, no legend on the single-series rating chart, Top Rated matching Stats › Explore Highest Rated (vote-count minimum), a failed movie-details download keeping the page up, retrying on the next click and offering a page reload, a drawer crash shown as the error view (not as a failed download), unknown revenue/ratings not shown as real values, accessible names on cards, Recent Releases as a list of buttons, h4 section headings, Recent Releases' empty message when no movie has a date, a failed route download recovering on Try Again (without waiting for the catalogue) and Try Again waiting for the catalogue reload after a crash, sections in order, Total Movies emphasised, a genre slice drilling down and the Other slice not clickable
+- **Dashboard** — layout, highlight cards (click-to-drawer), CTA navigation to Movies/Stats, Total Box Office stat click-to-tab, empty-catalogue state, a click well above a release-trend point still drilling down to that year, no legend on the single-series rating chart, Top Rated matching Stats › Explore Highest Rated (vote-count minimum), a failed movie-details download keeping the page up, retrying on the next click and offering a page reload, a drawer crash shown as the error view (not as a failed download), unknown revenue/ratings not shown as real values, accessible names on cards, Recent Releases as a list of buttons, h4 section headings, Recent Releases' empty message when no movie has a date, every stat card opening its Stats tab (click and keyboard), future-dated films kept out of Newest/Recent but counted in Total Movies, Most Voted by vote count, Last Added with and without an added date, the random pick (only qualifying film, a second press changes it, hidden when nothing qualifies), a failed route download recovering on Try Again (without waiting for the catalogue) and Try Again waiting for the catalogue reload after a crash, sections in order, Total Movies emphasised, a genre slice drilling down and the Other slice not clickable
 - **Movies** — layout, table/grid toggle, drawer from row and card, search, filters drawer (open/close, language/genre filters), empty state, clear/reset, active-filter dot indicator, sorting, pagination, page size, CSV export
 - **Movies Grid View** — poster image renders (real or fallback), card keyboard-activatable (Enter), grid pagination page-size changer
 - **Movies Grid Sort** — every grid sort option orders the cards as expected (mocked catalogue)
@@ -417,7 +419,7 @@ npm run test:server
 npm run test:unit
 ```
 
-121 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`) and the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
+184 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`), the stat value colours (`statAccents.test.ts`: every accent and its light-theme shade at 4.5:1 or more, plain and on the hero tint), the Dashboard figures (`dashboardData.test.ts`: unknown values, Most Voted, future dates, the trend end, Last Added and the random pick) and the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
 
 ## API
 

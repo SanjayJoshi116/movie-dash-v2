@@ -16,8 +16,8 @@
 ## 3. Parallel runs
 
 - [x] 3.1 `fullyParallel: true`, `workers: process.env.CI ? 2 : undefined`
-- [ ] 3.2 A green CI run whose Playwright report shows 0 flaky tests (none passing only on retry), plus one clean full local run (`npm run test:e2e`, retries 0); fix any order-dependent test, or mark its describe serial with a reason (fallback rule in design.md decision 5). Reworded 2026-12-09 from "three consecutive clean local full runs". CI half done: run 48349196590 on 6804e8d, Playwright report 211/211 expected, 0 flaky, 0 failed, 5 m 51 s (2 workers). Left: the local run
-- [ ] 3.3 Note the before/after wall-clock time in the CHANGELOG entry
+- [x] 3.2 A green CI run whose Playwright report shows 0 flaky tests (none passing only on retry), plus one clean full local run (`npm run test:e2e`, retries 0); fix any order-dependent test, or mark its describe serial with a reason (fallback rule in design.md decision 5). Reworded 2026-12-09 from "three consecutive clean local full runs". CI half done: run 48349196590 on 6804e8d, Playwright report 211/211 expected, 0 flaky, 0 failed, 5 m 51 s (2 workers). Local half done 2026-12-10: `npm run test:e2e`, 221/221 passed, retries 0, 13.1 min (789 s, default workers, template catalogue)
+- [x] 3.3 Note the before/after wall-clock time in the CHANGELOG entry (2026-12-10: no pre-change timing was ever recorded, so the entry gives the measured after times and says so)
 
 ## 4. CI and docs
 

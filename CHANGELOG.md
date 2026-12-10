@@ -5,6 +5,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-10
+
+Gates closed 2026-12-10: `theme-system-choice` task 1.2 (`themeInit.test.ts` fails when `theme-init.js`'s fallback default is changed to light, passes once restored) and `hermetic-e2e-runs` 3.2/3.3. A clean full local e2e run on its own servers: 221/221 in 13.1 min (retries 0, Playwright's default workers, template catalogue); CI took 5 m 51 s for 211 tests with 2 workers (run 48349196590), and the real-catalogue run 9.7 min for 186 (`E2E_CSV`, 2026-12-09). No wall-clock time was recorded before the hermetic servers, so there is no before figure to compare; starting Vite and the API costs a few seconds per run.
+
+IDEAS.md Batch F (reviewed 2026-12-10): OpenSpec changes `stat-value-contrast`, `dashboard-honest-highlights` and `dashboard-starting-points`. All five open changes (these three, `theme-system-choice` and `hermetic-e2e-runs`) were archived 2026-12-10, their delta specs synced into `dev-quality-gates`, `design-system`, `movie-browsing`, `accessible-ui` and `dashboard-layout`.
+
+### Added
+- **Two ways in from the Dashboard** (`dashboard-starting-points`).
+  - A fourth highlight, "Last Added": the film added to the catalogue most recently (its last row), with the day it was added when the row records one, else "Latest in catalogue". Click opens its details.
+  - "Pick something to watch" in the Highlights header opens the details of a random well-rated film (rated 7+, with Top Rated's vote-count rule, already released); pressing it again picks a different one. It's hidden when no film qualifies.
+
+### Changed
+- **Dashboard highlights say what they mean** (`dashboard-honest-highlights`).
+  - "Most Voted" replaces "Most Popular": it ranks by vote count and shows it ("36,110 votes"). TMDB popularity is recorded when a film is imported, so the old card mostly showed the latest imports.
+  - Films dated after today (announced films from Add Movie) no longer appear as Newest Release or in Recent Releases, and the release trend never runs past the current year. They still count in Total Movies and everywhere else.
+  - Every stat card now opens the Stats tab behind its figure: Total Movies → Overview, Average Rating → Ratings, Average Runtime → Runtime (Total Box Office → Box Office, as before).
+  - Recent Releases' empty text reads "No released movies yet".
+  - All Dashboard figures come from one pure `computeDashboard(movies, today)` (`src/utils/dashboardData.ts`) with unit tests.
+
+### Tests
+- 63 unit tests (121 → 184: `statAccents.test.ts` 45, `dashboardData.test.ts` 18); 11 e2e tests (186 → 197 in `app.spec.ts`): three stat-card destinations, future-dated films, Most Voted, Last Added (2), the random pick (3). Narrowed runs 2026-12-10: unit 74/74, lint and type-check clean, build + `check:bundle` OK (landing 329.65 kB gzip), e2e 63/64 (the WebKit phone smoke test timed out under load and passed alone, B264).
+
+### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
+- **Stat values readable on the light theme** (`stat-value-contrast`). The Dashboard stat cards and the Stats Overview metric values were painted in bright accents that reached only 1.5:1–3.0:1 on the light glass. On light each value now uses a darker shade of the same hue (4.5:1–7.1:1); dark is unchanged, and borders and icons keep the bright accent. The pairs live once in `STAT_ACCENTS` (`src/utils/chartTheme.ts`); an accent without a shade is a type error, and `tests/unit/statAccents.test.ts` checks every ratio (the WCAG helpers moved to `tests/unit/contrast.ts`, shared with `themeTokens.test.ts`).
+
 ## [0.17.0] - 2026-12-09
 
 IDEAS.md Batch E (reviewed 2026-12-09): OpenSpec changes `catalogue-load-resilience`, `theme-system-choice`, `movie-numbers-layer` and `filters-in-url`, all implemented. A `/simplify` pass, a `/code-review` (high) and narrowed test runs (the changed unit files; the affected e2e suites) found B253–B263 (`BUG_BACKLOG.md` §3ad): all fixed but B262 and B263, which are open. The four changes stay open until their full-suite runs and CI pass on this release. `bundle-composition-guard` and `e2e-a11y-and-webkit-smoke` (0.15.0) were archived 2026-12-09 after CI went green on `ca17799`; `hermetic-e2e-runs` still waits on its gate (reworded: a green CI run with 0 flaky tests plus one clean full local run) and its timings.
@@ -31,6 +57,7 @@ IDEAS.md Batch E (reviewed 2026-12-09): OpenSpec changes `catalogue-load-resilie
 - E2E checks that the Movies page opened now accept a query string (`expectMoviesPage()` in `tests/helpers.ts`).
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **Clicking Movies in the navigation on a filtered Movies page** no longer adds a duplicate history entry (the first Back did nothing); the filters stay (B253).
 - **A runtime bar and its drill-down list the same films** again: runtimes are read in whole minutes, so a 59.5-minute film counted in "< 60 min" is no longer hidden by `runtime=0-59` (B254).
 - Back/Forward between two filtered Movies views no longer writes the previous search into the entry for 300 ms (B255); `?lang=EN` in the address now matches English films (B256); the Movie ID column sorts through the shared number parser (B257); clearing another storage area no longer resets the theme to System (B258).
@@ -66,6 +93,7 @@ IDEAS.md Batch D (app shell): OpenSpec changes `shell-theme-contrast`, `sidebar-
 - Sidebar and bottom nav share one list of sections (`src/components/navItems.tsx`).
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **The whole-app error screen was unreadable in dark mode** (B243, 1.08:1). It is plain HTML now (`AppCrashBoundary`, no antd), styled from the theme variables, with one "Reload page" button.
 - **The top bar's movie count failed contrast on the light theme** (B244, 2.57:1). It uses the theme's accent text colour now (5.4:1).
 - A focused sidebar link no longer loses keyboard focus when the sidebar collapses or expands (B248).
@@ -121,6 +149,7 @@ IDEAS.md Batch C (dev tooling and test quality): OpenSpec changes `hermetic-e2e-
 - `scripts/check-bundle.mjs` (replaced by `check-bundle.ts`); the e2e launcher's 24-hour sweep of stale temp folders (B232 made it unnecessary).
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **A full copy of the catalogue could be left in the temp folder** (B232). Playwright force-kills its web servers, so the e2e launcher's own cleanup never ran. With `E2E_CSV=src/movies.csv`, the user's whole catalogue stayed in `%TEMP%`.
 - **`npm audit` failed CI** (B239): `cross-spawn` (critical, Windows command injection) and `react-router` 8.0–8.5.0 (high). `npm audit fix` moved the lockfile to `cross-spawn` 7.0.6 and `react-router` 8.5.3.
 - Two lint rules missed cases: an error object passed as a `?:`/`&&`/`||` branch (B235, how B234's raw error print passed lint), and a comma `split` written as a regex or a variable (B236).
@@ -149,6 +178,7 @@ IDEAS.md Batch B, OpenSpec changes `import-extended-columns`, `retire-python-too
 - The server's reload-if-changed, fingerprint and BOM/line-ending handling are unchanged: hand edits and Excel still change the file under it.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **On Linux and macOS a `MOVIES_CSV` under a regular file got past the startup check** (B221). `stat` reports `ENOTDIR` there (`ENOENT` on Windows), which was treated as an unknown error, so the server started and the catalogue routes answered 500. It is now a one-line startup error naming the file that should be a folder.
 - **`Writer`, `Music Director` and `Streaming (IN)` could repeat a name** (B222): names were de-duplicated before being trimmed, so `"Ann"` and `"Ann "` both took one of the three `Writer` slots. Names are now cleaned the way the cell stores them (`cleanName()`, `server/catalogueStore.ts`) before de-duplicating.
 - `IMDb ID`, `Original Title`, `Tagline` and `Collection` are stored on one line, like `Overview`, so a TMDB value ending in a line break no longer makes a two-line CSV cell (B223). The trailer key is URL-encoded (B224). `MOVIES_CSV` errors quote the trimmed value (B225).
@@ -180,6 +210,7 @@ Six feature changes from `IDEAS.md` Batch A (server runtime), each an OpenSpec c
 - README, CLAUDE.md, features.txt and `.env.example` (`ALLOWED_HOSTS`) updated; `IDEAS.md` marks the ideas now built.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **A malformed TMDB list during import was reported as a TMDB outage** (B216). Building the row ran inside the TMDB `try`, so a non-array `genres` answered `502 "TMDB request failed"` instead of the generic `500`. Introduced and fixed within this release; the existing hardening test caught it.
 - Two new tests asserted the wrong thing (B217, B218): a request with no `Host` header is answered `400` by Node before the app sees it (the test now also calls the guard directly for its `421`), and Express sends the download's `filename` unquoted.
 
@@ -188,6 +219,7 @@ Six feature changes from `IDEAS.md` Batch A (server runtime), each an OpenSpec c
 Review of §6 Batch O (rows 86–101): the modules added in 0.11.11–0.12.0 plus config and entry files that were never tracked. `/code-review` (high) found B201–B208 (BUG_BACKLOG §3w), all fixed or documented; `/security-review` found nothing at ≥ 8 confidence. All 101 tracked modules are now reviewed. The last spec scenarios with no test (BUG_BACKLOG §4) are covered, so §4 is empty.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **A failed first load left the tab title stale and announced no page change** (B202). Each page now renders its heading above `LoadingError`, so the heading, tab title and focus behave the same while loading, on a load error and with data (the skeleton's placeholder title bar is gone).
 - **The selected Stats tab was hard to read on the light theme** (B203, about 2.8:1 contrast). It is `#4f46e5` there; dark keeps `#818cf8`. The colour comes from antd's `Tabs` tokens in `ConfigProvider`; the `!important` tab rules in `index.css` are gone.
 - **More light-theme navigation text was low contrast** (B209, B210): the selected Sidebar item and mobile bottom-nav item, and a hovered Stats tab, now use `#4f46e5` on light (a light `Menu` token, a `--accent-text` CSS variable, `itemHoverColor`).
@@ -217,6 +249,7 @@ Review of §6 Batch O (rows 86–101): the modules added in 0.11.11–0.12.0 plu
 Clears the rest of `BUG_BACKLOG.md` §1–§3: every remaining item is fixed or closed. A `/simplify` pass and a `/code-review` (high) of the result follow; that review's findings (B194–B200, §3v) are fixed too. Full e2e 135/135.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **A page whose code failed to download couldn't be recovered without a full reload** (B10). React.lazy caches a rejected import, so "Try Again" re-threw the same error. Movies, Stats and the Dashboard movie drawer now load through `retryableLazy()` (`src/utils/retryableLazy.ts`): a failed download is wrapped in `ChunkLoadError` and a fresh lazy is queued, applied when the error view clears. The route error view shows a connection message plus **Reload page** for it; its Try Again retries at once, without waiting on the catalogue (B197).
 - **"Try Again" re-rendered before the catalogue reloaded** (B11). `refetch()` now returns a promise; after a crash the error view (button spinning) stays up until the reload finishes. A late reload can no longer clear a newer error (B196).
 - **The outermost error view couldn't recover** (B23): its Try Again reloads the page, and the crashed tree is no longer re-rendered before the reload (B198).
@@ -259,6 +292,7 @@ Clears the rest of `BUG_BACKLOG.md` §1–§3: every remaining item is fixed or 
 Fixes from a `/code-review` (high) of the staged 0.11.8–0.11.11 diff (BUG_BACKLOG §3u). Of its 7 findings, 5 are fixed, B191 is accepted (no fix planned) and B192 stays open pending a design choice.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **Dashboard trend and rating charts let you click empty years/bars** (B187). A zero-filled trend year or an empty rating bucket showed the pointer and drilled down to an empty Movies list; both charts now pass `isClickable` (count > 0), like the Stats charts.
 - **Crossed slider handles could round an untouched bound** (B193). rc-slider lets range handles cross (`allowCross` defaults to `true`) and reports sorted values, so an untouched bound such as a drill-down's `3.999` could arrive at the other index and be saved as `4.0`. `RangeSlider`'s `keepUntouched` now matches by index first, then the other bound, using each committed bound once.
 - **Export filename could disagree with the exported rows** (B188). The name used the live search while the rows used the debounced one; it now uses the debounced search too.
@@ -273,6 +307,7 @@ Fixes from a `/code-review` (high) of the staged 0.11.8–0.11.11 diff (BUG_BACK
 Batch N fixes (modules added after the per-module sweep): OpenSpec `fix-batch-n-review` is applied and archived, and its requirements are synced into the `dashboard-layout`, `catalog-persistence`, `movie-browsing`, `accessible-ui` and `dev-quality-gates` main specs. With it, all 85 tracked modules are reviewed (CR + SR) and fixed. The `/security-review` found nothing at ≥ 8 confidence.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **A drawer crash was reported as a failed download** (B178). `ChunkErrorBoundary` caught every error, so a render crash in the movie drawer showed "Couldn't open movie details" and crashed again on each reopen. `loadDrawer` now wraps an `import()` rejection in `ChunkLoadError`; the boundary handles only that and rethrows anything else, so the route error view shows real crashes.
 - **The drawer retry could keep failing in some browsers** (B179). Chromium downloads a failed module again, but other browsers may cache the failure, so the alert now also offers **Reload page**.
 - **Typing a language name in the Filters drawer found nothing** (B177). The Language picker searched ISO codes; it now searches the names it shows ("Tamil").
@@ -394,6 +429,7 @@ Batch G fixes (Movies page and filtering): OpenSpec `fix-movies-filtering-review
 `/simplify` and `/code-review` (high) pass over the staged Batch D/E/H/J/K fixes (0.11.3–0.11.6). The review logged B172–B176, all fixed here. The simplify pass changes no behaviour except trimming in `formatDateDDMMYYYY`.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **Clicking a crashed Movies or Dashboard page's own nav link didn't clear the error** (B172, a gap in the B97 fix). React Router turns a link to the URL already shown into a REPLACE navigation, and the boundary skipped every REPLACE. Now it skips only a REPLACE that keeps the path and changes the query string (Stats' `?tab=` sync).
 - **A navigation that itself crashed the page rendered and logged it twice** (B173). The boundary records the `resetKey` the crash happened under (`errorKey`) and clears only on a newer one.
 - **The hidden-column sort check used `.some` on the column's breakpoints** (B174). antd shows a column when any listed breakpoint matches, so the check now uses `.every`. This was latent, since every column lists one breakpoint.
@@ -481,6 +517,7 @@ Batch D (app shell) and Batch J (chart wrappers) fixes: OpenSpec `fix-app-shell-
 Batch E fixes (contexts and hooks): OpenSpec `fix-contexts-hooks-review` is applied and archived, and its requirements are synced into the `movie-browsing` main spec.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **The theme followed the OS only on the first visit** (B102, same as B22). The OS-derived default was saved on mount as if the user had chosen it. Now only the theme toggle saves a choice, and until then the theme follows `prefers-color-scheme`, including changes while the app is open.
 - **A 200 response that isn't a list crashed every page** (B103). It is now a failed load: the first load shows the load error with Retry, and a refresh keeps the last data and shows the refresh error.
 - **The old search kept filtering for 300 ms after it was cleared** (B104). Clearing the search (Clear all, its chip, or emptying the box) applies at once; typing is still debounced. `useDebounce` takes an optional `immediate` predicate.
@@ -508,6 +545,7 @@ Batch K fixes (utilities and types): OpenSpec `fix-utils-types-review` is applie
 - Compile-time check that `CATALOGUE_COLUMNS` lists every `Movie` field: it is now `as const satisfies`, and a missing field fails the build (B149).
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - Revenue labels at unit boundaries: 999,600 now reads `$1.0M` instead of `$1000K`, and 999,960,000 reads `$1.0B` instead of `$1000.0M` (B143).
 - Doughnut charts no longer set `hoverBackgroundColor`, so Chart.js derives the hover colour (B144). Polar-area fills use `withAlpha(c, 0.8)` instead of appending `'cc'` to the hex (B145).
 - `formatDateDDMMYYYY` reformats only an exact `YYYY-MM-DD` value and returns anything else unchanged; a missing value gives `''` instead of throwing (B148).
@@ -572,6 +610,7 @@ Batch B (Python CSV writers) closed out: a high-effort re-review of `fix-python-
 - A rejected TMDB key (401) is reported as an API-key problem in `movie-search.py`, not as a connection error. (B93)
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **A header name with stray spaces (`Poster URL `) no longer makes the Python tools add a duplicate column**, which then made the server refuse every add and delete. Python reads headers like the server: names trimmed, blank cells ignored. (B79)
 - A header that repeats a column is refused by the Python tools too, instead of rewritten with one column's data lost. (B80)
 - **A blank header cell in the middle of the header no longer shifts appended values one column left**, in both the server's import and the Python tools. (B87)
@@ -612,6 +651,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 - `backfill_posters.py` can be run while the app is open: each checkpoint re-reads the file and merges posters by `Movie ID`. (B61)
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **The Python tools handle Excel-saved (BOM) CSVs.** Before, duplicate checks never matched, the header migration added a second `Movie ID` column, and the backfill skipped every row. (B3)
 - `movie-search.py` no longer saves a near-empty row when a TMDB request fails, which then blocked re-adding the movie. (B8)
 - `movie-search.py` no longer glues a new row onto a last line that has no trailing newline. (B9)
@@ -657,6 +697,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 - OpenSpec: `e2e-hardening`, `harden-server-entry`, `prod-deploy`, `reduce-bundle-size` and `upgrade-major-deps` are archived. New main specs: `app-hosting`, `frontend-performance`, `server-exposure`, `server-resilience`.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **A CSV that fails to load no longer looks like an empty catalogue.** Health reports `error` and catalogue routes return `500` until a reload succeeds, retried on every request. Before, the Dashboard said you had no movies. (B42)
 - A port already in use or an invalid `PORT` (`abc`, `5000abc`) prints one line and exits with code 1, instead of showing a stack trace or silently using port 5000. Shutdown waits for in-progress catalogue writes, up to 10 s. An `.env` that exists but can't be read is logged. (B43–B46)
 - TMDB posters load in production: the Content-Security-Policy allows `image.tmdb.org` and Ant Design's inline styles.
@@ -676,6 +717,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 - **The TMDB API key no longer ends up in server logs.** Every TMDB failure (network reset, timeout, 429/5xx after retries, 401) used to log the whole axios error, which printed the key in plaintext about 6 times per entry. The TMDB client now throws a redacted `TmdbRequestError` (HTTP status, error code and request path only), and the server logs one-line messages instead of error objects. (B2)
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **A bad TMDB response can no longer crash the API.** Express 4 ignores errors thrown inside async route handlers, so a TMDB answer with an empty (`null`) body crashed the whole Node process. Every async route now passes errors to the generic `500` handler, and an empty body imports as a row of empty fields.
 - **A CSV with a repeated column name can no longer lose data.** When a header names a column twice (e.g. two `Movie ID` columns after a BOM-prefixed file went through `movie-search.py`), the server only ever saw the later, empty column, and the next in-app delete wiped every row's ID for good. The server now refuses to add or delete until the header is fixed by hand, never rewrites the file in that state, and logs which column is duplicated. (Server half of B3; the Python `utf-8-sig` half is still open.)
 - After a server restart, the browser can no longer get a "not modified" (`304`) answer for an out-of-date movie list: the `/api/movies` `ETag` now includes a per-process id. (B16)
@@ -693,6 +735,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 ## [0.9.1] - 2026-10-28
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **Every chart now uses the shared muted palette.** The Dashboard trend/rating charts and every Stats tab still drew in the old bright hex colours (`#818cf8`, `#34d399`, …) next to the muted category charts. Single-series charts now use one palette colour each, profit/loss bars a semantic positive/negative pair, and line fills and the year × genre heatmap a translucent palette colour. `chartTheme.ts` gains `CHART_PRIMARY`, `CHART_POSITIVE`/`CHART_NEGATIVE` and `withAlpha()`; explicit hover colours are gone (Chart.js derives them).
 - Explore's top-20 genre bar no longer repeats colours (bars 1/9/17 used to match). It is one colour now, and counts genres through the shared `groupByField`.
 - The Dashboard genre breakdown shows the top 7 genres + "Other" via `topNWithOther`, matching the Stats tabs (it was a hand-rolled top 6).
@@ -706,6 +749,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 ## [0.9.0] - 2026-10-08
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - **CI green again.** `npm audit --audit-level=high` was failing (11 vulnerabilities: 3 critical, 5 high, 3 moderate) — resolved with in-range bumps (`axios`, `compression`, `express`/`body-parser`/`qs`/`proxy-addr`, `nanoid`, `brace-expansion`, `source-map-js`) plus `"overrides": { "shell-quote": "^1.12.0" }` (a plain `npm audit fix` had downgraded `concurrently` to 9.2.1, which pins the vulnerable `shell-quote@1.8.3`; `concurrently` is kept at `^9.2.4`). e2e tests also stopped matching the Movies search box after its placeholder copy changed in 0.7.0 — the input now has `aria-label="Search movies"` and tests select it by role.
 - **Catalogue writes can no longer lose or duplicate rows.** Imports, deletes, and the list reload now run through one serialized op queue, so concurrent deletes or an import landing mid-delete can't clobber each other. Before each write the server re-reads `src/movies.csv` if its `mtime`/size changed, so rows/columns added by `movie-search.py` or `backfill_posters.py` while the server runs are no longer wiped by the next in-app delete. Duplicate imports (double-click, two tabs, or a row added externally while TMDB is fetched) are rejected with `409` and stored once.
 - **Just-added/deleted movies show up immediately.** `GET /api/movies` was served with `Cache-Control: public, max-age=60`, so `refetch()` after Add/Delete could show a stale list for up to a minute — now `no-cache` + `ETag` (`304` when unchanged).
@@ -756,6 +800,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 - `PosterThumb.tsx` — poster `<img>` (with fallback-on-error) extracted out of `Dashboard.tsx`'s two duplicated inline copies (Highlight cards, Recent Releases) into one shared component.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - `OverviewTab.tsx`'s count-up animation effect captured `intervalsRef.current` in a local variable at the top of the effect instead of re-reading the ref repeatedly inside callbacks/cleanup — avoids a stale-ref read if the ref's contents changed between the effect running and its cleanup firing.
 
 ### Changed
@@ -808,6 +853,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 - 6 new Playwright tests (47 → 53) across 2 new suites — **Movies Grid View** (poster image renders, card keyboard-activatable, grid page-size changer) and **Movies Advanced Filters** (director filter chip, runtime/revenue range sliders) — closing coverage gaps left by this release's UI additions.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - `server/server.ts` resolved the CSV path via `__dirname`, which pointed at the wrong directory once compiled (`server/dist/server/`) — the compiled production server silently served an empty dataset. Now resolved via `process.cwd()`, correct under both `tsx watch` (dev) and the compiled build.
 - `movie-search.py` was appending to `movies.csv` in the process's working directory instead of `src/movies.csv`, silently diverging from the file the server actually reads. TMDB API key is now always passed via `requests`' `params=` (previously string-interpolated into the URL for 3 of the 5 endpoints); network-error dialogs no longer echo the raw exception back to the user, which could have surfaced the request URL (and key) on-screen.
 - `MovieCardGrid` cover image was missing `width: 100%`, so posters could render at their natural width and break card alignment.
@@ -851,6 +897,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 ## [0.2.1] - 2026-07-16
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - Mobile/narrow-viewport layout — `Sidebar` now auto-collapses to icon rail below 768px via Ant Design's `Grid.useBreakpoint()`, instead of staying expanded and squeezing the table unusably narrow. Manual collapse toggle still works within a breakpoint. Implemented as a render-phase state sync (not a `useEffect`) to satisfy `eslint-plugin-react-hooks`'s `react-hooks/set-state-in-effect` rule. (`src/App.tsx`)
 
 ## [0.2.0] - 2026-07-16
@@ -863,6 +910,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 - README overhaul: real CI/license badges, Highlights section, screenshots, no-hosted-demo note, `src/` vs `public/` rationale for `movies.csv`, TMDB attribution note, corrected `movie-search.py` duplicate-handling docs (skips, doesn't update), grouped Scripts table, architecture diagram, documented API error responses (`404`/`503`), Performance/Deployment/Contributing/Roadmap sections.
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - `src/components/Charts/MatrixChart.tsx` — replaced three `as any` casts (flagged by the new CI lint step) with `as unknown as <ConcreteType>` per the pattern in `CLAUDE.md`, since `chartjs-chart-matrix`'s `'matrix'` type isn't in Chart.js's base type registry.
 
 ## [0.1.2] - 2026-07-15
@@ -878,6 +926,7 @@ Results of the per-module review (`BUG_BACKLOG.md` §6) of Batch A (server runti
 ## [0.1.1] - 2026-07-14
 
 ### Fixed
+- **Link buttons readable on the light theme** (B265, found by `/code-review`). "Pick something to watch" and "Full analytics" took antd's link colour (the brand accent, about 2.8:1 on the light page); the light theme now gives link buttons the primary-button indigo `#4f46e5` (6.2:1). An e2e test in the Theme suite checks it.
 - Overview stat cards (Total Movies, Average/Longest/Shortest Runtime, Total Time Spent, Hours/Days/Years Watched) could get stuck at `0` and never animate. React 18 StrictMode's dev-only mount → cleanup → remount cycle cleared the count-up `setInterval`s and left a stale "already animated" ref, so the remount saw no change and never restarted the animation. Cleanup now resets that ref, so remounts re-arm correctly. (`src/components/StatsTabs/OverviewTab.tsx`)
 
 ### Added

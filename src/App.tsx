@@ -133,10 +133,14 @@ const AppContent: React.FC = () => {
           // index.css's --accent-text.
           // White on #818cf8 is 3.0:1 (B230): the light theme's primary buttons use #4f46e5 (white 6.3:1),
           // the dark theme's keep #818cf8 with dark text (6.4:1), so dark-theme links and focus colours
-          // are unchanged.
+          // are unchanged. Light link buttons (type="link") get the same pair: their colour comes from
+          // colorLink (derived from colorInfo = ACCENT, about 2.8:1 on the light page), not colorPrimary (B265).
           Button: isDark
             ? { primaryColor: colours.exportBg }
-            : { colorPrimary: LIGHT_PRIMARY_BUTTON.base, colorPrimaryHover: LIGHT_PRIMARY_BUTTON.hover, colorPrimaryActive: LIGHT_PRIMARY_BUTTON.active },
+            : {
+              colorPrimary: LIGHT_PRIMARY_BUTTON.base, colorPrimaryHover: LIGHT_PRIMARY_BUTTON.hover, colorPrimaryActive: LIGHT_PRIMARY_BUTTON.active,
+              colorLink: LIGHT_PRIMARY_BUTTON.base, colorLinkHover: LIGHT_PRIMARY_BUTTON.hover, colorLinkActive: LIGHT_PRIMARY_BUTTON.active,
+            },
           Tabs: {
             inkBarColor:       colours.accentText,
             itemActiveColor:   colours.accentText,

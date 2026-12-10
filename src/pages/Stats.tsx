@@ -22,7 +22,8 @@ import PageTitle from '../components/PageTitle';
 const { Text } = Typography;
 
 const TAB_KEYS = ['overview', 'people', 'ratings', 'runtime', 'boxoffice', 'explore'] as const;
-type TabKey = typeof TAB_KEYS[number];
+/** A Stats tab, as `location.state.tab` and `?tab=` name it (Dashboard's stat cards link with it). */
+export type TabKey = typeof TAB_KEYS[number];
 
 function isTabKey(value: unknown): value is TabKey {
   return typeof value === 'string' && (TAB_KEYS as readonly string[]).includes(value);

@@ -109,9 +109,9 @@ test.describe('Dashboard', () => {
     await expect(page.getByRole('heading', { name: 'Highlights' })).toBeVisible();
   });
 
-  test('highlight cards show top rated, most popular, newest', async ({ page }) => {
+  test('highlight cards show top rated, most voted, newest', async ({ page }) => {
     await expect(page.getByText('Top Rated')).toBeVisible();
-    await expect(page.getByText('Most Popular')).toBeVisible();
+    await expect(page.getByText('Most Voted')).toBeVisible();
     await expect(page.getByText('Newest Release')).toBeVisible();
   });
 
@@ -139,6 +139,108 @@ test.describe('Dashboard', () => {
     await page.reload();
     await waitForStats(page);
     await expect(page.getByRole('tab', { name: /Box Office/, selected: true })).toBeVisible();
+  });
+
+  // Every stat card opens the Stats tab that explains its figure, by click and by keyboard.
+  for (const [label, tab, tabName, key] of [
+    ['Total Movies', 'overview', /Overview/, null],
+    ['Average Rating', 'ratings', /Ratings/, 'Enter'],
+    ['Average Runtime', 'runtime', /Runtime/, ' '],
+  ] as const) {
+    test(`${label} stat card opens the Stats ${tab} tab${key ? ' from the keyboard' : ''}`, async ({ page }) => {
+      const card = page.getByRole('button', { name: new RegExp(`^${label}\\s.*, view details$`) });
+      if (key) {
+        await card.focus();
+        await page.keyboard.press(key);
+      } else {
+        await card.click();
+      }
+      await expect(page).toHaveURL(`/stats?tab=${tab}`);
+      await waitForStats(page);
+      await expect(page.getByRole('tab', { name: tabName, selected: true })).toBeVisible();
+    });
+  }
+
+  test('future-dated films never lead Newest or Recent, but count in Total Movies', async ({ page }) => {
+    const rows = [
+      makeMovie(1, { Name: 'Released Film', 'Release Date': '2020-03-01', 'Release Year': '2020' }),
+      makeMovie(2, { Name: 'Older Film', 'Release Date': '2010-03-01', 'Release Year': '2010' }),
+      // Far in the future so the test never depends on the clock.
+      makeMovie(3, { Name: 'Announced Film', 'Release Date': '2099-01-01', 'Release Year': '2099' }),
+    ];
+    await mockMovies(page, rows);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /^Total Movies\s*3\s*, view details$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Newest Release\s*Released Film/ })).toBeVisible();
+    const recent = page.getByRole('list', { name: 'Recent releases' });
+    await expect(recent.getByRole('listitem')).toHaveCount(2);
+    await expect(recent).not.toContainText('Announced Film');
+  });
+
+  test('Most Voted shows the film with the most votes and its count', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Trendy Import', 'Popularity Score': '1009.5', 'Vote Count': '2000' }),
+      makeMovie(2, { Name: 'Classic Film', 'Popularity Score': '30.1', 'Vote Count': '36110' }),
+    ]);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /^Most Voted\s*Classic Film\s*36,110 votes$/ })).toBeVisible();
+  });
+
+  test('Last Added shows the catalogue\'s last row with its added date, and opens it', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'First In', 'Date Added': '2025-01-02 09:00' }),
+      // Released long ago, added last: Recent Releases would never show it.
+      makeMovie(2, { Name: 'Old Classic', 'Release Date': '1994-09-23', 'Release Year': '1994', 'Date Added': '2026-12-10 14:05' }),
+    ]);
+    await page.goto('/');
+    const card = page.getByRole('button', { name: /^Last Added\s*Old Classic\s*10-12-2026$/ });
+    await expect(card).toBeVisible();
+    await card.click();
+    await expect(page.getByRole('dialog')).toContainText('Old Classic');
+  });
+
+  test('Last Added without an added date says "Latest in catalogue"', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1), makeMovie(2, { Name: 'Hand Added' })]);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: /^Last Added\s*Hand Added\s*Latest in catalogue$/ })).toBeVisible();
+  });
+
+  test('Pick something to watch opens the only qualifying film', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Rated Low', 'Vote Average': '6.0' }),
+      makeMovie(2, { Name: 'Only Pick', 'Vote Average': '8.2' }),
+      makeMovie(3, { Name: 'Not Out Yet', 'Vote Average': '9.0', 'Release Date': '2099-01-01', 'Release Year': '2099' }),
+    ]);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Pick something to watch' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Only Pick');
+  });
+
+  test('pressing Pick something to watch again opens a different film', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Pick One', 'Vote Average': '8.0' }),
+      makeMovie(2, { Name: 'Pick Two', 'Vote Average': '7.5' }),
+    ]);
+    await page.goto('/');
+    const button = page.getByRole('button', { name: 'Pick something to watch' });
+    const drawer = page.getByRole('dialog');
+    await button.click();
+    await expect(drawer).toContainText(/Pick (One|Two)/);
+    const first = (await drawer.textContent())?.includes('Pick One') ? 'Pick One' : 'Pick Two';
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await button.click();
+    await expect(drawer).toContainText(first === 'Pick One' ? 'Pick Two' : 'Pick One');
+  });
+
+  test('no Pick button when no released film is rated 7 or more', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { 'Vote Average': '6.5' }),
+      makeMovie(2, { Name: 'Future Gem', 'Vote Average': '9.0', 'Release Date': '2099-01-01', 'Release Year': '2099' }),
+    ]);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Highlights' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pick something to watch' })).toHaveCount(0);
   });
 
   test('a click well above a release-trend point still drills down to that year', async ({ page }) => {
@@ -384,7 +486,7 @@ test.describe('Dashboard', () => {
     await mockMovies(page, [makeMovie(1, { 'Release Date': '' }), makeMovie(2, { 'Release Date': '' })]);
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
-    await expect(page.getByText('No dated releases')).toBeVisible();
+    await expect(page.getByText('No released movies yet')).toBeVisible();
     await expect(page.getByRole('list', { name: 'Recent releases' })).toHaveCount(0);
   });
 
@@ -392,14 +494,15 @@ test.describe('Dashboard', () => {
     const rows = [
       makeMovie(1, { 'Box Office Revenue': '-1000000' }),
       makeMovie(2, { 'Box Office Revenue': '250000000' }),
-      makeMovie(3, { Name: 'Newest Unrated', 'Vote Average': '0', 'Release Date': '2030-06-01', 'Release Year': '2030' }),
+      // Dated in the past: a future date would no longer be the newest release.
+      makeMovie(3, { Name: 'Newest Unrated', 'Vote Average': '0', 'Release Date': '2025-06-01', 'Release Year': '2025' }),
     ];
     await mockMovies(page, rows);
     await page.goto('/');
     const positive = rows.reduce((sum, m) => sum + Math.max(0, Number(m['Box Office Revenue'])), 0);
     // Named by their content (B229): the visible text in order, then the StatCard's hidden ", view details".
     await expect(page.getByRole('button', { name: new RegExp(`^Total Box Office\\s*${escapeRegExp(formatRevenue(positive))}\\s*, view details$`) })).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Newest Unrated\s*01-06-2030\s*Not rated$/ })).toContainText('Not rated');
+    await expect(page.getByRole('button', { name: /^Newest Unrated\s*01-06-2025\s*Not rated$/ })).toContainText('Not rated');
 
     const unrated = rows.map((m) => ({ ...m, 'Vote Average': '0' }));
     await mockMovies(page, unrated);
@@ -2189,6 +2292,14 @@ test.describe('Theme', () => {
     await expect(active).toHaveCSS('color', 'rgb(129, 140, 248)');
     await page.locator('button[title*="light mode"]').click();
     await expect(active).toHaveCSS('color', 'rgb(79, 70, 229)'); // #4f46e5, after the colour transition
+  });
+
+  test('link buttons use the darker accent on the light theme (B265)', async ({ page }) => {
+    await page.goto('/');
+    const link = page.getByRole('button', { name: /Full analytics$/ });
+    await expect(link).toBeVisible(); // dark keeps antd's derived link colour (B265 is light-only)
+    await page.locator('button[title*="light mode"]').click();
+    await expect(link).toHaveCSS('color', 'rgb(79, 70, 229)'); // #4f46e5 (6.2:1), not antd's link colour (~2.8:1)
   });
 
   test('toggle switches to light theme', async ({ page }) => {

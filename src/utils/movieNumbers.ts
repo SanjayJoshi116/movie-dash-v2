@@ -74,3 +74,16 @@ export function movieNumbers(movie: Movie): MovieNumbers {
  */
 export const compareByNumber = (field: keyof MovieNumbers) =>
   (a: Movie, b: Movie): number => (movieNumbers(a)[field] ?? 0) - (movieNumbers(b)[field] ?? 0);
+
+/**
+ * The last released `releaseTime` for the viewer's local `today`. `releaseTime` is `Date.parse('YYYY-MM-DD')`,
+ * i.e. UTC midnight, so comparing it with UTC midnight of the local date lets a film dated today count
+ * as released in any time zone.
+ */
+export const releaseCutoff = (today: Date): number => Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+
+/** Released on or before `today` (local date). An undated movie counts as released. */
+export function isReleased(movie: Movie, today: Date): boolean {
+  const { releaseTime } = movieNumbers(movie);
+  return releaseTime === null || releaseTime <= releaseCutoff(today);
+}

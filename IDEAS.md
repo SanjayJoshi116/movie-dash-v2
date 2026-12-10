@@ -1,147 +1,3 @@
-# IDEAS — Batch E · Contexts + hooks
-
-*Moved to ✅ Done at the bottom of the file (finished in 0.17.0).*
-
----
----
-
-# IDEAS — Batch F · Dashboard page + its components
-
-Scope: `BUG_BACKLOG.md` §6 Batch F, rows 23 (`src/pages/Dashboard.tsx`, 447 lines), 33
-(`PosterThumb.tsx`), 34 (`DashboardSection.tsx`), 35 (`StatCard.tsx`). All are CR/SR/Fix ☑
-(B108–B116, `fix-dashboard-review`). Explored 2026-12-03; nothing implemented. **(verify)** =
-from reading the code, not measured in a browser.
-
-```
- Dashboard (/)
- ├─ Overview      StatCard ×4  (hex accents: #818cf8 #34d399 #a78bfa #fb923c, both themes)
- │                └─ only "Total Box Office" is clickable
- ├─ Highlights    Top Rated (ratingPool) · Most Popular (TMDB popularity *at import*) · Newest Release
- ├─ Trends        Line: 10 yrs ending at latest year · Doughnut: genres top 7 · Bar: rating buckets
- │                · Recent Releases (5, by Release Date)
- ├─ Explore More  2 CTA cards
- └─ MovieDrawer   lazy, mounted on first open
-```
-
----
-
-## P1 — worth doing next
-
-### P1.1 Stat card values: accent colours on the light theme (verify)
-`StatCard` paints its **value** in the accent colour: `#818cf8` (Total Movies), `#34d399`
-(Average Rating), `#a78bfa` (Average Runtime), `#fb923c` (Total Box Office). It does so on both
-themes. On the light background these are roughly 1.9:1–2.8:1. That fails WCAG even for large
-text (3:1), and the green rating value is the worst. This is the B203/B209/B210 problem again, on
-the most prominent numbers of the landing page.
-- Give each accent a per-theme pair (like `--accent-text`), e.g. light-theme `#4f46e5`,
-  `#047857`, `#6d28d9`, `#c2410c`. Use the darker shade for the value text and keep the bright one
-  for the top border/icon. Move the hexes out of `Dashboard.tsx` into tokens (Batch D P2.3).
-- An axe scan (Batch C P2.1) would have caught it.
-
-### P1.2 Future releases distort "Newest", "Recent" and the trend
-TMDB lists announced films with future `Release Date`s, and the import stores them. Then:
-- **Newest Release** and the top of **Recent Releases** can be films that aren't out yet.
-- The 10-year trend ends at the *latest* year, possibly next year or later, which drops a
-  real past year off the left and shows a mostly empty future bar.
-- Fix: compare dates with today. Highlights and Recent use released films only (`≤ today`). The
-  trend ends at `min(latest, current year)`. Add an optional "Upcoming" highlight/list for
-  `> today` films, so they're shown honestly rather than hidden.
-
-### P1.3 Every stat card goes somewhere
-Only "Total Box Office" is clickable (→ Stats › Box Office); the other three look identical but
-do nothing. Wire them up: Total Movies → `/movies`; Average Rating → Stats › Ratings; Average
-Runtime → Stats › Runtime. It is consistent, cheap, and the `aria-label` "…, view details"
-pattern already exists.
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 Empty charts say they're empty
-Recent Releases shows an `Empty` when nothing is dated, but the three mini charts draw a blank
-canvas under their title when there is nothing to plot. That happens with no years, no genres,
-or no rated movies, which is real for hand-made or freshly started catalogues. Show the same
-small `Empty` ("No release years yet", …) inside the card instead.
-
-### P2.2 Honest "Most Popular"
-`Popularity Score` is TMDB's trending score **at the moment each movie was imported**. Rows
-imported years apart aren't comparable, so "Most Popular" mostly rewards recent imports.
-Options:
-- rank by `Vote Count` (stable, "most voted") and label it so
-- or keep popularity but say "Popularity when added", and refresh it with Batch A's
-  `Refresh from TMDB`.
-
-### P2.3 Pure `computeDashboard(movies)` + extracted cards
-All the numbers (stats, highlights, trend, buckets, recent) are computed inside the component
-and only tested end-to-end. Move them into a pure `src/utils/dashboardData.ts` with `node:test`
-cases (unknown values, ties, future dates (P1.2), an empty catalogue). Move `HighlightCard` /
-`MiniChartCard` / `CtaCard` to `src/components/dashboard/`, leaving `Dashboard.tsx` as layout
-only.
-
-### P2.4 "View all" for Recent Releases
-Add a "View all" link → `/movies` sorted by Release Date, newest first. Today Movies has no way
-to receive a sort from outside (its sort is internal state). With Batch E P2.1 (filters in the
-URL, ✅ `filters-in-url`) a `sort=release-desc` param fits naturally: add it to `src/utils/filterUrl.ts`.
-Drill-downs no longer use router state, so don't add a `location.state.sort` hand-off.
-
-### P2.5 Keyboard focus on the clickable cards (verify)
-`StatCard` and `HighlightCard` are `role="button"` elements with `tabIndex=0`. `index.css` has
-`:focus-visible` styles for `.movie-name-button`, `.chip-remove-button` and
-`.recent-release-button`, but none for these cards, and `.lift-on-hover` only reacts to hover.
-Check the focus ring is visible on both themes. If not, add a shared `.clickable-card:focus-visible`
-(outline + the same lift), so keyboard users get the hover affordance too.
-
-### P2.6 Doughnut wording for multi-genre films
-A film with three genres counts three times, so the slices are shares of genre *tags*, not of
-films. Say so in the subtitle or tooltip ("Share of genre tags; films can have several"), or show
-counts rather than percentages, so "Drama 32%" isn't read as "a third of my films".
-
----
-
-## P3 — nice to have / speculative
-
-### P3.1 "Recently added" (needs an added time)
-Recent Releases sorts by release date. "What did I add lately?" has no answer because rows carry
-no added date. Batch A's audit log (`catalogue-safety-net`) records each import's time. The
-Dashboard could read the last N imports from it (one small API route) with no CSV format change,
-and a "collection growth" line could come from the same data.
-
-### P3.2 "What should I watch?"
-A button that opens the drawer on a random well-rated film (`ratingPool`, vote ≥ 7), optionally
-within a genre. Cheap, and it turns the dashboard from a report into a starting point. Pairs with
-"On this day" (films released this calendar week in past years) as a rotating highlight.
-
-### P3.3 Auto-generated insights
-Two or three deterministic sentences above the stats: "Your collection leans Drama (32% of genre
-tags), peaks in 2015 (41 films), and averages 6.8/10. Christopher Nolan is your most-collected
-director." Every number already exists in the stats helpers; the value is in summarising.
-- On Stats (Explore), the same idea as discovery facts: "longest gap between a director's
-  films: 23 years", "most common lead-actor pairing", "genre that rates highest but you own
-  least of". Each fact is a pure, unit-tested function and links to its drill-down.
-
-### P3.4 Personal columns: watched / my rating
-It's "your movie collection", yet nothing records what *you* think. Optional `Watched` and
-`My Rating` columns (a format change: server, Python tools and spec) would enable a "Watchlist (n
-unwatched)" card and "your rating vs TMDB" charts. Big, but the biggest product step available.
-
-### P3.5 Customisable layout
-Hide or reorder dashboard sections (saved in `localStorage`, explicit choice only), e.g. users
-who never use Highlights. The same layout model covers Stats: pin favourite charts into a "My
-charts" tab, hide or reorder the rest. Low priority until there are more sections.
-
-### P3.6 Decorative thumbnails
-Inside a labelled control (`aria-label` on the HighlightCard / recent-release button) the
-thumbnail's `alt="<Name> poster"` is redundant. `PosterThumb` could take `decorative` → `alt=""`.
-The size per view is covered by Batch A `tmdb-search-and-images`.
-
-## Open questions (Batch F)
-- P1.2: hide unreleased films from the highlights, or show a separate "Upcoming" card?
-- P2.2: switch "Most Popular" to vote count, or relabel it?
-- P3.4: are personal columns in scope for this app at all?
-
----
----
-
 # IDEAS — Batch G · Movies page + filtering
 
 Scope: `BUG_BACKLOG.md` §6 Batch G. Rows 24 (`src/pages/Movies.tsx`), 30 (`FiltersDrawer.tsx`),
@@ -151,7 +7,7 @@ Scope: `BUG_BACKLOG.md` §6 Batch G. Rows 24 (`src/pages/Movies.tsx`), 30 (`Filt
 **(verify)** = from reading the code, not measured.
 
 Related ideas already logged elsewhere (not repeated): filters in the URL / shareable views
-(Batch E P2.1; saved views are bookmarks of those URLs), external sort hand-off (F P2.4), bulk selection (Batch A
+(Batch E P2.1; saved views are bookmarks of those URLs), external sort hand-off (H P2.1), bulk selection (Batch A
 `catalogue-maintenance-ops`). `useDeferredValue` (E P3.4) was dropped on review 2026-12-09.
 
 ```
@@ -467,7 +323,7 @@ Scope: `BUG_BACKLOG.md` §6 Batch I1. Rows 25 (`pages/Stats.tsx`), 36 (`TopNExpl
 2026-12-03; nothing implemented. **(verify)** = from reading the code.
 
 Already logged elsewhere (not repeated): filters/scope in the URL (Batch E P2.1, ✅ `filters-in-url`: Movies filters only; Stats' year scope is P2.4 below), future release
-dates (F P1.2), automatic insights and facts (F P3.3), customisable layout (F P3.5), hardcoded accent hex on the light theme
+dates (F P1.2), hardcoded accent hex on the light theme
 (F P1.1, D P2.3), Movies drawer browsing (H P2.3).
 
 ```
@@ -561,8 +417,8 @@ interesting shift ("Westerns fade, Sci-Fi rises") is hard to see. Its cells can'
 
 ### P2.5 Overview cards say things that aren't true
 - "Watch Time": "Hours / Days / Years **Watched**" assumes every catalogue film was watched.
-  The CSV is a catalogue, not a watch log. Rename to "Total runtime" (or make it real with a
-  Watched column, Batch F P3.4).
+  The CSV is a catalogue, not a watch log. Rename to "Total runtime" (personal Watched
+  columns were dropped on review 2026-12-10, Batch F).
 - Metric cards aren't clickable: Longest/Shortest Runtime could open that film, Earliest/Latest
   Release that year's films, Languages/Genres/Directors the matching chart tab.
 - Heading levels skip h4: page title h3 → `ChartBlock` title h5 (verified in code). Use h4 (the
@@ -610,7 +466,7 @@ B6/B13/B18, `fix-stats-tabs-review`). Explored 2026-12-03; nothing implemented.
 
 Already logged elsewhere (not repeated): chart data tables / CSV / text alternative (Batch I1
 P1.1), Movies-filter scope and period compare (I1 P1.2, P2.2), actor / country / company facets
-(G P2.2), a URL per movie (H P2.4), personal ratings (F P3.4).
+(G P2.2), a URL per movie (H P2.4).
 
 ```
  People   Top15 actors (✗click) · Top15 directors ✓ · Best-rated directors ✓ (2+ films)
@@ -757,8 +613,7 @@ their shared `chartHelpers.ts`; 541 lines. All are CR/SR/Fix ☑ (B139–B142 + 
 reading the code.
 
 Already logged elsewhere (not repeated): chart data table / text alternative / CSV (Batch I1
-P1.1), log axis + clickable scatter (I2 P1.3–P1.4), polar/radar → bars (I2 P2.4), mini-chart
-empty states (F P2.1), reduced motion, chart animations included (D P2.4).
+P1.1), log axis + clickable scatter (I2 P1.3–P1.4), polar/radar → bars (I2 P2.4), reduced motion, chart animations included (D P2.4).
 
 ```
             chartHelpers: useClickHandlers (useLatest) · NOT_CLICKABLE · formatNumber
@@ -3055,8 +2910,9 @@ IDEAS.md has 13 headings marked **(verify)** that describe *possible defects*, n
 they're in no bug list **(verify)**:
 - D P1.1 outer error view unreadable in dark mode; D P1.2 count badge contrast (light) — both
   confirmed 2026-12-09 (1.08:1, 2.57:1);
-- E P1.2 the dev-race retry may never fire;
-- F P1.1 stat card accent contrast (light); F P2.5 keyboard focus on clickable cards;
+- E P1.2 the dev-race retry may never fire (confirmed and fixed in 0.17.0);
+- F P1.1 stat card accent contrast (light), confirmed 2026-12-10 (1.91–2.96:1); F P2.5 keyboard
+  focus on clickable cards, dropped 2026-12-10 (the browser ring shows);
 - G P1.4 revenue slider scale; H P1.3 a11y gaps in Add Movie and the drawer;
 - I1 P1.3 count-up animation cost; I2 P1.4 the scatter can't show its purpose;
 - J P1.2 a touch tap navigates before the tooltip; J P1.3 heatmap has no colour key, hides zeros;
@@ -4549,9 +4405,8 @@ Scope: `BUG_BACKLOG.md` §6 Batch E, rows 17–22: `src/contexts/{MoviesContext,
 DrilldownContext}.tsx`, `src/hooks/{useMovies,useDebounce,usePersistedFilters}.ts`. All are
 CR/SR/Fix ☑ (B102–B107, `fix-contexts-hooks-review`). Explored 2026-12-03, reviewed 2026-12-09
 (table below). **Batch E is finished:** every kept idea shipped in 0.17.0 (`catalogue-load-resilience`,
-`filters-in-url`, `movie-numbers-layer` archived 2026-12-09; `theme-system-choice` implemented,
-archive waits on its task 1.2, the mutated-default check of `themeInit.test.ts`). Nothing else in
-this section is open. The diagram shows the code as it was before 0.17.0. Idea numbers are
+`filters-in-url`, `movie-numbers-layer` archived 2026-12-09; `theme-system-choice` archived
+2026-12-10). Nothing in this section is open. The diagram shows the code as it was before 0.17.0. Idea numbers are
 unchanged from the first pass (other sections point at them), so the gaps are the removed ideas.
 
 ```
@@ -4576,7 +4431,7 @@ unchanged from the first pass (other sections point at them), so the gaps are th
 | Change | Ideas |
 |---|---|
 | `catalogue-load-resilience` (✅ archived 2026-12-09) | P1.1, P1.2, P2.4, P2.6 (load-decision tests), P3.5 |
-| `theme-system-choice` (✅ implemented 2026-12-09; archive pending task 1.2) | P2.5, P2.6 (theme-parity test) |
+| `theme-system-choice` (✅ archived 2026-12-10) | P2.5, P2.6 (theme-parity test) |
 | `movie-numbers-layer` (✅ archived 2026-12-09) | P2.2 |
 | `filters-in-url` (✅ archived 2026-12-09) | P2.1 (the URL always reflects the filters) |
 
@@ -4673,7 +4528,7 @@ than about 60 s ago, call `refetch()`.
   a transient failure; show only a real change.
 
 ### P2.5 Theme: a real "System" option, synced across tabs — ✅ Done
-*✅ Done: implemented in `theme-system-choice` (0.17.0); the change is archived once its task 1.2 is ticked.*
+*✅ Done: implemented in `theme-system-choice` (0.17.0), archived 2026-12-10.*
 - Today the first toggle locks the theme forever; going back to "follow the OS" means clearing
   site data. Offer three states, **System / Light / Dark** (storage holds `light`/`dark`, or no
   key for system, so `theme-init.js` needs no change).
@@ -4683,7 +4538,7 @@ than about 60 s ago, call `refetch()`.
 - Listen to the `storage` event so a change in one tab updates the others.
 
 ### P2.6 Theme-rule parity test — ✅ Done
-*✅ Done: implemented in `theme-system-choice` (0.17.0, `tests/unit/themeInit.test.ts`); open: task 1.2, check once that a mutated default fails it.*
+*✅ Done: implemented in `theme-system-choice` (0.17.0, `tests/unit/themeInit.test.ts`), archived 2026-12-10.*
 *(The load reducer half moved into P1.1, implemented as pure decision helpers in `moviesLoad.ts`.)* The theme resolution rule exists twice: `ThemeContext`
 and `public/theme-init.js`. Extract `resolveTheme(saved, osDark)` and add a unit test that runs
 `theme-init.js` in `node:vm` with fake `localStorage`/`matchMedia` (including throwing ones) for
@@ -4707,6 +4562,145 @@ files use `useMovies`. Pick one. Ride-along with any Batch E change.
   sessionStorage is the fallback for a bare `/movies` (`filters-in-url`).
 - ~~P2.5: a three-state menu, or a cycle button?~~ Recommended 2026-12-09: a cycle button (no
   `Dropdown` on the landing route). Proposed that way in `theme-system-choice`.
+
+---
+---
+
+# IDEAS — Batch F · Dashboard page + its components
+
+Scope: `BUG_BACKLOG.md` §6 Batch F, rows 23 (`src/pages/Dashboard.tsx`, 452 lines), 33
+(`PosterThumb.tsx`), 34 (`DashboardSection.tsx`), 35 (`StatCard.tsx`). All are CR/SR/Fix ☑
+(B108–B116, `fix-dashboard-review`). Explored 2026-12-03, reviewed 2026-12-10 (table below).
+**Batch F is finished:** every kept idea shipped (`stat-value-contrast`, `dashboard-honest-highlights`,
+`dashboard-starting-points`, all archived 2026-12-10). Nothing in this section is open. The diagram
+shows the Dashboard as it was before those changes. Idea numbers are unchanged from the first pass (other sections point at them),
+so the gaps are the removed ideas.
+
+```
+ Dashboard (/)
+ ├─ Overview      StatCard ×4  (hex accents: #818cf8 #34d399 #a78bfa #fb923c, both themes)
+ │                └─ only "Total Box Office" is clickable
+ ├─ Highlights    Top Rated (ratingPool) · Most Popular (TMDB popularity *at import*) · Newest Release
+ ├─ Trends        Line: 10 yrs ending at latest year · Doughnut: genres top 7 · Bar: rating buckets
+ │                · Recent Releases (5, by Release Date)
+ ├─ Explore More  2 CTA cards
+ └─ MovieDrawer   lazy, mounted on first open
+```
+
+---
+
+## Review 2026-12-10: which Batch F ideas stay
+
+**Proposed 2026-12-10** as three OpenSpec changes (`dashboard-starting-points` builds on
+`dashboard-honest-highlights`, so it lands second; `stat-value-contrast` is independent):
+
+| Change | Ideas |
+|---|---|
+| `stat-value-contrast` (✅ archived 2026-12-10) | P1.1 (also the Stats Overview metric values: same bug, eleven accents) |
+| `dashboard-honest-highlights` (✅ archived 2026-12-10) | P1.2, P1.3 (Total Movies → Stats › Overview, since a bare `/movies` restores saved filters), P2.2, P2.3 |
+| `dashboard-starting-points` (✅ archived 2026-12-10) | P3.1 (a fourth "Last Added" highlight), P3.2 |
+
+Checked against the code as of 0.17.0 and the real CSV (1,989 rows). Same frame as the Batch D/E
+reviews: one user, server on the same machine, the catalogue is a TMDB-sourced list (not a watch
+log). Contrast was computed from the code's colours against the light glass (`rgba(255,255,255,
+0.92)` over `#f5f7ff`, ≈ `#fefeff`).
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Stat card values on the light theme | **kept, confirmed** | Value text on light: `#818cf8` 2.96:1, `#34d399` 1.91:1, `#a78bfa` 2.70:1, `#fb923c` 2.25:1. The values are 28/40 px bold (large text, 3:1 needed), so all four fail. Dark is fine (6.1–9.5:1). axe's dashboard-light scan doesn't flag it: it can't judge text on the translucent glass (B244). |
+| P1.2 Future releases | **kept, trimmed** | The real CSV has no future-dated film today (max year 2026; the one "future" date is a legacy `N/A`), but Add Movie's TMDB search lists announced films, and one import of a 2027 film would push 2017 off the trend. The guard is a date comparison. Decided 2026-12-10: hide them from Newest/Recent and end the trend at the current year; no "Upcoming" card. |
+| P1.3 Every stat card goes somewhere | **kept** | Three of four cards look clickable (same lift) and do nothing. Wiring is one `onClick` each; the hidden ", view details" naming already exists. |
+| P2.1 Empty mini charts | **removed** | Only happens when *every* movie lacks the field (an empty catalogue already gets the page-level `EmptyState`). Real CSV: 0 rows without a year, 116 of 1,989 without genres. Not worth the code. |
+| P2.2 Honest "Most Popular" | **kept, confirmed** | The top five by `Popularity Score` are 2024 imports (Deadpool & Wolverine 1009.5, Despicable Me 4 663.5, Red One…): it ranks import dates, not films. Decided 2026-12-10: rank by `Vote Count`, labelled "Most Voted" (Interstellar, 36,110 votes, today). |
+| P2.3 Pure `computeDashboard` + extracted cards | **kept, trimmed** | The pure model is worth it once P1.2/P2.2 add rules (today, vote count) that deserve `node:test` cases. Dropped moving `HighlightCard`/`MiniChartCard`/`CtaCard` to their own files: nothing else uses them. |
+| P2.4 "View all" for Recent Releases | **removed** | Needs a sort in the address, which is Batch H P2.1's job (one sort model for table and grid). Today it's one click on the Release Date column. |
+| P2.5 Keyboard focus on clickable cards | **removed** | Nothing in `src/` resets `outline`, so the browser's own focus ring shows on the `tabIndex=0` cards. Missing lift on focus is cosmetic. The ring colour's contrast on light is Batch O P1.2. |
+| P2.6 Doughnut wording | **removed** | The doughnut tooltip shows counts (Chart.js default), not percentages, so "Drama 32%" is never shown. |
+| P3.1 "Recently added" | **kept, reworded** | The audit log it relied on was dropped, but `Date Added` is a column since 0.14.0 (21 rows filled) and the CSV is append-only in add order, so catalogue order already answers "what did I add lately?". |
+| P3.2 "What should I watch?" | **kept, trimmed** | A random pick from `ratingPool` that opens the drawer: a handful of lines, turns the page into a starting point. Dropped "On this day". |
+| P3.3 Auto-generated insights | **removed** | Restates the stat cards and charts in sentences; the Stats "discovery facts" half has no reader asking for it. |
+| P3.4 Personal columns | **removed** | Decided 2026-12-10: out of scope. The app shows a TMDB catalogue; watched/my-rating needs a format change and in-app editing. |
+| P3.5 Customisable layout | **removed** | Five sections on one page; nothing to hide. |
+| P3.6 Decorative thumbnails | **✅ done** | `PosterThumb decorative` (`alt=""`) shipped with B229; Highlights and Recent Releases use it. Moved to ✅ Done. |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 Stat card values: accent colours on the light theme
+*✅ Done: implemented in `stat-value-contrast`, archived 2026-12-10. Also covers the Stats Overview metric values.*
+**Confirmed 2026-12-10** (ratios in the table above). `StatCard` paints its **value** in the
+accent colour on both themes.
+- Give each accent a per-theme pair in `src/theme/tokens.ts` (beside `ACCENT`, Batch D P2.3's
+  home), e.g. light `#4f46e5` 6.2:1, `#047857` 5.4:1, `#6d28d9` 7.1:1, `#c2410c` 5.1:1. Use the
+  darker shade for the value text on light; keep the bright one for the top border and icon (both
+  decorative). The hexes leave `Dashboard.tsx`.
+- Extend `tests/unit/themeTokens.test.ts`'s 4.5:1 check to the light value colours, since axe
+  can't judge the glass (B244).
+
+### P1.2 Future releases don't distort "Newest", "Recent" or the trend
+*✅ Done: implemented in `dashboard-honest-highlights`, archived 2026-12-10.*
+TMDB lists announced films with future `Release Date`s, and the import stores them.
+- **Newest Release** and **Recent Releases** pick from films released on or before today
+  (`releaseTime ≤ today`).
+- The 10-year trend ends at `min(latest year, current year)`.
+- Future films still count in Total Movies and appear on Movies/Stats; no "Upcoming" card
+  (decided 2026-12-10).
+
+### P1.3 Every stat card goes somewhere
+*✅ Done: implemented in `dashboard-honest-highlights`, archived 2026-12-10.*
+Only "Total Box Office" is clickable (→ Stats › Box Office). Wire the other three: Total Movies →
+`/movies`; Average Rating → Stats › Ratings (`tab: 'ratings'`); Average Runtime → Stats › Runtime
+(`tab: 'runtime'`), the same `location.state.tab` hand-off Box Office uses.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.2 "Most Voted" instead of "Most Popular"
+*✅ Done: implemented in `dashboard-honest-highlights`, archived 2026-12-10.*
+`Popularity Score` is TMDB's trending score **at the moment each movie was imported**, so rows
+imported years apart aren't comparable and the card rewards recent imports. Decided 2026-12-10:
+rank by `movieNumbers(m).voteCount`, label the card "Most Voted" and show "36,110 votes" as its
+detail. Ties: keep the first in catalogue order (as today).
+
+### P2.3 Pure `computeDashboard(movies, today)`
+*✅ Done: implemented in `dashboard-honest-highlights`, archived 2026-12-10.*
+Stats, highlights, trend, buckets and recent are computed inside the component and only tested
+end to end. Move them into a pure `src/utils/dashboardData.ts` taking `today` as a parameter, with
+`node:test` cases: unknown values, ties, future dates (P1.2), most voted (P2.2), an empty
+catalogue. `Dashboard.tsx` keeps its cards. Do it with P1.2 or P2.2.
+
+---
+
+## P3 — nice to have / speculative
+
+### P3.1 "Recently added"
+*✅ Done: implemented in `dashboard-starting-points`, archived 2026-12-10.*
+Recent Releases sorts by release date; "what did I add lately?" has no answer on the page. The
+catalogue is append-only in add order (imports append, rewrites keep the order), so the last five
+rows *are* the latest additions, and `Date Added` (written by every import since 0.14.0) can label
+them where present. A small list beside Recent Releases, no server change. A "collection growth"
+line would need `Date Added` on old rows, which they don't have.
+
+### P3.2 "What should I watch?"
+*✅ Done: implemented in `dashboard-starting-points`, archived 2026-12-10.*
+A button that opens the drawer on a random well-rated film (`ratingPool`, vote ≥ 7), optionally
+within a genre. Cheap, and it turns the dashboard from a report into a starting point.
+
+### P3.6 Decorative thumbnails — ✅ Done
+*Done with B229: `PosterThumb` takes `decorative` (`alt=""`); the Highlight cards and Recent Releases
+use it, since their buttons are named by their content.*
+Inside a labelled control the thumbnail's `alt="<Name> poster"` was redundant. The size per view
+is covered by Batch A `tmdb-search-and-images`.
+
+## Open questions (Batch F)
+- ~~P1.2: hide unreleased films from the highlights, or show a separate "Upcoming" card?~~
+  Settled 2026-12-10: hide them; no Upcoming card.
+- ~~P2.2: switch "Most Popular" to vote count, or relabel it?~~ Settled 2026-12-10: vote count,
+  "Most Voted".
+- ~~P3.4: are personal columns in scope for this app at all?~~ Settled 2026-12-10: no (P3.4
+  removed).
 
 ---
 ---

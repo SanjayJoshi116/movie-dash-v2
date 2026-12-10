@@ -1,19 +1,22 @@
 import React from 'react';
 import { Card, Statistic } from 'antd';
-import { getCardStyle, SPACING, FONT_SIZE, CHART_PRIMARY, withAlpha } from '../utils/chartTheme';
+import { getCardStyle, SPACING, FONT_SIZE, statValueColor, withAlpha, type StatAccent } from '../utils/chartTheme';
+import { useTheme } from '../contexts/ThemeContext';
+import { ACCENT } from '../theme/tokens';
 
 interface StatCardProps {
   label: string;
   value: number | string;
-  /** Accent colour as a `#RGB`/`#RRGGBB` hex string (the hero tint is built with `withAlpha`, which throws on anything else). */
-  color?: string;
+  /** Accent for the top border, icon and hero tint; the value text uses its readable shade on light (`STAT_ACCENTS`). */
+  color?: StatAccent;
   suffix?: string;
   icon?: React.ReactNode;
   hero?: boolean;
   onClick?: () => void;
 }
 
-const StatCard: React.FC<StatCardProps> = ({ label, value, color = CHART_PRIMARY, suffix, icon, hero, onClick }) => {
+const StatCard: React.FC<StatCardProps> = ({ label, value, color = ACCENT, suffix, icon, hero, onClick }) => {
+  const { isDark } = useTheme();
   return (
     <Card
       className="glass-panel lift-on-hover"
@@ -44,7 +47,7 @@ const StatCard: React.FC<StatCardProps> = ({ label, value, color = CHART_PRIMARY
         title={<span style={{ color: 'var(--text-secondary)', fontSize: hero ? FONT_SIZE.body : FONT_SIZE.label }}>{label}</span>}
         value={value}
         suffix={suffix ? <span style={{ fontSize: hero ? 16 : FONT_SIZE.body, color: 'var(--text-muted)' }}>{suffix}</span> : undefined}
-        styles={{ content: { color, fontWeight: 700, fontSize: hero ? FONT_SIZE.hero : FONT_SIZE.value } }}
+        styles={{ content: { color: statValueColor(color, isDark), fontWeight: 700, fontSize: hero ? FONT_SIZE.hero : FONT_SIZE.value } }}
       />
       {onClick && <span className="visually-hidden">, view details</span>}
     </Card>

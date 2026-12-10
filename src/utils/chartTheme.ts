@@ -71,6 +71,32 @@ export const withAlpha = (hex: string, alpha: number): string => {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 };
 
+/**
+ * Stat and metric card accents (Dashboard `StatCard`, Stats Overview `MetricGroupCard`): bright accent
+ * → the shade its value text uses on the light theme. The bright accents are 1.5:1–3.0:1 on the light
+ * glass, below even the large-text minimum; each shade is the same hue at 4.5:1 or more. Dark keeps
+ * the bright accent (5.8:1+). Border and icon stay bright on both themes (decorative).
+ * `tests/unit/statAccents.test.ts` checks every ratio; `StatAccent` makes an unlisted accent a type error.
+ */
+export const STAT_ACCENTS = {
+  '#818cf8': '#4f46e5',
+  '#34d399': '#047857',
+  '#f472b6': '#be185d',
+  '#a78bfa': '#6d28d9',
+  '#fb923c': '#c2410c',
+  '#38bdf8': '#0369a1',
+  '#fbbf24': '#b45309',
+  '#e879f9': '#a21caf',
+  '#22d3ee': '#0e7490',
+  '#a3e635': '#4d7c0f',
+  '#f87171': '#b91c1c',
+} as const;
+
+export type StatAccent = keyof typeof STAT_ACCENTS;
+
+/** The colour of a stat value painted in `accent`: the accent itself on dark, its readable shade on light. */
+export const statValueColor = (accent: StatAccent, isDark: boolean): string => (isDark ? accent : STAT_ACCENTS[accent]);
+
 export const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const;
 export const FONT_SIZE = { label: 13, body: 14, value: 28, hero: 40 } as const;
 

@@ -1,7 +1,7 @@
 ## 1. Rule
 
 - [x] 1.1 `src/theme/resolveTheme.ts` (`resolveTheme(saved, osDark)`, design 6); `ThemeContext` uses it
-- [ ] 1.2 `tests/unit/themeInit.test.ts`: run `public/theme-init.js` in `node:vm` for the 15 combinations and compare with `resolveTheme`; check once that a mutated default fails it, then revert
+- [x] 1.2 `tests/unit/themeInit.test.ts`: run `public/theme-init.js` in `node:vm` for the 15 combinations and compare with `resolveTheme`; check once that a mutated default fails it, then revert
 
 ## 2. Three settings
 

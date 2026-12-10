@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Movie } from '../../src/types/movie';
 import {
   averagesBy,
   splitNames,
@@ -19,13 +18,8 @@ import {
   VOTE_STEP,
 } from '../../src/utils/statsHelpers';
 import { RATING_BUCKETS } from '../../src/utils/chartBuckets';
+import { movie } from './fixtures';
 
-const movie = (fields: Partial<Movie>): Movie => ({
-  'Movie ID': '1', 'Name': 'M', 'Language': 'en', 'Runtime': '', 'Release Year': '', 'Genres': '',
-  'Director': '', 'Actors/Actresses': '', 'Production Company': '', 'Production Country': '',
-  'Box Office Revenue': '', 'Budget': '', 'Popularity Score': '', 'Vote Average': '', 'Vote Count': '',
-  'Release Date': '', ...fields,
-});
 
 test('groupByField: multi-valued fields count once per listed value, blanks skipped', () => {
   const movies = [

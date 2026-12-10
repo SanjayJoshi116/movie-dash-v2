@@ -4,7 +4,7 @@ import type { ChartData } from 'chart.js';
 import BarChart from '../Charts/BarChart';
 import LineChart from '../Charts/LineChart';
 import ChartBlock from './ChartBlock';
-import { getCardStyle, CHART_PALETTE, CHART_PRIMARY, withAlpha } from '../../utils/chartTheme';
+import { getCardStyle, CHART_PALETTE, CHART_PRIMARY, withAlpha, statValueColor, type StatAccent } from '../../utils/chartTheme';
 import { groupByField, topNWithOther, isDrillableLabel, drillableLabelAt, continuousYears, splitNames } from '../../utils/statsHelpers';
 import { movieNumbers } from '../../utils/movieNumbers';
 import { useDrillDown } from '../../contexts/DrilldownContext';
@@ -21,11 +21,12 @@ interface GroupMetric {
   /** `null` = unknown: shown as "—" with no suffix. */
   value: number | null;
   suffix?: string;
-  color: string;
+  /** The value's accent; on light its text uses the readable shade (`STAT_ACCENTS`). */
+  color: StatAccent;
   noGrouping?: boolean;
 }
 
-const MetricGroupCard: React.FC<{ title: string; accentColor: string; metrics: GroupMetric[]; isDark: boolean; colSpan?: number }> = ({
+const MetricGroupCard: React.FC<{ title: string; accentColor: StatAccent; metrics: GroupMetric[]; isDark: boolean; colSpan?: number }> = ({
   title, accentColor, metrics, isDark, colSpan = 12,
 }) => (
   <div style={{ ...getCardStyle(isDark), padding: 16, height: '100%', borderTop: `3px solid ${accentColor}` }}>
@@ -33,7 +34,7 @@ const MetricGroupCard: React.FC<{ title: string; accentColor: string; metrics: G
     <Row gutter={[12, 14]}>
       {metrics.map(({ key, label, value, suffix, color, noGrouping }) => (
         <Col span={colSpan} key={key}>
-          <div style={{ color, fontWeight: 700, fontSize: 20, lineHeight: 1.2 }}>
+          <div style={{ color: statValueColor(color, isDark), fontWeight: 700, fontSize: 20, lineHeight: 1.2 }}>
             {value === null ? '—' : noGrouping ? value : value.toLocaleString()}
             {value !== null && suffix && <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 4 }}>{suffix}</span>}
           </div>

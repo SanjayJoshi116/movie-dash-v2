@@ -6,7 +6,9 @@ import {
   UnorderedListOutlined,
   BarChartOutlined,
   TrophyOutlined,
-  FireOutlined,
+  LikeOutlined,
+  PlusCircleOutlined,
+  ThunderboltOutlined,
   CalendarOutlined,
   ClockCircleOutlined,
   VideoCameraOutlined,
@@ -28,8 +30,10 @@ import { retryableLazy, retryFailedLazies } from '../utils/retryableLazy';
 import EmptyState from '../components/EmptyState';
 import { getCardStyle, SPACING, FONT_SIZE, CHART_PALETTE, CHART_PRIMARY, withAlpha } from '../utils/chartTheme';
 import { movieNumbers } from '../utils/movieNumbers';
-import { groupByField, topNWithOther, makeDoughnut, formatRevenue, drillableLabelAt, parseVote, ratingPool, countIntoBuckets, bucketToRange, VOTE_STEP, VOTE_MAX, MAX_NAMED_CATEGORIES } from '../utils/statsHelpers';
+import { makeDoughnut, formatRevenue, drillableLabelAt, parseVote, bucketToRange, VOTE_STEP, VOTE_MAX, MAX_NAMED_CATEGORIES } from '../utils/statsHelpers';
 import { RATING_BUCKETS } from '../utils/chartBuckets';
+import { computeDashboard, formatVoteCount, lastAdded, addedDate, pickToWatch } from '../utils/dashboardData';
+import type { TabKey } from './Stats';
 import { useDrillDown } from '../contexts/DrilldownContext';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
 import type { Movie } from '../types/movie';
@@ -46,8 +50,6 @@ const DRAWER_LOAD_ERROR = "Couldn't open movie details. Check your connection an
 /** The vote badge text, or null when the movie is unrated (parseVote's rule). */
 const formatVoteBadge = (raw: string): string | null => (parseVote(raw) === null ? null : `⭐ ${raw}`);
 
-const TREND_YEARS = 10;
-
 const NOT_RATED = 'Not rated';
 
 const { Title, Text } = Typography;
@@ -57,13 +59,12 @@ interface HighlightCardProps {
   label: string;
   movie: Movie | null;
   detail: string;
-  isDark: boolean;
   onSelect: (movie: Movie) => void;
 }
 
-const HighlightCard: React.FC<HighlightCardProps> = ({ icon, label, movie, detail, isDark, onSelect }) => (
+const HighlightCard: React.FC<HighlightCardProps> = ({ icon, label, movie, detail, onSelect }) => (
   <div
-    style={{ ...getCardStyle(isDark), padding: SPACING.xl, height: '100%', cursor: movie ? 'pointer' : undefined }}
+    style={{ ...getCardStyle(), padding: SPACING.xl, height: '100%', cursor: movie ? 'pointer' : undefined }}
     // Named by its content (label, name, detail): an aria-label could drift from the visible text
     // (axe label-content-name-mismatch, B229).
     role={movie ? 'button' : undefined}
@@ -154,86 +155,46 @@ const Dashboard: React.FC = () => {
   // The doughnut's bottom legend wraps to several rows on phones; give it room so no row is dropped.
   const genreChartHeight = screens.md ? miniChartHeight : 280;
 
-  const stats = useMemo(() => {
-    const votes = movies.map((m) => movieNumbers(m).vote).filter((v): v is number => v !== null);
-    const runtimes = movies.map((m) => movieNumbers(m).runtime).filter((r): r is number => r !== null);
-    // Revenue ≤ 0 is unknown (as on the Box Office tab), so it never lowers the total.
-    const totalRevenue = movies.reduce((sum, m) => sum + (movieNumbers(m).revenue ?? 0), 0);
-
+  // Today's date decides which films count as released. Read once per visit (a lazy initializer, so
+  // render stays pure): a Dashboard left open past midnight keeps yesterday's cut until it remounts.
+  const [today] = useState(() => new Date());
+  // Every figure comes from the pure computeDashboard (unit-tested); the chart datasets are built from
+  // it in the same memo.
+  const { stats, highlights, recent: recentMovies, watchPool, yearLabels, yearTrendData, genreDoughnutData, ratingBucketData } = useMemo(() => {
+    const data = computeDashboard(movies, today);
     return {
-      totalMovies: movies.length,
-      avgRating: votes.length ? votes.reduce((a, b) => a + b, 0) / votes.length : null,
-      avgRuntime: runtimes.length ? Math.round(runtimes.reduce((a, b) => a + b, 0) / runtimes.length) : null,
-      totalRevenue,
+      ...data,
+      yearLabels: data.trend.years.map(String),
+      yearTrendData: {
+        // A continuous span of years (zero-filled), so the axis and title stay honest.
+        labels: data.trend.years.map(String),
+        datasets: [{
+          label: 'Movies Released',
+          data: data.trend.counts,
+          borderColor: CHART_PRIMARY,
+          backgroundColor: withAlpha(CHART_PRIMARY, 0.15),
+          fill: true,
+        }],
+      } satisfies ChartData<'line'>,
+      genreDoughnutData: makeDoughnut(data.genreCounts, 'Genres'),
+      // 0 = unrated: skipped in the counts and excluded by the Movies vote filter, so counts match drill-downs.
+      ratingBucketData: {
+        labels: RATING_BUCKETS.map((b) => b.label),
+        datasets: [{ label: 'Movies', data: data.ratingCounts, backgroundColor: CHART_PALETTE[1] }],
+      } satisfies ChartData<'bar'>,
     };
-  }, [movies]);
+  }, [movies, today]);
 
-  const highlights = useMemo(() => {
-    let topRated: Movie | null = null;
-    let mostPopular: Movie | null = null;
-    let newest: Movie | null = null;
-    let newestTime = -Infinity;
-    let topPopularity = -Infinity;
+  const latestAddition = lastAdded(movies);
+  // The last pick, so pressing again opens a different film.
+  const [lastPickId, setLastPickId] = useState<string | undefined>(undefined);
+  const pickSomethingToWatch = () => {
+    const pick = pickToWatch(watchPool, Math.random, lastPickId);
+    if (!pick) return;
+    setLastPickId(pick['Movie ID']);
+    openMovie(pick);
+  };
 
-    // Same vote-count rule as Stats › Explore "Highest Rated"; unrated movies are never picked.
-    let topVote = 0;
-    ratingPool(movies).pool.forEach((m) => {
-      const vote = movieNumbers(m).vote ?? 0;
-      if (vote > topVote) { topVote = vote; topRated = m; }
-    });
-
-    movies.forEach((m) => {
-      const { popularity, releaseTime } = movieNumbers(m);
-      if (popularity !== null && popularity > topPopularity) { topPopularity = popularity; mostPopular = m; }
-      if (releaseTime !== null && releaseTime > newestTime) { newestTime = releaseTime; newest = m; }
-    });
-
-    return { topRated, mostPopular, newest };
-  }, [movies]);
-
-  const yearTrendData = useMemo<ChartData<'line'>>(() => {
-    // A continuous span of the last TREND_YEARS calendar years ending at the latest release year;
-    // years with no releases show as 0 instead of being skipped, so the axis and title stay honest.
-    const g = groupByField(movies, 'Release Year');
-    const years = Object.keys(g).map((y) => parseInt(y, 10)).filter((y) => !isNaN(y));
-    const latest = years.length ? Math.max(...years) : null;
-    const sorted: [string, number][] = latest === null
-      ? []
-      : Array.from({ length: TREND_YEARS }, (_, i) => {
-          const y = String(latest - TREND_YEARS + 1 + i);
-          return [y, g[y] ?? 0];
-        });
-    return {
-      labels: sorted.map(([y]) => y),
-      datasets: [{
-        label: 'Movies Released',
-        data: sorted.map(([, c]) => c),
-        borderColor: CHART_PRIMARY,
-        backgroundColor: withAlpha(CHART_PRIMARY, 0.15),
-        fill: true,
-      }],
-    };
-  }, [movies]);
-
-  const genreDoughnutData = useMemo<ChartData<'doughnut'>>(() => {
-    return makeDoughnut(topNWithOther(groupByField(movies, 'Genres')), 'Genres');
-  }, [movies]);
-
-  const ratingBucketData = useMemo<ChartData<'bar'>>(() => {
-    // 0 = unrated: skipped here and excluded by the Movies vote filter, so counts match drill-downs.
-    const votes = movies.map((m) => movieNumbers(m).vote).filter((v): v is number => v !== null);
-    const counts = countIntoBuckets(votes, RATING_BUCKETS);
-    return { labels: RATING_BUCKETS.map((b) => b.label), datasets: [{ label: 'Movies', data: counts, backgroundColor: CHART_PALETTE[1] }] };
-  }, [movies]);
-
-  const recentMovies = useMemo(() => {
-    return [...movies]
-      .filter((m) => movieNumbers(m).releaseTime !== null)
-      .sort((a, b) => (movieNumbers(b).releaseTime ?? 0) - (movieNumbers(a).releaseTime ?? 0))
-      .slice(0, 5);
-  }, [movies]);
-
-  const yearLabels = (yearTrendData.labels ?? []) as string[];
   const yearRangeTitle = yearLabels.length
     ? `Movies Released — ${yearLabels[0]}–${yearLabels[yearLabels.length - 1]}`
     : 'Movies Released';
@@ -258,6 +219,18 @@ const Dashboard: React.FC = () => {
     const year = parseInt(yearLabels[index], 10);
     if (!isNaN(year)) drillDown({ yearRange: [year, year] });
   };
+
+  // Each stat card opens the Stats tab that explains its figure (Stats validates the tab and writes ?tab=).
+  // Total Movies goes to Overview, not /movies: a bare /movies restores the session's saved filters.
+  const openStatsTab = (tab: TabKey) => navigate('/stats', { state: { tab } });
+
+  // Top Rated, Most Voted, Newest Release, Last Added: each opens its movie's details.
+  const highlightCards = [
+    { icon: <TrophyOutlined />, label: 'Top Rated', movie: highlights.topRated, detail: highlights.topRated ? (formatVoteBadge(highlights.topRated['Vote Average']) ?? NOT_RATED) : '' },
+    { icon: <LikeOutlined />, label: 'Most Voted', movie: highlights.mostVoted, detail: highlights.mostVoted ? formatVoteCount(movieNumbers(highlights.mostVoted).voteCount ?? 0) : '' },
+    { icon: <CalendarOutlined />, label: 'Newest Release', movie: highlights.newest, detail: highlights.newest ? formatDateDDMMYYYY(highlights.newest['Release Date']) : '' },
+    { icon: <PlusCircleOutlined />, label: 'Last Added', movie: latestAddition, detail: latestAddition ? (addedDate(latestAddition) ?? 'Latest in catalogue') : '' },
+  ];
 
   return (
     <div style={{ padding: SPACING.xxl }}>
@@ -287,19 +260,19 @@ const Dashboard: React.FC = () => {
       <DashboardSection title="Overview">
         <Row gutter={[SPACING.lg, SPACING.lg]}>
           <Col xs={24} md={12}>
-            <StatCard label="Total Movies" value={stats.totalMovies} color="#818cf8" icon={<VideoCameraOutlined />} hero />
+            <StatCard label="Total Movies" value={stats.totalMovies} icon={<VideoCameraOutlined />} hero onClick={() => openStatsTab('overview')} />
           </Col>
           <Col xs={24} md={12}>
             <Row gutter={[SPACING.lg, SPACING.lg]} style={{ height: '100%' }}>
-              <Col xs={24} sm={8}><StatCard label="Average Rating" value={stats.avgRating === null ? '—' : stats.avgRating.toFixed(1)} color="#34d399" suffix={stats.avgRating === null ? undefined : '/ 10'} icon={<StarOutlined />} /></Col>
-              <Col xs={24} sm={8}><StatCard label="Average Runtime" value={stats.avgRuntime ?? '—'} color="#a78bfa" suffix={stats.avgRuntime === null ? undefined : 'mins'} icon={<ClockCircleOutlined />} /></Col>
+              <Col xs={24} sm={8}><StatCard label="Average Rating" value={stats.avgRating === null ? '—' : stats.avgRating.toFixed(1)} color="#34d399" suffix={stats.avgRating === null ? undefined : '/ 10'} icon={<StarOutlined />} onClick={() => openStatsTab('ratings')} /></Col>
+              <Col xs={24} sm={8}><StatCard label="Average Runtime" value={stats.avgRuntime ?? '—'} color="#a78bfa" suffix={stats.avgRuntime === null ? undefined : 'mins'} icon={<ClockCircleOutlined />} onClick={() => openStatsTab('runtime')} /></Col>
               <Col xs={24} sm={8}>
                 <StatCard
                   label="Total Box Office"
                   value={formatRevenue(stats.totalRevenue)}
                   color="#fb923c"
                   icon={<DollarOutlined />}
-                  onClick={() => navigate('/stats', { state: { tab: 'boxoffice' } })}
+                  onClick={() => openStatsTab('boxoffice')}
                 />
               </Col>
             </Row>
@@ -307,38 +280,18 @@ const Dashboard: React.FC = () => {
         </Row>
       </DashboardSection>
 
-      <DashboardSection title="Highlights">
+      <DashboardSection
+        title="Highlights"
+        action={watchPool.length > 0 && (
+          <Button type="link" icon={<ThunderboltOutlined />} onClick={pickSomethingToWatch}>Pick something to watch</Button>
+        )}
+      >
         <Row gutter={[SPACING.lg, SPACING.lg]}>
-          <Col xs={24} sm={12} lg={8}>
-            <HighlightCard
-              icon={<TrophyOutlined />}
-              label="Top Rated"
-              movie={highlights.topRated}
-              detail={highlights.topRated ? (formatVoteBadge(highlights.topRated['Vote Average']) ?? NOT_RATED) : ''}
-              isDark={isDark}
-              onSelect={openMovie}
-            />
-          </Col>
-          <Col xs={24} sm={12} lg={8}>
-            <HighlightCard
-              icon={<FireOutlined />}
-              label="Most Popular"
-              movie={highlights.mostPopular}
-              detail={highlights.mostPopular ? `${(movieNumbers(highlights.mostPopular).popularity ?? 0).toFixed(1)} popularity` : ''}
-              isDark={isDark}
-              onSelect={openMovie}
-            />
-          </Col>
-          <Col xs={24} sm={12} lg={8}>
-            <HighlightCard
-              icon={<CalendarOutlined />}
-              label="Newest Release"
-              movie={highlights.newest}
-              detail={highlights.newest ? formatDateDDMMYYYY(highlights.newest['Release Date']) : ''}
-              isDark={isDark}
-              onSelect={openMovie}
-            />
-          </Col>
+          {highlightCards.map((card) => (
+            <Col xs={24} sm={12} lg={6} key={card.label}>
+              <HighlightCard {...card} onSelect={openMovie} />
+            </Col>
+          ))}
         </Row>
       </DashboardSection>
 
@@ -368,10 +321,10 @@ const Dashboard: React.FC = () => {
                 Recent Releases
               </Text>
               {/* A plain list (antd List is deprecated in v6, B49). Each <li> keeps its list-item role;
-                  the clickable control is a real button inside it. A catalogue with no parseable
-                  Release Date gets here with nothing to list. */}
+                  the clickable control is a real button inside it. A catalogue with no released, dated
+                  movie (no parseable Release Date, or only future ones) gets here with nothing to list. */}
               {recentMovies.length === 0 ? (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No dated releases" />
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No released movies yet" />
               ) : (
                 <ul className="plain-list" aria-label="Recent releases">
                   {recentMovies.map((movie) => {
