@@ -1,482 +1,175 @@
-# IDEAS — Batch G · Movies page + filtering
-
-Scope: `BUG_BACKLOG.md` §6 Batch G. Rows 24 (`src/pages/Movies.tsx`), 30 (`FiltersDrawer.tsx`),
-31 (`ActiveFilters.tsx`), 32 (`RangeSlider.tsx`), 54 (`utils/filterChips.ts`), 55
-(`utils/filterSpans.ts`), 74 (`utils/search.ts`); 762 lines in all. All are CR/SR/Fix ☑
-(B117–B123, `fix-movies-filtering-review`). Explored 2026-12-03, reviewed 2026-12-10 (table
-below; three changes proposed, nothing implemented). Idea numbers are unchanged from the first pass (other sections point
-at them), so the gaps are the removed ideas. **(verify)** = from reading the code, not measured.
-
-Related ideas already logged elsewhere (not repeated): filters in the URL / shareable views
-(Batch E P2.1, ✅ `filters-in-url`; saved views are bookmarks of those URLs), external sort hand-off (H P2.1), bulk selection (Batch A
-`catalogue-maintenance-ops`). `useDeferredValue` (E P3.4) was dropped on review 2026-12-09.
-
-```
- toolbar: [Search……]  [Filters•] [Table|Grid] [Export CSV] [Download file] [Add Movie]
- chips:   Genre: Drama ✕  Year: 2010–2015 ✕  … Clear all
-                │
- filters ──▶ Movies.tsx inline predicate (search · lang · genre(any) · director · 4 ranges)
-                │                       ▲
- FiltersDrawer: 3 multi-selects + 4 RangeSliders (revenue: linear $min…$max)
- adding a filter touches: FilterState · DEFAULT_FILTERS · sanitizeFilters · drawer ·
-                          filterChips · isFiltersActive · Movies predicate · filterUrl · e2e helpers
-```
-
----
-
-## Review 2026-12-10: which Batch G ideas stay
-
-Checked against the code as of 0.18.0 and the real CSV (1,989 rows). Same frame as the Batch D–F
-reviews: one user, server on the same machine, a TMDB-sourced catalogue of ~2k rows.
-
-**Proposed 2026-12-10** as three OpenSpec changes. `movies-filter-facets` lands first; the other two touch the same files (`Movies.tsx`, `FiltersDrawer.tsx`) and follow it in either order:
-
-| Change | Ideas |
-|---|---|
-| `movies-filter-facets` (✅ archived 2026-12-10) | P1.2, P2.1, P2.2, P2.3, P2.4, P2.5 (the pure predicate first, then the facet table, then the facets on it) |
-| `movies-search-feedback` (✅ archived 2026-12-10) | P1.1, P1.3 |
-| `movies-revenue-and-view` (✅ archived 2026-12-10) | P1.4, P2.7, plus the riders P2.8 (copy) and P3.7 (dot colour) |
-
-| Idea | Verdict | Why |
-|---|---|---|
-| P1.1 Multi-word search | **kept, confirmed** | `matchesSearch` does one `includes` of the whole folded term, so "nolan 2010" matches nothing. Decided 2026-12-10: each token stays a substring (as today, so "2010" still hits `Release Year`), all tokens must match; quoted phrases stay one token. |
-| P1.2 Pure `filterMovies` + unit tests | **kept** | The predicate is ~50 inline lines in `Movies.tsx`; the bucket ↔ filter rule is only proven by canvas clicks in e2e. Also the base P2.1/P2.4/P2.5 build on, and `tests/helpers.ts` can reuse it. |
-| P1.3 Result count | **kept, trimmed** | Half exists: the table's pagination says "1–10 of 42 movies" (and the grid's, from `sm` up only). Missing: phones, a live announcement, and the count while the drawer covers the list. Kept: a polite always-mounted status ("42 of 1,989 movies") + "Show 42 movies" on the drawer's Done button. |
-| P1.4 Revenue slider on a log scale | **kept, confirmed** | Real CSV: 919 films with revenue, $10 … $2.92B, median $129M. 53 % of them sit in the first 5 % of the linear track, and the whole $10M–$100M band (280 films) is ~3 % of it, a step or two. |
-| P2.1 Facet table | **kept, scoped** | Decided 2026-12-10: only as the first step of the facets change; it is what makes four new facets cheap. Today a filter touches ~9 places (diagram). |
-| P2.2 More facets | **kept, all four** | Decided 2026-12-10: Actor (3,980 names), Country (42), Company (1,525), Keywords (4,559; filled on 1,276 of 1,989 rows) via `splitNames()` and antd's virtual Select with label search. |
-| P2.3 Counts in options | **kept, trimmed** | One pass per facet against the other filters is cheap at ~2k rows; with 4k-option lists the counts are what keeps choosing from being trial and error. Show counts, sort nothing by them; zero-count options disabled unless selected. |
-| P2.4 "Match all" | **kept** | "Action and Comedy" / "both these actors" is impossible today. One Any/All toggle per multi-valued facet, a URL parameter, chip text says which. |
-| P2.5 Data-quality filter | **kept, trimmed** | Real CSV: 30 rows without a poster, 92 without runtime, 303 unrated, 16 without a release date; pairs with bulk Refresh from TMDB. Dropped "duplicate id" (Batch A found 0 and dropped that idea) and "missing revenue": 1,069 rows (54 %) lack it because TMDB has none, so a refresh doesn't fix it. |
-| P2.6 Helpful empty results | **removed** | Both views already say "No movies match your filters", and the chips with one-click removal sit right above the list. The "remove this filter → 12 movies" hint isn't worth its code. |
-| P2.7 Remember view and page size | **kept** | `view` and both `pageSize`s are component state, so leaving Movies resets them. Small: `localStorage`, written only on change (the theme rule). |
-| P2.8 Dashboard "compare" | **kept as a copy fix** | Decided 2026-12-10: no compare feature; reword the CTA ("Search and filter every movie"). One line, rides along with another change. |
-| P2.9 Exact numbers for ranges | **removed** | Sliders take arrow-key steps, and exact bounds can be typed in the address (`year=1994-1999`) since `filters-in-url`. The log revenue scale (P1.4) fixes the one slider that couldn't be aimed. |
-| P3.1 Field-scoped search syntax | **removed** | A second filter UI inside the search box for one user who has the drawer, chips and editable URLs. |
-| P3.2 Quick filter presets | **removed** | Bookmarks of filtered URLs already are presets. |
-| P3.3 Highlight matches | **removed** | Cosmetic; with multi-word search the fields that matched are usually visible in the row anyway. |
-| P3.4 Typo tolerance | **removed** | Accent folding covers the common miss; fuzzy fallback on 2k rows adds surprise matches for little gain. |
-| P3.5 Undo "Clear all" | **removed** | Rare, and a drill-down is one Back + click away. |
-| P3.6 Lazy-load Add Movie / drawer on Movies | **removed** | The Movies route costs 162 kB of its 200 kB gzip budget (`check:bundle`, 2026-12-10), and the server is local, so the saving buys no felt speed. |
-| P3.7 Filter dot colour | **kept, rider** | Still a hardcoded `#38bdf8` (~2:1 on light) while `src/theme/tokens.ts` exists; take the accent token. One line, rides along. |
-
----
-
-## P1 — worth doing next
-
-### P1.1 Multi-word search
-*✅ Done: `movies-search-feedback`, archived 2026-12-10.*
-`matchesSearch` checks whether the **whole term** is a substring of the joined fields. So
-"nolan 2010", "tom hanks drama" or "hindi 1995" match nothing, though each word matches a
-different field of the same film. That is how most people type into a search box.
-- Split the folded term on whitespace and require **every** token to be a substring of the
-  haystack (AND; decided 2026-12-10: partial words per token, as today). Keep quoted phrases
-  (`"star wars"`) as one token. The field separator already stops a single token from spanning
-  two fields.
-- Shared with the e2e `searchMatchCount`, so the expectations follow automatically. Unit-test the
-  tokenizer (quotes, extra spaces, an unclosed quote).
-
-### P1.2 Pure `filterMovies(movies, filters)` + unit tests
-*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
-The filter predicate lives inline in `Movies.tsx`. The project's core consistency rule
-(bucket ↔ filter: a chart bar's count must equal the list its drill-down opens) is only tested
-by clicking canvas pixels in e2e.
-- Move the predicate to `src/utils/filterMovies.ts`. Then unit-test, for every bucketed chart
-  and the 0 = unknown rules, that `countIntoBuckets(...)[i] ===
-  filterMovies(movies, { voteRange: bucketToRange(b) }).length`. These are cheap, exhaustive and
-  deterministic, while the canvas e2e tests remain as a thin smoke layer.
-- `tests/helpers.ts` can reuse it, like `matchesSearch`. First step of the facets change (P2.1).
-
-### P1.3 Announce and show the result count
-*✅ Done: `movies-search-feedback`, archived 2026-12-10.*
-The table's pagination already says "1–10 of 42 movies" (the grid's only from `sm` up), but
-phones see no count, nothing is announced, and the drawer hides the list while you filter.
-- Show "42 of 1,989 movies" in the chips row, inside a polite live region that stays mounted (the
-  TopBar status pattern), updated with the *debounced* result.
-- The same number goes on the drawer's Done button: "Show 42 movies". The drawer covers the list
-  (full-width on phones), so today you filter blind.
-
-### P1.4 Revenue slider on a log scale
-*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
-**Confirmed 2026-12-10** on the real CSV: 919 films with revenue from $10 to $2.92B (median
-$129M); 53 % sit in the first 5 % of the linear track, and $10M–$100M (280 films) is about 3 % of
-it, so the `niceStep(span/100)` track can't aim at it.
-- Map the slider position logarithmically (handles move in decades: $1M, $10M, $100M, $1B),
-  convert at commit, and keep `RangeSlider`'s exact-bound logic. Chips and the URL keep the real
-  dollar bounds (`formatRevenue`).
-- A $10 outlier would stretch the low end: start the log track at a floor (e.g. $1M or the 1st
-  percentile) with everything below it reachable at the leftmost position.
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 One facet table drives every filter
-*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
-Adding one filter today means editing about nine places (see diagram). Declare the facets once:
-```
-FACETS = [
-  { key: 'languages', field: 'Language', multi: false, label: 'Language', display: getLanguageName },
-  { key: 'genres',    field: 'Genres',   multi: true,  label: 'Genre', match: 'any' | 'all' },
-  { key: 'directors', field: 'Director', multi: false, label: 'Director' },
-  …
-]
-```
-The drawer selects, chips, `isFiltersActive`, `sanitizeFilters`, the predicate (P1.2) and URL
-encoding (today the hand-written `LIST_PARAMS`/`RANGE_PARAMS` in `src/utils/filterUrl.ts`) are
-all generated from it. Decided 2026-12-10: built as the first step of the facets change, before
-P2.2–P2.5, which then become one entry each. Existing URL parameter names (`lang`, `genre`,
-`director`) must not change: bookmarks use them.
-
-### P2.2 More facets: actor, country, company, keywords
-*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
-Today the drawer offers Language / Genre / Director only. Decided 2026-12-10: add all four
-comma-joined fields, `Actors/Actresses` (3,980 names), `Production Country` (42),
-`Production Company` (1,525) and `Keywords/Tags` (4,559; filled on 1,276 of 1,989 rows), each
-split with `splitNames()`. Large option lists stay usable with antd's virtual Select plus label
-search (already used for Language). Check the Movies route budget (`check:bundle`) after: the
-option lists are data, not code, so it should not move.
-
-### P2.3 Counts in filter options; dead options disabled
-*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
-"Drama (40)": facet counts computed against the *other* active filters, so the user sees what
-each choice would return, and 0-result options are greyed out (still removable if selected). It
-is cheap (one pass per facet over ~2k rows) and is the main thing that makes faceted filtering
-feel helpful rather than trial-and-error, more so with 4k-option actor/keyword lists. Options
-stay alphabetical.
-
-### P2.4 "Match all" for multi-valued facets
-*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
-Genres match *any* selected value. "Action **and** Comedy" is impossible. Add an Any/All toggle
-per multi-valued facet (genres, actors, keywords, countries, companies: "films with *both* these
-actors"). The chip text says which ("Genre: all of Action, Comedy"), and the URL carries it (a new
-parameter per facet, absent = any, so old bookmarks keep their meaning).
-
-### P2.5 A data-quality filter
-*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
-"Missing: poster / director / runtime / rating / release date" (real CSV: 30 / 0 / 92 / 303 / 16
-rows). It answers "what needs fixing?" in the app, and pairs with `Refresh from TMDB` (select the
-filtered rows → refresh). The 0 = unknown rules (`movieNumbers`) already define "missing" for
-each field. Missing revenue (1,069 rows) is left out: TMDB has no figure for them, so a refresh
-can't fix it. Duplicate ids were dropped with Batch A P1.4 (none in the CSV).
-
-### P2.7 Remember view and page size
-*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
-Table/Grid resets to Table on every visit (phones: Grid), and both page sizes reset too
-(component state in `Movies.tsx`, `MovieTable`, `MovieCardGrid`). Persist an explicit choice
-(`localStorage`, written only on change, try/catch-wrapped, like the theme rule). The breakpoint
-default still applies until the user picks.
-
-### P2.8 The Dashboard promises "compare"
-*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
-The Dashboard CTA says "Search, filter, and **compare** every movie", but there is no compare
-feature. Decided 2026-12-10: fix the copy ("Search and filter every movie"); no compare feature.
-A one-line rider on another change.
-
----
-
-## P3 — nice to have / speculative
-
-### P3.7 Filter dot colour
-*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
-The Filters badge dot is hardcoded `#38bdf8` (about 2:1 against the light background; non-text
-contrast asks 3:1). The accessible name already carries "active", so this is cosmetic. Take the
-accent from `src/theme/tokens.ts` (`THEME[...].accentText`, 4.5:1+ on both themes). A one-line
-rider on another change.
-
-## Open questions (Batch G)
-- ~~P1.1: partial words per token, or whole words only?~~ Settled 2026-12-10: partial (substring
-  per token, as today).
-- ~~P2.1: worth the refactor now, or only when the next filter is added?~~ Settled 2026-12-10:
-  as the first step of the facets change.
-- ~~P2.8: build compare, or just fix the Dashboard copy?~~ Settled 2026-12-10: fix the copy.
-- ~~P1.4: where should the log track start (a fixed $1M floor, or the data's 1st percentile)?~~
-  Settled 2026-12-10 in `movies-revenue-and-view`: a fixed $1M floor (stable decade marks; the
-  percentile moves with every import).
-
----
----
-
-# IDEAS — Batch H · Movies views + mutations + export
-
-Scope: `BUG_BACKLOG.md` §6 Batch H. Rows 26 (`AddMovieModal.tsx`), 27 (`MovieDrawer.tsx`), 28
-(`MovieTable.tsx`), 29 (`MovieCardGrid.tsx`), 52 (`utils/exportCsv.ts`); 859 lines. All are
-CR/SR/Fix ☑ (B124–B130 + B14/B17/B19/B21/B24/B30/B31/B37, `fix-movies-views-review`). Explored
-2026-12-03; nothing implemented. **(verify)** = from reading the code.
-
-Already logged elsewhere (not repeated): undo delete + backups (Batch A `catalogue-safety-net`),
-refresh / bulk actions / multi-import (A `catalogue-maintenance-ops`), person candidates +
-poster sizes incl. the drawer preview (A P3.10, `tmdb-search-and-images`), live updates (A `live-catalogue-updates`), compare
-(G P2.8), result count (G P1.3).
-
-```
- Movies ─┬─ MovieTable    13 columns (fixed set, 5 hidden by breakpoint) · column sorters · own sort state
-         ├─ MovieCardGrid sort Select (9 keys, its own comparators)      · own sort state
-         │       └─ both: onDisplayedChange → displayedRef → exportCsv (all columns, BOM, LF)
-         ├─ MovieDrawer   poster · language/runtime/release · Descriptions (ID, genres, director,
-         │                cast, company, country, vote, popularity) · Delete (Popconfirm)
-         │                ✗ never shows: Box Office Revenue, Budget, Keywords/Tags, extra columns
-         └─ AddMovieModal name · actor · year → results (title, year, language) → Import
-```
-
----
-
-## P1 — worth doing next
-
-### P1.1 The drawer hides data the catalogue has
-`MovieDrawer` never shows **Box Office Revenue**, **Budget**, **Keywords/Tags** or any extra
-column the user's CSV carries, though the Stats Box Office tab is built on revenue and budget.
-It also has no way out to TMDB.
-- Add Revenue and Budget (formatted per movie; `≤ 0` = "Unknown", per CLAUDE.md's
-  single-movie rule, *not* `formatRevenue`'s `$0`), and "Profit / ROI" when both are known.
-- Show Keywords as tags (after Batch A `import-keywords-parity`), and the extra columns under
-  "Other fields", generically, so a user-added "Notes" column is visible.
-- Add an "Open on TMDB" link (`https://www.themoviedb.org/movie/<id>`, `rel="noopener"`; a
-  navigation, so no CSP change) when the id is numeric.
-
-### P1.2 Unknown values always sort last
-Both views sort with `parseFloat(...) || 0`, so unrated (0), unknown runtime (0), blank year
-and blank release date sort as the *smallest* values. "Rating (Low–High)" / ascending Vote Avg
-opens with every unrated film, and ascending Year with undated rows. That contradicts the
-project's own "0 / blank = unknown" rule, which charts and filters already follow.
-- One `compareKnownFirst(a, b, dir)` helper: unknowns go to the end in **both** directions,
-  known values are compared normally. It applies to Vote, Runtime, Year, Release Date, ID (and
-  Revenue/Budget once those are columns). Unit-test it.
-
-### P1.3 Accessibility gaps in Add Movie and the drawer (verify)
-- The **Movie name** and **Actor** inputs have only placeholders as labels (the Year input has an
-  `aria-label`). Give all three visible or `aria-label` names, and make the error `Alert`
-  reachable via `aria-describedby`.
-- A successful import only swaps a button for an "Added" tag. Announce "Imported <title>" in a
-  polite live region; announce search results too ("12 results").
-- The drawer's popularity value is hardcoded `#fb923c` on both themes (about 2.4:1 on light).
-  The title colour hardcodes `#fff` / `#1e1e3f` instead of `var(--text-primary)`. Move both to
-  tokens (Batch D P2.3).
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 One sort model for table and grid, kept across navigation
-The table's column sorters and the grid's `sortMovies` are two copies of the comparator logic
-with separate state. Switching views loses the sort, and going to Stats and back resets sort and
-page.
-- A shared `MOVIE_SORTS` table (key → comparator, with P1.2's unknowns-last) used by both views.
-  One `{ key, dir }` state lifted into `Movies.tsx`, persisted in sessionStorage next to the
-  filters (and in the URL next to them: `src/utils/filterUrl.ts`, Batch E P2.1, ✅ `filters-in-url`). Export then simply follows it.
-
-### P2.2 Drawer fields drill down
-Director, each genre tag, each actor, the company and the country become links/buttons. They
-open `/movies` filtered (via `useDrillDown`; an actor uses search until Batch G P2.2 adds an
-actor facet). "More by this director" is the most natural next click from a movie's details,
-and it works from the Dashboard drawer too.
-
-### P2.3 Browse inside the drawer
-Previous/Next buttons (and ←/→ keys) step through the **displayed** order (`displayedRef`
-already holds it), so the user can read details film by film without closing and reopening.
-Show "12 of 42" in the header.
-
-### P2.4 A URL per movie
-`/movies/:id` (or `?movie=<id>`) opens the drawer. Back closes it, the link can be shared, and
-table rows / grid cards can be real links (middle-click / Ctrl-click opens a new tab). The
-drawer's existing `currentId` logic already keys on the id. An unknown id gives a "Movie not
-found" notice.
-
-### P2.5 Better TMDB search results and direct import
-- Results show only title · year · language. Remakes and same-name films are hard to tell apart.
-  Add TMDB's overview (two lines), vote average and original title from the search payload the
-  server already receives.
-- Paste a TMDB URL/id (`themoviedb.org/movie/603-…`) or an IMDb URL/`tt…` id into the name
-  box → a direct single-result lookup (`/movie/{id}`, or `/find/{imdb}?external_source=imdb_id`
-  on the server).
-- After an import, the "Added" tag becomes "Added · View", which opens the new movie's drawer.
-
-### P2.6 Column chooser and more columns
-The table has a fixed 13 columns. Five disappear by breakpoint with no way back, and Budget,
-Revenue, Vote Count, Popularity and Keywords can't be shown at all. Add a "Columns" menu
-(checkbox list, persisted in localStorage, explicit choice only). The breakpoint rules then only
-set the defaults. Export can optionally write "visible columns only".
-
----
-
-## P3 — nice to have / speculative
-
-### P3.1 Edit a movie in the app
-An "Edit" mode in the drawer for fixing typos, filling a missing director, or adding notes to an
-extra column. It needs a server `PATCH /api/movies/:id` (queued rewrite + backup, from Batch A's
-store and safety net) and the same formula escaping. It's the missing CRUD letter. Scope it to
-plain text fields first.
-
-### P3.2 Export options
-Choose all columns or visible columns only (P2.6), filtered rows or the whole catalogue, and
-CSV, TSV (copy to clipboard for pasting into a sheet) or JSON. Add the date to the filename
-(`movies-filtered-42-2026-12-03.csv`). Optionally offer a **Letterboxd-compatible** CSV
-(`Title, Year, tmdbID`) to move a list into Letterboxd (Batch B's matching import idea was removed on review 2026-12-08).
-- "Export for spreadsheets" (today's: formula guard, BOM) vs "Export raw data" (no `'` guard, no
-  BOM). The guard is right for Excel/Sheets, but pandas, scripts and other apps read the
-  apostrophe as part of the value ("'-Ism"). The stored file keeps the guard either way.
-
-### P3.3 Possible-duplicate warning on import
-The duplicate check is by `Movie ID` only. A hand-added row (no TMDB id, or a different one)
-with the same title and year slips through. Before importing, warn "You already have
-'Heat (1995)', import anyway?" when the folded title + year matches.
-
-### P3.4 Natural title sorting
-Ignore leading articles ("The", "A", "An") when sorting by name, and use
-`Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })`, so "Rocky 2" sorts before
-"Rocky 10" and accents don't split groups.
-
-### P3.5 Shared glass-drawer styles
-`MovieDrawer` and `FiltersDrawer` repeat the same header/body/mask background objects keyed on
-`isDark`. Extract `glassDrawerStyles()` built on CSS variables, the way `getCardStyle()` did for
-cards.
-
-## Open questions (Batch H)
-- P1.1: show Profit/ROI in the drawer, or keep money facts raw?
-- P2.4: path (`/movies/:id`) or query (`?movie=`) for the movie URL?
-- P3.1: is in-app editing wanted, or should the CSV stay edited by hand / tools only?
-
----
----
-
 # IDEAS — Batch I1 · Stats page, TopNExplorer, ChartBlock, Overview/Explore tabs
 
 Scope: `BUG_BACKLOG.md` §6 Batch I1. Rows 25 (`pages/Stats.tsx`), 36 (`TopNExplorer.tsx`),
 37 (`StatsTabs/ChartBlock.tsx`), 38 (`StatsTabs/OverviewTab.tsx`), 43 (`StatsTabs/ExploreTab.tsx`);
 708 lines. All are CR/SR/Fix ☑ (B131–B135 + B4/B13/B24/B25/B34, `fix-stats-review`). Explored
-2026-12-03; nothing implemented. **(verify)** = from reading the code.
+2026-12-03, reviewed 2026-12-11 (table below); nothing implemented. **(verify)** = from reading
+the code. Idea numbers are kept from the first pass (other sections point at them), so the gaps
+are the removed ideas, and two ideas sit under a new priority with their old number.
 
-Already logged elsewhere (not repeated): filters/scope in the URL (Batch E P2.1, ✅ `filters-in-url`: Movies filters only; Stats' year scope is P2.4 below), future release
-dates (F P1.2), hardcoded accent hex on the light theme
-(F P1.1, D P2.3), Movies drawer browsing (H P2.3).
+Already logged elsewhere (not repeated): filters in the Movies address (Batch E P2.1, ✅
+`filters-in-url`), future release dates (F P1.2), hardcoded accent hex on the light theme
+(F P1.1, D P2.3), Movies drawer browsing (H P2.3, ✅ `movie-drawer-navigation`), the page heading
+outline (O P1.1: `PageTitle` h1, `ChartBlock` titles one level below their section).
 
 ```
- Stats ── PageTitle (h3) ── Release Year Range (global scope, not in URL, lost on navigation)
+ Stats ── PageTitle (h3) ── Release Year Range (not in the URL: lost on reload and on Back)
    │                            └─ scopedMovies ─▶ every tab · DrilldownScopeProvider(yearRange)
-   └─ Tabs ?tab= ─┬─ Overview  4 MetricGroupCards (count-up animation) · Language bar · Year line
+   └─ Tabs ?tab= ─┬─ Overview  4 MetricGroupCards (count-up from 0) · Language bar · Year line
                   ├─ People / Ratings / Runtime / BoxOffice   (Batch I2)
-                  └─ Explore   Genre bar (top 20) · Year×Genre heatmap (no click) · TopNExplorer
-   ChartBlock = card + h5 title + PNG download (canvas only; no data, no text alternative)
+                  └─ Explore   Genre bar (top 20) · Decade×Genre heatmap (no click) · TopNExplorer
+   ChartBlock = card + h5 title + PNG download; canvas is role="img" named by the title (B228)
 ```
+
+## Review 2026-12-11: which Batch I1 ideas stay
+
+Checked against the code as of 0.20.0 (`Stats.tsx`, `TopNExplorer.tsx`, `ChartBlock.tsx`,
+`OverviewTab.tsx`, `ExploreTab.tsx`, `DrilldownContext.tsx`, `MatrixChart.tsx`). Same frame as
+the Batch D–H reviews: one user, server on the same machine, a TMDB-sourced catalogue of ~2k rows.
+
+**Proposed 2026-12-11** as four OpenSpec changes; all four implemented, tested and **archived 2026-12-11**. `stats-scope-in-address` and `stats-chart-data` are
+independent; `stats-overview-honest` follows `stats-explore-tab` (the Stats drawer host):
+
+| Change | Ideas |
+|---|---|
+| `stats-scope-in-address` | P2.4, P1.2 (drill-down rule settled: an inexpressible click shows an alert) |
+| `stats-explore-tab` | P1.4, P2.1, P2.3 |
+| `stats-overview-honest` | P1.3, P2.5 (heading part stays with O P1.1) |
+| `stats-chart-data` | P1.1 (with Batch J P1.1's keyboard drill-down, Stats part), P3.1 |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Charts have no text alternative | **kept, trimmed** | Done since: every canvas is `role="img"` named by its card title (B228). Still open: exact values need hovering one element at a time, and a screen reader hears only the title. The data table (and its CSV) stays. |
+| P1.2 Scope Stats by the Movies filters | **kept, moved to P2** | Much easier now: the address format (`filtersFromSearch`) and the pure `filterMovies()` exist. But a same-facet drill-down can't be expressed (below), so it needs design; the year part is split out as P2.4. |
+| P1.3 Overview count-up | **kept, decided: drop it** | Decided 2026-12-11: remove the count-up, not rewrite it. It restarts from 0 on every scope change (~500 renders), a screen reader can hear a mid-count value, and the Dashboard has none. Reduced-motion part already done (0.16.0). |
+| P1.4 Top-N rows go nowhere | **kept, grown** | Still `div`s with no action and a stray " · ". New: "Most Popular" ranks import-time popularity, which Batch F ruled not comparable; "Most Recent" puts future-dated films first; values print raw strings ("7.25 / 10"). |
+| P2.1 More Top-N metrics | **kept, trimmed** | Box office, budget, profit, ROI (Top 20) and longest runtime (Top 50) already have charts on other tabs; only the metrics no tab ranks stay. No N select. |
+| P2.2 Compare two periods | **removed** | Decided 2026-12-11: touches all 6 tabs, every chart and every drill-down. With the range in the address (P2.4), two scoped Stats views can be opened side by side. |
+| P2.3 Heatmap that answers a question | **kept, trimmed** | Counts only, no click (`MatrixChart` has no click wiring), and the title says "Year" for decade columns. The genre bar `isClickable` bullet is dropped: every label is a real genre. |
+| P2.4 Year scope keeps up | **kept, promoted to P1** | The range is lost on Back: drill down from a scoped chart, press Back, and Stats remounts unscoped. `year=lo-hi` already exists in the Movies address. Decade quick picks dropped (the slider and the address cover it). |
+| P2.5 Overview cards say untrue things | **kept, grown** | "Hours/Days/Years Watched" is still there (Watched columns were dropped in Batch F). New: with no known runtime in scope, the Runtime card shows "0 mins" instead of "—". Heading bullet folded into O P1.1. |
+| P3.1 Chart export improvements | **kept, trimmed** | A PNG with no title or scope is ambiguous once saved. "Copy image" and SVG dropped. |
+| P3.2 Fullscreen chart | **removed** | 20 genre bars fit their 420 px card; P1.1's table gives exact values without a modal. |
+| P3.3 Print / PDF | **removed** | Needs a `@media print` exception or a print route; PNG export (P3.1) covers sharing a chart. |
+| P3.4 Lazy tab panes | **removed** | Measured with `check:bundle` (0.20.0): the whole Stats route chunk is 7.8 kB gzip; splitting six tabs saves a few kB at the cost of a loading state per tab. |
 
 ---
 
 ## P1 — worth doing next
 
-### P1.1 Charts have no text alternative
-Every chart is a `<canvas>` with nothing a screen reader can read, and no way to see exact
-numbers except hovering one element at a time. `ChartBlock` is the one place to fix this for
-all 6 tabs (and the Dashboard, if it adopts it).
+### P1.1 Charts have no readable data ✅ Done (`stats-chart-data`)
+Every chart is a `<canvas>` named by its card title (B228), so a screen reader hears "Movies by
+Language, image" and nothing else, and exact numbers need hovering one element at a time.
+`ChartBlock` is the one place to fix this for all 6 tabs (Dashboard's `MiniChartCard` could adopt
+it later).
 - A "Show data" toggle per `ChartBlock` that renders the chart's `labels × datasets` as a real
-  `<table>` (caption = chart title), visually hidden by default but reachable, or shown on
-  demand. Wrappers expose their `ChartData` via a small context or a `data` prop on
-  `ChartBlock`, so no tab hand-builds tables.
-- The same data drives a "Download CSV" next to the PNG button (sanitized via `csvEscape.ts`).
-- Give the canvas `role="img"` + `aria-label` "<title>: N items, highest <label> (<value>)".
+  `<table>` (caption = chart title). The wrappers already read `ChartTitleContext`; a sibling
+  context lets each wrapper report its `ChartData` up to the block, so no tab hand-builds tables.
+  Matrix data (`{ x, y, v }`) becomes a decade × genre table.
+- The same data drives a "Download CSV" next to the PNG button (`escapeCsvField` /
+  `sanitizeCsvValue` from `csvEscape.ts`).
+- Rows of clickable charts can carry the drill-down as a button, the keyboard route Batch J P1.1
+  ("Drill-downs are mouse-only") asks for.
 
-### P1.2 Scope the Stats page by the Movies filters
-Stats can only be narrowed by release year. The Movies page already has a full `FilterState`
-(language, genre, director, vote, runtime, revenue, search). An "Analyse these 42 movies"
-button on Movies opens `/stats` scoped to exactly that set, with a removable "Scoped: 42
-movies (Drama, 1990–1999)" chip and the year slider applied inside it. Drill-downs from a
-scoped Stats page then carry the full scope (extend `DrilldownScopeProvider` from `yearRange`
-to a `FilterState`, intersecting as it does for years today). This turns Stats from
-"the whole catalogue" into "any slice I can filter".
+### P1.3 Drop the Overview count-up ✅ Done (`stats-overview-honest`)
+*◐ Reduced-motion part done in 0.16.0 (`reduced-motion`). Decided 2026-12-11: remove the
+animation rather than rewrite it.*
+On every scope change the five counters reset to 0 and count up via `setInterval` every 10–20 ms:
+up to ~100 `setCounts` renders per counter, values a screen reader can catch mid-count, and every
+number restarting from 0 when the year slider moves one year.
+- Show the computed values directly (what reduced motion shows today). This deletes the
+  intervals, `prevTargetsRef`, `StatsCounters` (types/movie.ts, used only here) and the
+  StrictMode ref-gating gotcha CLAUDE.md documents for this file; the "Reduced motion" e2e test
+  for Overview becomes the normal case.
 
-### P1.3 The Overview count-up animation costs more than it gives (verify)
-*◐ Partly done in 0.16.0 (`reduced-motion`): under reduced motion the count-up is skipped and the
-final values show from the first paint. Still open: animating from the previous value with one
-`requestAnimationFrame` loop, and the final value in the accessible text with motion on.*
-On every scope change the five counters reset to 0 and count up via `setInterval` every
-10–20 ms. That's up to ~100 `setCounts` renders per counter (~500 renders for the whole
-Overview tab). A screen reader that reads mid-animation hears wrong values. `prefers-reduced-motion`
-is ignored. Moving the year slider by one year restarts every number from 0.
-- Animate from the *previous* value to the new one with one `requestAnimationFrame` loop
-  (one state update per frame for all five), skip it entirely under reduced motion, and put
-  the final value in the accessible text from the first frame (`aria-label` / visually hidden).
-  It also removes the StrictMode ref-gating gotcha CLAUDE.md documents for this file.
-
-### P1.4 TopNExplorer rows go nowhere
+### P1.4 TopNExplorer rows go nowhere, and two metrics mislead ✅ Done (`stats-explore-tab`)
 The Top 10 list shows films but clicking one does nothing, unlike every chart on the page.
-- Make each row a button that opens the movie's drawer (lazy `MovieDrawer`, as on the
-  Dashboard) or `/movies` filtered to it (after Batch H P2.4: `/movies/:id`).
-- Render it as an `<ol>` (`listitem`s, rank implied), not stacked `div`s (verify how it reads
-  today). Blank Director/Genres currently leave a stray " · ".
+- Each row's name opens the movie's drawer in place (lazy `MovieDrawer` via `retryableLazy` +
+  `ChunkErrorBoundary`, as on the Dashboard; its drill-down tags already work there).
+- Render it as an `<ol>` (rank implied, `listitem`s), not stacked `div`s; blank Director/Genres
+  leave a stray " · " (join only the non-blank parts).
+- "Most Popular" ranks `Popularity`, which TMDB records at import time, so an old import and a
+  new one aren't comparable (Batch F replaced it with vote count for the same reason). Replace it
+  with "Most Voted" (`voteCount`).
+- "Most Recent" puts announced (future-dated) films first; rank only released ones
+  (`isReleased(movie, today)`, as the Dashboard does).
+- Values print the stored strings ("7.25 / 10", "142 mins"): format them from `movieNumbers()`
+  like the drawer (vote to 1 decimal).
+
+### P2.4 Year scope survives Back, reload and sharing ✅ Done (`stats-scope-in-address`)
+*Promoted from P2 on review 2026-12-11.*
+The Release Year Range is component state only. Drill down from a scoped chart, press Back, and
+Stats remounts with the full span; a reload or a shared `/stats?tab=ratings` link loses it too.
+- Keep it in the address as `year=lo-hi` next to `?tab=` (the same parameter and parser as the
+  Movies address, `filtersFromSearch`), written with `replace` on commit like `?tab=`, clamped to
+  the data on read (`clampRange(…, true)`, as today); a full-span range writes nothing.
+- The movie count beside the range becomes a link: "· 312 movies" → `/movies?year=1990-1999`.
+- Session restore (like the Movies filters) is optional: with Back and reload covered by the
+  address, a bare `/stats` starting unscoped is fine.
 
 ---
 
 ## P2 — clear value, more design needed
 
-### P2.1 More Top-N metrics and a chosen N
-Five metrics today. Natural additions from data already on disk: Lowest Rated (same
-`ratingPool`), Most Votes, Shortest Runtime, Highest Box Office, Biggest Budget, Best ROI
-(revenue / budget, both > 0), Biggest Flop. A metric table (`{ key, label, value(m), known(m),
-format, pool }`) replaces the `switch` and the `DATE_METRICS` special case. Add an N select
-(10 / 25 / 50) and remember the metric (sessionStorage, like filters).
+### P1.2 Scope the Stats page by the Movies filters ✅ Done (`stats-scope-in-address`)
+*Moved to P2 on review 2026-12-11; the year part is P2.4.*
+Stats can only be narrowed by release year. An "Analyse these 42 movies" button on Movies would
+open `/stats?<the same filter parameters>` (`filtersToSearch`), Stats would scope with
+`filterMovies()` and show the scope as removable chips (`buildFilterChips`), and the year slider
+would apply inside it. The address makes it a snapshot (this settles the open question).
+- Design needed: drill-downs from a scoped page must intersect, and `FilterState` can't express
+  every intersection. Scoped to `genre=Drama&genre=Horror` (any), a click on "Comedy" means
+  (Drama or Horror) and Comedy: one facet, two modes. Options: disable drill-downs on a facet the
+  scope already filters, switch that facet to "all" only when the scope has one value, or let
+  the drill-down carry a separate scope parameter.
 
-### P2.2 Compare two periods
-A "Compare" mode on the year scope: range A vs range B (e.g. 1990s vs 2010s). Overview cards
-show both values with the difference (▲ +12 min average runtime); bar charts get two datasets
-(`BarChart` already supports multi-series and shows a legend then). Ratings/Runtime tabs
-benefit most. Drill-downs use the range of the clicked dataset.
+### P2.1 More Top-N metrics ✅ Done (`stats-explore-tab`)
+Five metrics today, one of them misleading (P1.4). Add only what no other tab ranks: Most Voted
+(P1.4), Lowest Rated (same `ratingPool`), Shortest Runtime. Box office, budget, profit, ROI and
+longest runtime already have Top 20/50 charts on the Box Office and Runtime tabs. A metric table
+(`{ key, label, value(m), format, pool }`) replaces the `switch` and the `DATE_METRICS` special
+case; remember the metric for the session.
 
-### P2.3 A heatmap that answers a question
-The Year × Genre heatmap shows absolute counts, so recent decades (most films) dominate and the
-interesting shift ("Westerns fade, Sci-Fi rises") is hard to see. Its cells can't be clicked.
+### P2.3 A heatmap that answers a question ✅ Done (`stats-explore-tab`)
+The Decade × Genre heatmap shows absolute counts, so recent decades (most films) dominate and the
+interesting shift ("Westerns fade, Sci-Fi rises") is hard to see. Its cells can't be clicked, and
+its title says "Year × Genre" although the columns are decades.
 - A toggle: Count / Share of decade (% of that decade's films) / Share of genre.
-- Clicking a cell drills down to genre + decade (`{ genres: [g], yearRange: [d, d+9] }`), which
-  the `DrilldownScopeProvider` already intersects with the page range. CLAUDE.md marks the
-  matrix as "low value" for clicks, but genre × decade is one of the most natural slices.
-- The genre bar has no `isClickable` (all its labels are real genres, so harmless today, but it
-  is the only clickable chart without it). Pass it for consistency.
+- Clicking a cell drills down to genre + decade (`{ genres: [g], yearRange: [d, d + 9] }`),
+  which `DrilldownScopeProvider` already intersects with the page range. Needs `useClickHandlers`
+  in `MatrixChart` (CLAUDE.md lists it as having none) and an e2e that finds a cell by the
+  pointer cursor like the other charts.
+- Rename the card "Decade × Genre".
 
-### P2.4 Year scope keeps up with the user
-- Decade quick picks next to the slider (1970s, 1980s… plus "Last 10 years"), since a slider is
-  slow for exact ranges. Optional number boxes (shared with Batch G P2.9).
-- Keep the range across navigation (sessionStorage, like the Movies filters) and in the URL
-  (`?tab=ratings&years=1990-1999`) so a scoped view can be shared. Reloading `/stats?tab=…`
-  today loses the scope.
-- The movie count beside the range could be a link: "· 312 movies" → `/movies` with that year
-  range.
-
-### P2.5 Overview cards say things that aren't true
+### P2.5 Overview cards say things that aren't true ✅ Done (`stats-overview-honest`)
 - "Watch Time": "Hours / Days / Years **Watched**" assumes every catalogue film was watched.
-  The CSV is a catalogue, not a watch log. Rename to "Total runtime" (personal Watched
-  columns were dropped on review 2026-12-10, Batch F).
-- Metric cards aren't clickable: Longest/Shortest Runtime could open that film, Earliest/Latest
-  Release that year's films, Languages/Genres/Directors the matching chart tab.
-- Heading levels skip h4: page title h3 → `ChartBlock` title h5 (verified in code). Use h4 (the
-  Dashboard's `DashboardSection` already does), styled the same.
+  The CSV is a catalogue, not a watch log (Watched columns were dropped on review 2026-12-10,
+  Batch F). Rename the card "Total runtime" and the rows "Minutes / Hours / Days / Years".
+- With no known runtime in scope (all runtimes 0/blank), Average/Longest/Shortest Runtime and
+  the totals show "0 mins": pass `null` so they read "—", like Earliest/Latest Release.
+- Metric cards aren't clickable: Longest/Shortest Runtime could open that film (P1.4's drawer),
+  Earliest/Latest Release drill down to that year.
+- The h3 → h5 heading skip is O P1.1's to fix (the whole outline at once).
 
 ---
 
 ## P3 — nice to have / speculative
 
-### P3.1 Chart export improvements
-The PNG holds only the canvas: no title, no scope, no legend if it's an HTML legend. Draw the
-title and "1990–1999 · 312 movies" onto the export canvas. Add "Copy image" (Clipboard API
-`ClipboardItem`), useful for pasting into chat/docs. Optionally SVG via re-rendering offscreen.
-
-### P3.2 Fullscreen / focus mode per chart
-An expand button opens the chart in a large modal (bigger canvas, full labels, the P1.1 table
-beside it). Genre bars with 20 labels and the heatmap are cramped at `lg={12}` width.
-
-### P3.3 Print / "export tab as PDF"
-A print view of the active tab with every chart as an image and the scope in the header. Note
-the "no `@media` in `src/`" rule: a print stylesheet would need an explicit exception (or render
-a dedicated print route instead of `@media print`).
-
-### P3.4 Lazy tab panes
-All six tab components are imported into the Stats chunk up front. Antd Tabs already defers
-rendering until first activation, but the code still downloads. `React.lazy` per tab (via
-`retryableLazy`) would shrink the Stats route chunk; measure with `check:bundle` first, it may
-not be worth it.
+### P3.1 Chart export carries its title and scope ✅ Done (`stats-chart-data`)
+The PNG holds only the canvas: saved or pasted elsewhere, nothing says what it shows. Draw the
+title and the scope ("1990–1999 · 312 movies") above the chart on the export canvas
+(`ChartBlock.handleExport` already composites onto `--export-bg`).
 
 ## Open questions (Batch I1)
-- P1.2: should a Movies-scoped Stats view also follow later changes to the Movies filters, or
-  is it a snapshot when the button is pressed?
-- P2.5: rename "Watch Time", or add a real Watched column?
-- P3.3: allow one `@media print` exception, or build a print route?
+- ~~P1.2: should a Movies-scoped Stats view follow later changes to the Movies filters, or is it a
+  snapshot?~~ Settled 2026-12-11: a snapshot, carried in the address.
+- ~~P2.5: rename "Watch Time", or add a real Watched column?~~ Settled 2026-12-11: rename (no
+  Watched columns, Batch F).
+- ~~P3.3: allow one `@media print` exception, or build a print route?~~ Moot: P3.3 removed.
+- ~~P1.3: rewrite the count-up or drop it?~~ Settled 2026-12-11: drop it.
+- ~~P1.2: which drill-down rule for a facet the scope already filters (see P1.2)?~~ Settled 2026-12-11
+  in `stats-scope-in-address`: add in "all" mode or narrow to the clicked value where that is exact;
+  otherwise stay on Stats and explain in an alert.
 
 ---
 ---
@@ -489,7 +182,7 @@ B6/B13/B18, `fix-stats-tabs-review`). Explored 2026-12-03; nothing implemented.
 **(verify)** = from reading the code, not checked against the real CSV.
 
 Already logged elsewhere (not repeated): chart data tables / CSV / text alternative (Batch I1
-P1.1), Movies-filter scope and period compare (I1 P1.2, P2.2), actor / country / company facets
+P1.1), Movies-filter scope (I1 P1.2) and period compare (I1 P2.2, removed on review 2026-12-11), actor / country / company facets
 (G P2.2), a URL per movie (H P2.4).
 
 ```
@@ -530,7 +223,7 @@ Genre" and the language radar need 1. A 2-film director at 8.4 beats a 15-film d
 ### P1.3 Charts of individual films should open the film
 Top 50 Longest, Top 20 Gross / Budget / Profit / ROI and the vote scatter are lists of
 **movies**, but clicking a bar or point does nothing. They are the most natural "who is that?"
-clicks on the page. Open the movie's drawer (lazy `MovieDrawer`), or `/movies/:id` once Batch H
+clicks on the page. Open the movie's drawer (lazy `MovieDrawer`), or `/movies?movie=<id>` once Batch H
 P2.4 exists. The datasets need the `Movie ID` alongside each label (the scatter already keeps
 `pointLabels` in parallel, so the same pattern works).
 
@@ -593,7 +286,8 @@ Decade, or draw both (bar = median, dot = mean).
   9 films"), each clickable to the shared films.
 - **Career view**: pick a person → their films on a year axis with ratings (a small
   scatter/timeline), plus first/last film, average and best.
-- Actor bars become clickable once Batch G P2.2 adds the actor facet (search is the stopgap).
+- Actor bars can become clickable: the actor facet exists since Batch G P2.2 (✅ `movies-filter-facets`);
+  `PeopleTab` drills down only for directors so far.
 
 ---
 
@@ -603,7 +297,7 @@ Decade, or draw both (bar = median, dot = mean).
 Each tab computes 5–6 datasets inline in `useMemo`. Pull them into pure functions
 (`computePeopleStats(movies)`, …) returning labels + values + ids + coverage, and unit-test the
 "unknowns skipped / null not 0 / drill-down matches count" rules there instead of only in e2e
-canvas tests. Same direction as Batch G P1.2 (`filterMovies`) and Batch F P2.3
+canvas tests. Same direction as Batch G P1.2 (`filterMovies`, ✅ done) and Batch F P2.3
 (`computeDashboard`).
 
 ### P3.2 Rolling averages on yearly lines
@@ -617,7 +311,7 @@ above the trust floor) doubles as a recommendation list (Batch F P3.2).
 
 ### P3.4 Decade comparison small multiples
 One small chart per decade (rating distribution or genre mix) side by side, same axes. It shows
-change over time more clearly than one crowded chart, and pairs with I1 P2.2's period compare.
+change over time more clearly than one crowded chart, and would have paired with I1 P2.2's period compare (removed on review 2026-12-11).
 
 ## Open questions (Batch I2)
 - P1.2: switch rankings to the Bayesian average by default, or keep raw averages with a toggle?
@@ -653,7 +347,7 @@ P1.1), log axis + clickable scatter (I2 P1.3–P1.4), polar/radar → bars (I2 P
 
 ## P1 — worth doing next
 
-### P1.1 Drill-downs are mouse-only
+### P1.1 Drill-downs are mouse-only — Stats part ✅ Done (`stats-chart-data`: table row buttons); Dashboard mini charts still open
 Every chart drill-down is a canvas click. Keyboard users can't reach a single one, and nothing
 announces what is focused. It is the largest accessibility gap left on Dashboard and Stats.
 - Make clickable charts focusable (`tabIndex=0`, `role="application"` or `group` with a label).
@@ -868,7 +562,7 @@ formatting can show the previous day west of UTC (verify any place that formats 
   them via a lint rule for new code (`no-restricted-syntax` on raw `fontSize` numbers in
   `src/components`) or fold them into CSS variables with the theme tokens (D P2.3).
 - `StatsCounters` (types/movie.ts) is used only by `OverviewTab`. Move it there (or delete it
-  with I1 P1.3's animation rewrite).
+  with I1 P1.3, which drops the count-up: decided 2026-12-11).
 
 ---
 
@@ -1191,8 +885,8 @@ by file.
 
 ### P3.3 Generated filter-combination tests
 Generate random filter states over P1.3's fixture (genres × languages × ranges × search), apply
-them through the UI or via a `presetFilters` hand-off, and check the visible total against the
-pure `filterMovies()` (Batch G P1.2) plus the chip list against `buildFilterChips`. A few seeded
+them through the UI or via a `/movies?…` address, and check the visible total against the
+pure `filterMovies()` (Batch G P1.2, ✅ done) plus the chip list against `buildFilterChips`. A few seeded
 runs per CI build would find interaction bugs between filters that no hand-written test lists.
 
 ## Open questions (Batch M)
@@ -1216,7 +910,7 @@ Already logged elsewhere (not repeated): everything about `chartHelpers` (Batch 
 touch, base options), `RUNTIME_BUCKETS` → `chartBuckets.ts` and the bucket-module merge (I2
 P2.3, K P2.1), unit/Python coverage reports (L P1.4), generated CSV round-trip tests (L P1.1),
 shared Python/TS fixtures (B P2.4), lazy `AddMovieModal` / Stats tabs + a `<LazyMount>` wrapper
-(G P3.6, I1 P3.4), drawer prefetch (D P2.2), export options incl. a raw export (H P3.2).
+(G P3.6, I1 P3.4 removed on review 2026-12-11), drawer prefetch (D P2.2), export options incl. a raw export (H P3.2, removed on review 2026-12-10).
 
 ```
  Batch N = "modules that appeared after the 2026-11-20 sweep": each was found by hand
@@ -1297,7 +991,7 @@ indirectly.
 Names come from TMDB and hand edits. Bidi overrides (U+202E), zero-width characters and other
 control characters can make a title display differently from what it is (in the table, the
 export, Excel). Strip or flag them on import (`normalizeStoredValue` / `build_row`), and show a
-"contains hidden characters" badge in a future data-quality filter (Batch G P2.5). Note: never
+"contains hidden characters" option in the data-quality filter (Batch G P2.5, ✅ `movies-filter-facets`). Note: never
 strip ZWJ inside emoji sequences, and keep RTL text itself intact.
 
 ### P3.2 Bucket labels that say what they include
@@ -1354,7 +1048,7 @@ Already logged elsewhere (not repeated):
 Every page's main heading is `PageTitle` at h3, section titles are h4, and a grep of `src/` finds
 no h1 or h2 at all. Screen-reader users who jump to "heading level 1" find nothing, and the
 outline starts at level 3. Make `PageTitle` an h1 (antd `Title level={1}` with the current h3
-styling), shift sections to h2, and `ChartBlock` titles to h3 (fixing I1 P2.5's h3→h5 skip at
+styling), shift sections to h2, and `ChartBlock` titles to h3 (fixing the h3→h5 skip I1 P2.5 noted at
 the same time). e2e selects headings by role + name, not level, so tests shouldn't care (verify
 any `level:` filters).
 
@@ -4526,8 +4220,8 @@ through filter changes.
 - `useDrillDown` then just builds a URL, and Stats' scope intersection stays as it is.
 - It must keep the "Filter Persistence" suite's reset behaviour: a new tab without params still
   starts clean.
-- Saved views (was P3.3) are browser bookmarks of these URLs; Batch G P3.2's presets can be
-  links too.
+- Saved views (was P3.3) are browser bookmarks of these URLs; Batch G P3.2's presets were dropped
+  on review for that reason.
 
 ### P2.2 A parsed-numbers layer, computed once — ✅ Done
 *✅ Done: implemented in `movie-numbers-layer`, archived 2026-12-09 (0.17.0).*
@@ -4725,6 +4419,376 @@ is covered by Batch A `tmdb-search-and-images`.
   "Most Voted".
 - ~~P3.4: are personal columns in scope for this app at all?~~ Settled 2026-12-10: no (P3.4
   removed).
+
+---
+---
+
+# IDEAS — Batch G · Movies page + filtering
+
+Scope: `BUG_BACKLOG.md` §6 Batch G. Rows 24 (`src/pages/Movies.tsx`), 30 (`FiltersDrawer.tsx`),
+31 (`ActiveFilters.tsx`), 32 (`RangeSlider.tsx`), 54 (`utils/filterChips.ts`), 55
+(`utils/filterSpans.ts`), 74 (`utils/search.ts`); 762 lines in all. All are CR/SR/Fix ☑
+(B117–B123, `fix-movies-filtering-review`). Explored 2026-12-03, reviewed 2026-12-10 (table
+below). **Batch G is finished:** every kept idea shipped in 0.19.0 (`movies-filter-facets`,
+`movies-search-feedback`, `movies-revenue-and-view`, all archived 2026-12-10). Nothing in this
+section is open. The diagram shows the Movies page as it was before those changes. Idea numbers are unchanged from the first pass (other sections point
+at them), so the gaps are the removed ideas. **(verify)** = from reading the code, not measured.
+
+Related ideas already logged elsewhere (not repeated): filters in the URL / shareable views
+(Batch E P2.1, ✅ `filters-in-url`; saved views are bookmarks of those URLs), external sort hand-off (H P2.1), bulk selection (Batch A
+`catalogue-maintenance-ops`). `useDeferredValue` (E P3.4) was dropped on review 2026-12-09.
+
+```
+ toolbar: [Search……]  [Filters•] [Table|Grid] [Export CSV] [Download file] [Add Movie]
+ chips:   Genre: Drama ✕  Year: 2010–2015 ✕  … Clear all
+                │
+ filters ──▶ Movies.tsx inline predicate (search · lang · genre(any) · director · 4 ranges)
+                │                       ▲
+ FiltersDrawer: 3 multi-selects + 4 RangeSliders (revenue: linear $min…$max)
+ adding a filter touches: FilterState · DEFAULT_FILTERS · sanitizeFilters · drawer ·
+                          filterChips · isFiltersActive · Movies predicate · filterUrl · e2e helpers
+```
+
+---
+
+## Review 2026-12-10: which Batch G ideas stay
+
+Checked against the code as of 0.18.0 and the real CSV (1,989 rows). Same frame as the Batch D–F
+reviews: one user, server on the same machine, a TMDB-sourced catalogue of ~2k rows.
+
+**Proposed 2026-12-10** as three OpenSpec changes. `movies-filter-facets` lands first; the other two touch the same files (`Movies.tsx`, `FiltersDrawer.tsx`) and follow it in either order:
+
+| Change | Ideas |
+|---|---|
+| `movies-filter-facets` (✅ archived 2026-12-10) | P1.2, P2.1, P2.2, P2.3, P2.4, P2.5 (the pure predicate first, then the facet table, then the facets on it) |
+| `movies-search-feedback` (✅ archived 2026-12-10) | P1.1, P1.3 |
+| `movies-revenue-and-view` (✅ archived 2026-12-10) | P1.4, P2.7, plus the riders P2.8 (copy) and P3.7 (dot colour) |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Multi-word search | **kept, confirmed** | `matchesSearch` does one `includes` of the whole folded term, so "nolan 2010" matches nothing. Decided 2026-12-10: each token stays a substring (as today, so "2010" still hits `Release Year`), all tokens must match; quoted phrases stay one token. |
+| P1.2 Pure `filterMovies` + unit tests | **kept** | The predicate is ~50 inline lines in `Movies.tsx`; the bucket ↔ filter rule is only proven by canvas clicks in e2e. Also the base P2.1/P2.4/P2.5 build on, and `tests/helpers.ts` can reuse it. |
+| P1.3 Result count | **kept, trimmed** | Half exists: the table's pagination says "1–10 of 42 movies" (and the grid's, from `sm` up only). Missing: phones, a live announcement, and the count while the drawer covers the list. Kept: a polite always-mounted status ("42 of 1,989 movies") + "Show 42 movies" on the drawer's Done button. |
+| P1.4 Revenue slider on a log scale | **kept, confirmed** | Real CSV: 919 films with revenue, $10 … $2.92B, median $129M. 53 % of them sit in the first 5 % of the linear track, and the whole $10M–$100M band (280 films) is ~3 % of it, a step or two. |
+| P2.1 Facet table | **kept, scoped** | Decided 2026-12-10: only as the first step of the facets change; it is what makes four new facets cheap. Today a filter touches ~9 places (diagram). |
+| P2.2 More facets | **kept, all four** | Decided 2026-12-10: Actor (3,980 names), Country (42), Company (1,525), Keywords (4,559; filled on 1,276 of 1,989 rows) via `splitNames()` and antd's virtual Select with label search. |
+| P2.3 Counts in options | **kept, trimmed** | One pass per facet against the other filters is cheap at ~2k rows; with 4k-option lists the counts are what keeps choosing from being trial and error. Show counts, sort nothing by them; zero-count options disabled unless selected. |
+| P2.4 "Match all" | **kept** | "Action and Comedy" / "both these actors" is impossible today. One Any/All toggle per multi-valued facet, a URL parameter, chip text says which. |
+| P2.5 Data-quality filter | **kept, trimmed** | Real CSV: 30 rows without a poster, 92 without runtime, 303 unrated, 16 without a release date; pairs with bulk Refresh from TMDB. Dropped "duplicate id" (Batch A found 0 and dropped that idea) and "missing revenue": 1,069 rows (54 %) lack it because TMDB has none, so a refresh doesn't fix it. |
+| P2.6 Helpful empty results | **removed** | Both views already say "No movies match your filters", and the chips with one-click removal sit right above the list. The "remove this filter → 12 movies" hint isn't worth its code. |
+| P2.7 Remember view and page size | **kept** | `view` and both `pageSize`s are component state, so leaving Movies resets them. Small: `localStorage`, written only on change (the theme rule). |
+| P2.8 Dashboard "compare" | **kept as a copy fix** | Decided 2026-12-10: no compare feature; reword the CTA ("Search and filter every movie"). One line, rides along with another change. |
+| P2.9 Exact numbers for ranges | **removed** | Sliders take arrow-key steps, and exact bounds can be typed in the address (`year=1994-1999`) since `filters-in-url`. The log revenue scale (P1.4) fixes the one slider that couldn't be aimed. |
+| P3.1 Field-scoped search syntax | **removed** | A second filter UI inside the search box for one user who has the drawer, chips and editable URLs. |
+| P3.2 Quick filter presets | **removed** | Bookmarks of filtered URLs already are presets. |
+| P3.3 Highlight matches | **removed** | Cosmetic; with multi-word search the fields that matched are usually visible in the row anyway. |
+| P3.4 Typo tolerance | **removed** | Accent folding covers the common miss; fuzzy fallback on 2k rows adds surprise matches for little gain. |
+| P3.5 Undo "Clear all" | **removed** | Rare, and a drill-down is one Back + click away. |
+| P3.6 Lazy-load Add Movie / drawer on Movies | **removed** | The Movies route costs 162 kB of its 200 kB gzip budget (`check:bundle`, 2026-12-10), and the server is local, so the saving buys no felt speed. |
+| P3.7 Filter dot colour | **kept, rider** | Still a hardcoded `#38bdf8` (~2:1 on light) while `src/theme/tokens.ts` exists; take the accent token. One line, rides along. |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 Multi-word search
+*✅ Done: `movies-search-feedback`, archived 2026-12-10.*
+`matchesSearch` checks whether the **whole term** is a substring of the joined fields. So
+"nolan 2010", "tom hanks drama" or "hindi 1995" match nothing, though each word matches a
+different field of the same film. That is how most people type into a search box.
+- Split the folded term on whitespace and require **every** token to be a substring of the
+  haystack (AND; decided 2026-12-10: partial words per token, as today). Keep quoted phrases
+  (`"star wars"`) as one token. The field separator already stops a single token from spanning
+  two fields.
+- Shared with the e2e `searchMatchCount`, so the expectations follow automatically. Unit-test the
+  tokenizer (quotes, extra spaces, an unclosed quote).
+
+### P1.2 Pure `filterMovies(movies, filters)` + unit tests
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+The filter predicate lives inline in `Movies.tsx`. The project's core consistency rule
+(bucket ↔ filter: a chart bar's count must equal the list its drill-down opens) is only tested
+by clicking canvas pixels in e2e.
+- Move the predicate to `src/utils/filterMovies.ts`. Then unit-test, for every bucketed chart
+  and the 0 = unknown rules, that `countIntoBuckets(...)[i] ===
+  filterMovies(movies, { voteRange: bucketToRange(b) }).length`. These are cheap, exhaustive and
+  deterministic, while the canvas e2e tests remain as a thin smoke layer.
+- `tests/helpers.ts` can reuse it, like `matchesSearch`. First step of the facets change (P2.1).
+
+### P1.3 Announce and show the result count
+*✅ Done: `movies-search-feedback`, archived 2026-12-10.*
+The table's pagination already says "1–10 of 42 movies" (the grid's only from `sm` up), but
+phones see no count, nothing is announced, and the drawer hides the list while you filter.
+- Show "42 of 1,989 movies" in the chips row, inside a polite live region that stays mounted (the
+  TopBar status pattern), updated with the *debounced* result.
+- The same number goes on the drawer's Done button: "Show 42 movies". The drawer covers the list
+  (full-width on phones), so today you filter blind.
+
+### P1.4 Revenue slider on a log scale
+*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
+**Confirmed 2026-12-10** on the real CSV: 919 films with revenue from $10 to $2.92B (median
+$129M); 53 % sit in the first 5 % of the linear track, and $10M–$100M (280 films) is about 3 % of
+it, so the `niceStep(span/100)` track can't aim at it.
+- Map the slider position logarithmically (handles move in decades: $1M, $10M, $100M, $1B),
+  convert at commit, and keep `RangeSlider`'s exact-bound logic. Chips and the URL keep the real
+  dollar bounds (`formatRevenue`).
+- A $10 outlier would stretch the low end: start the log track at a floor (e.g. $1M or the 1st
+  percentile) with everything below it reachable at the leftmost position.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 One facet table drives every filter
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+Adding one filter today means editing about nine places (see diagram). Declare the facets once:
+```
+FACETS = [
+  { key: 'languages', field: 'Language', multi: false, label: 'Language', display: getLanguageName },
+  { key: 'genres',    field: 'Genres',   multi: true,  label: 'Genre', match: 'any' | 'all' },
+  { key: 'directors', field: 'Director', multi: false, label: 'Director' },
+  …
+]
+```
+The drawer selects, chips, `isFiltersActive`, `sanitizeFilters`, the predicate (P1.2) and URL
+encoding (today the hand-written `LIST_PARAMS`/`RANGE_PARAMS` in `src/utils/filterUrl.ts`) are
+all generated from it. Decided 2026-12-10: built as the first step of the facets change, before
+P2.2–P2.5, which then become one entry each. Existing URL parameter names (`lang`, `genre`,
+`director`) must not change: bookmarks use them.
+
+### P2.2 More facets: actor, country, company, keywords
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+Today the drawer offers Language / Genre / Director only. Decided 2026-12-10: add all four
+comma-joined fields, `Actors/Actresses` (3,980 names), `Production Country` (42),
+`Production Company` (1,525) and `Keywords/Tags` (4,559; filled on 1,276 of 1,989 rows), each
+split with `splitNames()`. Large option lists stay usable with antd's virtual Select plus label
+search (already used for Language). Check the Movies route budget (`check:bundle`) after: the
+option lists are data, not code, so it should not move.
+
+### P2.3 Counts in filter options; dead options disabled
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+"Drama (40)": facet counts computed against the *other* active filters, so the user sees what
+each choice would return, and 0-result options are greyed out (still removable if selected). It
+is cheap (one pass per facet over ~2k rows) and is the main thing that makes faceted filtering
+feel helpful rather than trial-and-error, more so with 4k-option actor/keyword lists. Options
+stay alphabetical.
+
+### P2.4 "Match all" for multi-valued facets
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+Genres match *any* selected value. "Action **and** Comedy" is impossible. Add an Any/All toggle
+per multi-valued facet (genres, actors, keywords, countries, companies: "films with *both* these
+actors"). The chip text says which ("Genre: all of Action, Comedy"), and the URL carries it (a new
+parameter per facet, absent = any, so old bookmarks keep their meaning).
+
+### P2.5 A data-quality filter
+*✅ Done: `movies-filter-facets`, archived 2026-12-10.*
+"Missing: poster / director / runtime / rating / release date" (real CSV: 30 / 0 / 92 / 303 / 16
+rows). It answers "what needs fixing?" in the app, and pairs with `Refresh from TMDB` (select the
+filtered rows → refresh). The 0 = unknown rules (`movieNumbers`) already define "missing" for
+each field. Missing revenue (1,069 rows) is left out: TMDB has no figure for them, so a refresh
+can't fix it. Duplicate ids were dropped with Batch A P1.4 (none in the CSV).
+
+### P2.7 Remember view and page size
+*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
+Table/Grid resets to Table on every visit (phones: Grid), and both page sizes reset too
+(component state in `Movies.tsx`, `MovieTable`, `MovieCardGrid`). Persist an explicit choice
+(`localStorage`, written only on change, try/catch-wrapped, like the theme rule). The breakpoint
+default still applies until the user picks.
+
+### P2.8 The Dashboard promises "compare"
+*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
+The Dashboard CTA says "Search, filter, and **compare** every movie", but there is no compare
+feature. Decided 2026-12-10: fix the copy ("Search and filter every movie"); no compare feature.
+A one-line rider on another change.
+
+---
+
+## P3 — nice to have / speculative
+
+### P3.7 Filter dot colour
+*✅ Done: `movies-revenue-and-view`, archived 2026-12-10.*
+The Filters badge dot is hardcoded `#38bdf8` (about 2:1 against the light background; non-text
+contrast asks 3:1). The accessible name already carries "active", so this is cosmetic. Take the
+accent from `src/theme/tokens.ts` (`THEME[...].accentText`, 4.5:1+ on both themes). A one-line
+rider on another change.
+
+## Open questions (Batch G)
+- ~~P1.1: partial words per token, or whole words only?~~ Settled 2026-12-10: partial (substring
+  per token, as today).
+- ~~P2.1: worth the refactor now, or only when the next filter is added?~~ Settled 2026-12-10:
+  as the first step of the facets change.
+- ~~P2.8: build compare, or just fix the Dashboard copy?~~ Settled 2026-12-10: fix the copy.
+- ~~P1.4: where should the log track start (a fixed $1M floor, or the data's 1st percentile)?~~
+  Settled 2026-12-10 in `movies-revenue-and-view`: a fixed $1M floor (stable decade marks; the
+  percentile moves with every import).
+
+---
+---
+
+# IDEAS — Batch H · Movies views + mutations + export
+
+Scope: `BUG_BACKLOG.md` §6 Batch H. Rows 26 (`AddMovieModal.tsx`), 27 (`MovieDrawer.tsx`), 28
+(`MovieTable.tsx`), 29 (`MovieCardGrid.tsx`), 52 (`utils/exportCsv.ts`); 859 lines. All are
+CR/SR/Fix ☑ (B124–B130 + B14/B17/B19/B21/B24/B30/B31/B37, `fix-movies-views-review`). Explored
+2026-12-03, reviewed 2026-12-10 (table below; four changes proposed, nothing implemented). Idea numbers are unchanged
+from the first pass (other sections point at them), so the gaps are the removed ideas.
+**(verify)** = from reading the code.
+
+Already logged elsewhere (not repeated): undo delete + backups (Batch A `catalogue-safety-net`),
+refresh / bulk actions / multi-import (A `catalogue-maintenance-ops`), person candidates +
+poster sizes incl. the drawer preview (A P3.10, `tmdb-search-and-images`), live updates (A `live-catalogue-updates`), compare
+(G P2.8, copy fix only), result count (G P1.3, ✅ `movies-search-feedback`), remembered view and
+page size (G P2.7, ✅ `movies-revenue-and-view`).
+
+```
+ Movies ─┬─ MovieTable    13 columns (fixed set, 5 hidden by breakpoint) · column sorters · own sort state
+         ├─ MovieCardGrid sort Select (9 keys, compareByNumber)          · own sort state
+         │       └─ both: onDisplayedChange → displayedRef → exportCsv (all columns, BOM)
+         ├─ MovieDrawer   poster · language/runtime/release · Descriptions (ID, genres, director,
+         │                cast, company, country, vote, popularity) · Refresh · Delete (+ Undo)
+         │                ✗ never shows: revenue, budget, keywords, and 11 imported columns
+         └─ AddMovieModal name · actor/director · year → results (title, year, language) → Import
+```
+
+---
+
+## Review 2026-12-10: which Batch H ideas stay
+
+Checked against the code as of 0.19.0 and the real CSV (1,989 rows, all with numeric TMDB ids).
+Same frame as the Batch D–G reviews: one user, server on the same machine, a TMDB-sourced
+catalogue of ~2k rows.
+
+**Proposed 2026-12-10** as four OpenSpec changes (implemented 2026-12-10, archived 2026-12-11). `movie-drawer-details` and `movies-sort-model` are independent; `movie-drawer-navigation` follows both (the drawer layout, the page address builder); `tmdb-search-results` is independent except its "View" task, which needs `movie-drawer-navigation`:
+
+| Change | Ideas |
+|---|---|
+| `movie-drawer-details` | P1.1, P1.3 (drawer title colour), P3.5 (rider) |
+| `movies-sort-model` | P1.2 (with P3.4's numeric collation), P2.1 |
+| `movie-drawer-navigation` | P2.2, P2.3, P2.4 |
+| `tmdb-search-results` | P2.5, P1.3 (Add Movie name label, announcements) |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Drawer shows the catalogue's data | **kept, grown** | Bigger than first written: `import-extended-columns` fills columns no screen shows. Real CSV: Overview 1,969 rows, IMDb ID 1,922, Music Director 1,799, Writer 1,736, Certification 1,705, Streaming (IN) 1,561, Trailer URL 1,342, Keywords 1,276, Tagline 1,061, Revenue 919, Budget 931, Collection 628. Decided 2026-12-10: money stays raw (no Profit/ROI; TMDB budgets are rough). |
+| P1.2 Unknowns sort last | **kept, confirmed** | `compareByNumber` still reads unknown as 0: "Rating (Low–High)" opens with the 303 unrated films, ascending Runtime with 92 unknowns, and a blank Release Date (16) sorts first via `localeCompare`. antd passes `sortOrder` to the sorter, so "last in both directions" is feasible. Absorbs P3.4's numeric collation. |
+| P1.3 Add Movie / drawer a11y | **kept, trimmed** | Done since: Actor/Director and Year inputs have `aria-label`s, the person status is a live region, popularity uses `var(--revenue-text)`. Left: the Movie name input is placeholder-only, an import and the result count aren't announced, the drawer title hardcodes `#fff`/`#1e1e3f`. Absorbs P3.5. |
+| P2.1 One sort model, kept | **kept** | Table and grid still keep separate sort state; switching views or leaving Movies loses it, though view and page size are remembered now (G P2.7). Dashboard F P2.4 ("View all") was removed waiting on a sort in the address. |
+| P2.2 Drawer fields drill down | **kept, confirmed** | Every target exists now: director, genre, actor, company, country facets (G P2.2, ✅ `movies-filter-facets`), and `useDrillDown` handles a link to `/movies?…` while on Movies. Keywords (P1.1) can drill down too. |
+| P2.3 Browse inside the drawer | **kept** | `displayedRef` already holds the on-screen order, so Previous/Next is small. |
+| P2.4 A URL per movie | **kept, decided** | Decided 2026-12-10: `?movie=<id>` next to the filters already in the Movies address (not a `/movies/:id` route). I1 P1.4 / I2 links to a movie build on it. |
+| P2.5 Better TMDB search results | **kept** | Results still show title · year · language only; the search payload has overview, vote and original title. Pasting a TMDB/IMDb URL or id is the sure way past an ambiguous title. "Added · View" uses P2.4. |
+| P2.6 Column chooser | **removed** | Decided 2026-12-10: once the drawer (P1.1) shows every field, extra table columns add little; Stats Top-N already ranks by revenue/budget. |
+| P3.1 Edit a movie in the app | **removed** | Decided 2026-12-10: Refresh from TMDB fixes imported data and the CSV can still be edited by hand; not worth a second write path plus a form. |
+| P3.2 Export options | **removed** | "Download catalogue file" already gives the raw stored data; visible-columns export died with P2.6; Letterboxd CSV is a niche one-off. |
+| P3.3 Possible-duplicate warning | **removed** | Every row has a numeric TMDB id (the app is the only writer), and folded title + year collides once in 1,989 rows; the id check is enough. |
+| P3.4 Natural title sorting | **folded into P1.2** | 147 names end in a number ("… 2", "… 10"), so numeric collation is worth it. Skipping leading articles (127 names) is not: the table would no longer match what it shows. |
+| P3.5 Shared glass-drawer styles | **kept, rider** | `FiltersDrawer` repeats MovieDrawer's header/body rgba objects exactly. Rides along with P1.3's title-colour fix. |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 The drawer hides data the catalogue has
+*✅ Done: `movie-drawer-details` (implemented 2026-12-10, archived 2026-12-11).*
+`MovieDrawer` shows 11 fields. The catalogue has 30 columns, most of them filled by the import
+(counts above), and the Stats Box Office tab is built on revenue and budget the drawer never shows.
+- **Money**: Box Office Revenue and Budget, formatted per movie; `≤ 0` = "Unknown" (CLAUDE.md's
+  single-movie rule, *not* `formatRevenue`'s `$0`). No Profit/ROI (decided 2026-12-10).
+- **Story**: Tagline, Overview (clamped, expandable), Original Title only when it differs from
+  Name, Collection.
+- **People**: Writer and Music Director next to Director.
+- **Facts**: Certification, Spoken Languages, Keywords as tags, Streaming (IN).
+- **Links** (navigations, so no CSP change): Open on TMDB (`https://www.themoviedb.org/movie/<id>`),
+  IMDb (`https://www.imdb.com/title/<tt…>`, only for a `tt\d+` value), Trailer (only an
+  `https://www.youtube.com/` URL, as written by the import); `target="_blank" rel="noopener noreferrer"`.
+- Any other non-blank column the user's CSV carries goes under "Other fields", generically.
+- Blank fields are left out rather than shown as `—` rows; group into a few sections so 480 px
+  stays readable.
+
+### P1.2 Unknown values always sort last
+*✅ Done: `movies-sort-model` (implemented 2026-12-10, archived 2026-12-11), with P3.4's numeric collation.*
+Both views sort with `compareByNumber`, which reads `null` (unknown) as 0, so unrated films,
+unknown runtimes and blank years sort as the *smallest* values, and the Release Date column's
+`localeCompare` puts blank dates first. That contradicts the project's "0 / blank = unknown" rule,
+which charts and filters already follow.
+- One comparator helper (in `movieNumbers.ts`, next to `compareByNumber`): unknowns go to the
+  end in **both** directions, known values compare normally. For the table it uses antd's
+  `sortOrder` argument, since antd negates the result for descend; `MovieTable`'s displayed-order
+  recompute and the grid's `sortMovies` use the same helper. Applies to Vote, Runtime, Year,
+  Release Date, ID. Unit-test it.
+- Text columns compare with one shared `Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })`
+  (was P3.4), so "… 2" sorts before "… 10". Leading
+  articles are *not* skipped.
+
+### P1.3 Accessibility gaps in Add Movie and the drawer
+*✅ Done: drawer part (title colour, P3.5 rider) in `movie-drawer-details`, Add Movie part in `tmdb-search-results` (both implemented 2026-12-10, archived 2026-12-11).*
+- Give the **Movie name** input an `aria-label` (it has only a placeholder; the person and year
+  inputs already have one), and point the inputs at the error `Alert` via `aria-describedby`.
+- Announce in the existing always-mounted `role="status"` region: "12 results" after a search,
+  "Imported <title>" after an import (today only a button turns into an "Added" tag).
+- The drawer title hardcodes `#fff` / `#1e1e3f`; use `var(--text-primary)`.
+- Rider (was P3.5): `MovieDrawer` and `FiltersDrawer` build identical header/body background
+  objects keyed on `isDark`. Extract `glassDrawerStyles()` on CSS variables, the way
+  `getCardStyle()` did for cards.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 One sort model for table and grid, kept across navigation
+*✅ Done: `movies-sort-model` (implemented 2026-12-10, archived 2026-12-11).*
+The table's column sorters and the grid's `sortMovies` are two sort models with separate state.
+Switching views loses the sort, and going to Stats and back resets it (view and page size are
+remembered since G P2.7).
+- A shared `MOVIE_SORTS` table (key → comparator, with P1.2's unknowns-last) used by both views.
+  One `{ key, dir }` state lifted into `Movies.tsx`, written to the address next to the filters
+  (`sort=vote-desc`, `src/utils/filterUrl.ts`), so it survives Back, reloads and the saved
+  session filters. Export already follows the displayed order.
+- The grid's Select offers the same keys as the table's sortable columns; the table's hidden-column
+  rule (a sort on a column hidden at this width is cleared) stays.
+
+### P2.2 Drawer fields drill down
+*✅ Done: `movie-drawer-navigation` (implemented 2026-12-10, archived 2026-12-11).*
+Director, each genre tag, each actor, the company, the country and each keyword (P1.1) become
+buttons that open `/movies` filtered via `useDrillDown` (all are facets since G P2.2). "More by this
+director" is the most natural next click from a movie's details, and it works from the Dashboard
+drawer too. Close the drawer on drill-down.
+
+### P2.3 Browse inside the drawer
+*✅ Done: `movie-drawer-navigation` (implemented 2026-12-10, archived 2026-12-11).*
+Previous/Next buttons (and ←/→ keys) step through the **displayed** order (`displayedRef`
+already holds it), so the user can read details film by film without closing and reopening.
+Show "12 of 42" in the header. With P2.4 each step REPLACEs `?movie=`, so Back still closes.
+
+### P2.4 A URL per movie
+*✅ Done: `movie-drawer-navigation` (implemented 2026-12-10, archived 2026-12-11).*
+`?movie=<id>` (decided 2026-12-10, not a `/movies/:id` route) opens the drawer, next to the
+filters already in the Movies address. Opening pushes an entry, so Back closes it; the link can be
+reloaded and bookmarked; table rows' name buttons and grid cards can become real links
+(middle-click / Ctrl-click opens a new tab). The drawer already looks the movie up by id in
+`useMovies().movies`. An unknown id gives a "Movie not found" notice and drops the parameter.
+The Dashboard drawer keeps its own state (settled 2026-12-10).
+
+### P2.5 Better TMDB search results and direct import
+*✅ Done: `tmdb-search-results` (implemented 2026-12-10, archived 2026-12-11).*
+- Results show only title · year · language. Remakes and same-name films are hard to tell apart.
+  Add TMDB's overview (two lines), vote average and original title (when different) from the
+  search payload the server already receives.
+- Paste a TMDB URL/id (`themoviedb.org/movie/603-…`) or an IMDb URL/`tt…` id into the name
+  box → a direct single-result lookup (`/movie/{id}`, or `/find/{imdb}?external_source=imdb_id`
+  on the server).
+- After an import, the "Added" tag becomes "Added · View", which opens the new movie
+  (`?movie=<id>`, P2.4).
+
+---
+
+## Open questions (Batch H)
+- ~~P1.1: show Profit/ROI in the drawer, or keep money facts raw?~~ Settled 2026-12-10: raw.
+- ~~P2.4: path (`/movies/:id`) or query (`?movie=`) for the movie URL?~~ Settled 2026-12-10:
+  `?movie=<id>`.
+- ~~P3.1: is in-app editing wanted?~~ Settled 2026-12-10: no (P3.1 removed).
+- ~~P2.4: does the Dashboard drawer move to `/movies?movie=<id>`, or stay a Dashboard-local drawer?~~
+  Settled 2026-12-10 in `movie-drawer-navigation`: it stays local (its movies aren't a list on
+  screen, and the landing route stays free of Movies-page code); its fields still drill down.
 
 ---
 ---

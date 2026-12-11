@@ -4,20 +4,9 @@ import { cleanName, joinNames } from './catalogueStore';
 export const TMDB_IMAGE_ORIGIN = 'https://image.tmdb.org';
 export const TMDB_IMAGE_BASE = `${TMDB_IMAGE_ORIGIN}/t/p/w500`;
 
-/** A catalogue column the `Movie` type doesn't model (the UI ignores it). */
-export const KEYWORDS_COLUMN = 'Keywords/Tags';
-
-/** The import's stamp column: set once by the import route, never part of a TMDB-built row. */
-export const DATE_ADDED_COLUMN = 'Date Added';
-
-/**
- * Columns the import fills from TMDB beyond the `Movie` type (the UI doesn't read them). Like every
- * row key, each is stored only when the file's header has that column.
- */
-export const EXTRA_COLUMNS = [
-  KEYWORDS_COLUMN, 'IMDb ID', 'Original Title', 'Overview', 'Collection', 'Music Director', 'Writer',
-  'Tagline', 'Spoken Languages', 'Trailer URL', 'Certification', 'Streaming (IN)',
-] as const;
+// The column names live with the `Movie` type, so the client reads the same list.
+export { DATE_ADDED_COLUMN, EXTRA_COLUMNS, KEYWORDS_COLUMN } from '../src/types/movie';
+import { EXTRA_COLUMNS, KEYWORDS_COLUMN } from '../src/types/movie';
 
 /** One request carries everything a row needs: import and refresh both send this. */
 export const TMDB_APPEND = 'credits,keywords,videos,release_dates,watch/providers';
@@ -81,10 +70,10 @@ const float = (value: unknown): string =>
   typeof value === 'number' && Number.isInteger(value) ? value.toFixed(1) : text(value);
 
 /** A text field of the details body; anything that isn't a string reads as missing. */
-const str = (value: unknown): string => (typeof value === 'string' ? value : '');
+export const str = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 /** A text field on one line: every run of whitespace (line breaks included) becomes one space, ends trimmed. */
-const oneLine = (value: unknown): string => str(value).split(/\s+/).filter(Boolean).join(' ');
+export const oneLine = (value: unknown): string => str(value).split(/\s+/).filter(Boolean).join(' ');
 
 /**
  * A multi-valued cell of the first `limit` distinct names. Each name is cleaned the way `joinNames`

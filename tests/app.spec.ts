@@ -36,6 +36,7 @@ import {
   paginationTotal,
   setPageSize,
   movieCards,
+  movieNameLink,
   escapeRegExp,
   runningAnimations,
 } from './helpers';
@@ -43,14 +44,15 @@ import { getLanguageName } from '../src/utils/languages';
 import { matchesSearch } from '../src/utils/search';
 import { voteColor } from '../src/utils/vote';
 import { slugify } from '../src/utils/slugify';
-import { formatRevenue, countIntoBuckets, parseVote, splitNames, type Bucket } from '../src/utils/statsHelpers';
+import { formatRevenue, countIntoBuckets, parseVote, splitNames, groupByField, topNWithOther, isDrillableLabel, type Bucket } from '../src/utils/statsHelpers';
+import type { Movie } from '../src/types/movie';
 import { RATING_BUCKETS, VOTE_BUCKETS } from '../src/utils/chartBuckets';
 import { logScale } from '../src/utils/filterSpans';
 
-/** Asserts the first two `names` are in localeCompare order (dir 1 = A–Z, -1 = Z–A), compared in the browser. */
+/** Asserts the first two `names` are in the app's text order (numeric, case- and accent-insensitive; dir 1 = A–Z, -1 = Z–A), compared in the browser. */
 async function expectFirstTwoOrdered(page: Page, names: Locator, dir: 1 | -1) {
   const [a, b] = await names.evaluateAll((els) => els.slice(0, 2).map((e) => e.textContent ?? ''));
-  const cmp = await page.evaluate(([x, y]) => x.localeCompare(y), [a, b] as const);
+  const cmp = await page.evaluate(([x, y]) => x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' }), [a, b] as const);
   expect(dir * cmp, `"${a}" vs "${b}"`).toBeLessThanOrEqual(0);
 }
 
@@ -324,7 +326,9 @@ test.describe('Dashboard', () => {
   /** Makes the next download of the MovieDrawer chunk fail; later ones go through. Returns whether it fired. */
   async function failDrawerChunkOnce(page: Page): Promise<() => boolean> {
     let aborted = false;
-    await page.route(/MovieDrawer/, (route) => {
+    // The drawer's own module only (`/MovieDrawer.tsx` in dev, `MovieDrawer-<hash>.js` built), not
+    // `useLazyMovieDrawer.tsx`, which loads it.
+    await page.route(/\/MovieDrawer[.-]/, (route) => {
       if (aborted) return route.fallback();
       aborted = true;
       return route.abort('internetdisconnected');
@@ -363,7 +367,7 @@ test.describe('Dashboard', () => {
 
   test('a drawer that crashes after loading shows the error view, not the load-failure alert', async ({ page }) => {
     // The chunk downloads fine; the component it exports throws on render.
-    await page.route(/MovieDrawer/, (route) => route.fulfill({
+    await page.route(/\/MovieDrawer[.-]/, (route) => route.fulfill({
       contentType: 'application/javascript',
       body: "export default function MovieDrawer() { throw new Error('drawer render crash'); }",
     }));
@@ -393,7 +397,7 @@ test.describe('Dashboard', () => {
   });
 
   test('Try Again keeps the error view up until the catalogue reload finishes', async ({ page }) => {
-    await page.route(/MovieDrawer/, (route) => route.fulfill({
+    await page.route(/\/MovieDrawer[.-]/, (route) => route.fulfill({
       contentType: 'application/javascript',
       body: "export default function MovieDrawer() { throw new Error('drawer render crash'); }",
     }));
@@ -786,6 +790,260 @@ test.describe('Movies', () => {
   });
 });
 
+// ── Movie details drawer (`movie-drawer-details`) ───────────────────────────
+
+test.describe('Movie details drawer', () => {
+  const openDetails = async (page: Page, name: string) => {
+    await page.goto('/movies');
+    await movieNameLink(page, name).click();
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toBeVisible();
+    return drawer;
+  };
+
+  test('shows the imported columns, keyword tags and validated links', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, {
+        'Movie ID': '603', Name: 'The Matrix', 'Box Office Revenue': '0',
+        Overview: 'A hacker learns the truth about his reality.', Tagline: 'Welcome to the Real World.',
+        Writer: 'Lana Wachowski', 'Music Director': 'Don Davis', 'Keywords/Tags': 'simulation, hacker',
+        Certification: 'A (IN)', 'Original Title': 'The Matrix', 'IMDb ID': 'tt0133093',
+        'Trailer URL': 'https://www.youtube.com/watch?v=vKQi3bBA1y8',
+      }),
+    ]);
+    const drawer = await openDetails(page, 'The Matrix');
+    await expect(drawer).toContainText('A hacker learns the truth about his reality.');
+    await expect(drawer).toContainText('Welcome to the Real World.');
+    await expect(drawer).toContainText('Lana Wachowski');
+    await expect(drawer).toContainText('Don Davis');
+    await expect(drawer).toContainText('A (IN)');
+    await expect(drawer.locator('.ant-tag').filter({ hasText: /^simulation$/ })).toBeVisible();
+    await expect(drawer.locator('.ant-tag').filter({ hasText: /^hacker$/ })).toBeVisible();
+    // Same as the name: not repeated.
+    await expect(drawer.getByText('Original Title')).toHaveCount(0);
+    // Revenue 0 is unknown for a single movie, never "$0".
+    await expect(drawer.getByRole('row').filter({ hasText: 'Box Office Revenue' })).toContainText('Unknown');
+
+    const links = {
+      TMDB: 'https://www.themoviedb.org/movie/603',
+      IMDb: 'https://www.imdb.com/title/tt0133093/',
+      Trailer: 'https://www.youtube.com/watch?v=vKQi3bBA1y8',
+    };
+    for (const [label, href] of Object.entries(links)) {
+      const link = drawer.getByRole('link', { name: `${label} (opens in a new tab)` });
+      await expect(link).toHaveAttribute('href', href);
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+  });
+
+  test('a row without extended columns shows no empty rows, and a bad trailer gives no link', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1, { Name: 'Plain Row', 'Trailer URL': 'javascript:alert(1)' })]);
+    const drawer = await openDetails(page, 'Plain Row');
+    for (const label of ['Story', 'Overview', 'Keywords', 'Writer', 'Other fields']) {
+      await expect(drawer.getByText(label, { exact: true })).toHaveCount(0);
+    }
+    await expect(drawer.getByRole('link', { name: /Trailer/ })).toHaveCount(0);
+    await expect(drawer.getByRole('link', { name: /TMDB/ })).toBeVisible();
+  });
+
+  test('a column no view reads is listed under Other fields', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1, { Name: 'Noted', Notes: 'Watched twice' })]);
+    const drawer = await openDetails(page, 'Noted');
+    await expect(drawer.getByText('Other fields', { exact: true })).toBeVisible();
+    await expect(drawer.getByRole('row').filter({ hasText: 'Notes' })).toContainText('Watched twice');
+  });
+});
+
+// ── A movie's own address, drawer drill-downs and browsing (`movie-drawer-navigation`) ──
+
+test.describe('Movie address and drawer browsing', () => {
+  const rows: ApiMovie[] = [
+    makeMovie(1, { Name: 'Low Rated', 'Vote Average': '5.0', Genres: 'Drama', Director: 'Christopher Nolan' }),
+    makeMovie(2, { Name: 'Top Rated', 'Vote Average': '9.0', Genres: 'Drama' }),
+    makeMovie(3, { Name: 'Mid Rated', 'Vote Average': '7.0', Genres: 'Comedy', Director: 'Christopher Nolan' }),
+  ];
+  const drawer = (page: Page) => page.getByRole('dialog');
+
+  test('opening adds movie= to the address, Back closes the drawer and keeps the filters', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?genre=Drama');
+    await movieNameLink(page, 'Top Rated').click();
+    await expect(drawer(page)).toContainText('Top Rated');
+    await expect(page).toHaveURL(new RegExp(`[?&]genre=Drama&movie=${rows[1]['Movie ID']}$`));
+    await page.goBack();
+    await expect(drawer(page)).toBeHidden();
+    await expect(page).toHaveURL(/\/movies\?genre=Drama$/);
+    await expect(filterChip(page, 'Drama')).toBeVisible();
+  });
+
+  test('a reload reopens the movie with its filters; closing it then removes the parameter', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?genre=Drama');
+    await movieNameLink(page, 'Low Rated').click();
+    await expect(drawer(page)).toContainText('Low Rated');
+    await page.reload();
+    await expect(drawer(page)).toContainText('Low Rated');
+    await expect(filterChip(page, 'Drama')).toBeVisible();
+    await page.locator('.ant-drawer-close').click();
+    await expect(drawer(page)).toBeHidden();
+    await expect(page).toHaveURL(/\/movies\?genre=Drama$/);
+  });
+
+  test('an id the catalogue lacks shows a notice and leaves the address', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?movie=999999999');
+    await expect(page.getByRole('alert').filter({ hasText: 'Movie not found' })).toBeVisible();
+    await expect(page).not.toHaveURL(/movie=/);
+    await expect(drawer(page)).toHaveCount(0);
+  });
+
+  test('movie= alone restores the session filters', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?genre=Comedy');
+    await expect(filterChip(page, 'Comedy')).toBeVisible();
+    await page.goto(`/movies?movie=${rows[2]['Movie ID']}`);
+    await expect(drawer(page)).toContainText('Mid Rated');
+    await expect(filterChip(page, 'Comedy')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`genre=Comedy&movie=${rows[2]['Movie ID']}$`));
+  });
+
+  test('Ctrl-click on a name opens the movie in a new tab, not here', async ({ page, context }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    const link = movieNameLink(page, 'Mid Rated');
+    await expect(link).toHaveAttribute('href', `/movies?movie=${rows[2]['Movie ID']}`);
+    const opened = context.waitForEvent('page');
+    await link.click({ modifiers: ['ControlOrMeta'] });
+    const tab = await opened;
+    await tab.waitForLoadState();
+    expect(tab.url()).toContain(`movie=${rows[2]['Movie ID']}`);
+    await expect(drawer(page)).toHaveCount(0);
+    await tab.close();
+  });
+
+  test('Previous/Next and the arrow keys step through the sorted list; one Back closes', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?sort=vote-desc');
+    await movieNameLink(page, 'Top Rated').click();
+    const d = drawer(page);
+    await expect(d).toContainText('1 of 3');
+    await expect(d.getByRole('button', { name: 'Previous movie' })).toBeDisabled();
+    await d.getByRole('button', { name: 'Next movie' }).click();
+    await expect(d).toContainText('Mid Rated');
+    await expect(d).toContainText('2 of 3');
+    await page.keyboard.press('ArrowRight');
+    await expect(d).toContainText('Low Rated');
+    await expect(d).toContainText('3 of 3');
+    await expect(d.getByRole('button', { name: 'Next movie' })).toBeDisabled();
+    await page.keyboard.press('ArrowLeft');
+    await expect(d).toContainText('Mid Rated');
+    await page.goBack();
+    await expect(d).toBeHidden();
+    await expect(page).toHaveURL(/\/movies\?sort=vote-desc$/);
+  });
+
+  test('a director in the drawer opens that director\'s films', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    await movieNameLink(page, 'Low Rated').click();
+    await drawer(page).getByRole('button', { name: 'Christopher Nolan', exact: true }).click();
+    await expect(drawer(page)).toBeHidden();
+    await expect(filterChip(page, 'Christopher Nolan')).toBeVisible();
+    await expect(page.locator('.ant-table-row')).toHaveCount(2);
+    await expect(page).not.toHaveURL(/movie=/);
+  });
+
+  test('a genre in the Dashboard drawer opens Movies filtered, and Back returns', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/');
+    await page.getByRole('list', { name: 'Recent releases' }).getByRole('button').first().click();
+    const d = drawer(page);
+    await expect(d).toBeVisible();
+    // The Dashboard drawer has no list to step through.
+    await expect(d.getByRole('button', { name: 'Next movie' })).toHaveCount(0);
+    const genre = (await d.locator('.tag-drill-button').filter({ hasText: /^(Drama|Comedy)$/ }).first().textContent()) ?? '';
+    await d.getByRole('button', { name: genre, exact: true }).click();
+    await expectMoviesPage(page);
+    await expect(filterChip(page, genre)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('a row whose id the address cannot hold still opens, and a duplicate id opens its own row', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Spaced Id', 'Movie ID': 'a b' }),
+      makeMovie(2, { Name: 'Dup First', 'Movie ID': '77' }),
+      makeMovie(3, { Name: 'Dup Second', 'Movie ID': '77' }),
+    ]);
+    await page.goto('/movies');
+    await movieNameLink(page, 'Spaced Id').click();
+    await expect(drawer(page)).toContainText('Spaced Id');
+    await expect(page).not.toHaveURL(/movie=/);
+    await page.locator('.ant-drawer-close').click();
+    await expect(drawer(page)).toBeHidden();
+    await movieNameLink(page, 'Dup Second').click();
+    await expect(drawer(page)).toContainText('Dup Second');
+    await expect(page).not.toHaveURL(/movie=/);
+  });
+
+  test('closing after the search settled goes back to the list entry', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies');
+    // Click a row inside the 300 ms debounce: the search lands while the drawer is open.
+    await page.getByPlaceholder(/Search/).fill('Rated');
+    await movieNameLink(page, 'Top Rated').click();
+    await expect(page).toHaveURL(/q=Rated&.*movie=/);
+    await page.locator('.ant-drawer-close').click();
+    await expect(drawer(page)).toBeHidden();
+    await expect(page).toHaveURL(/q=Rated$/);
+    // Closing went back (no REPLACE), so the drawer's entry is still ahead.
+    await page.goForward();
+    await expect(drawer(page)).toContainText('Top Rated');
+  });
+
+  test('on a phone without a saved view, a link sorted by a table-hidden column keeps its sort', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await mockMovies(page, rows);
+    await page.goto('/movies?sort=genres-asc');
+    await expect(movieCards(page)).toHaveCount(rows.length);
+    await expect(page).toHaveURL(/sort=genres-asc/);
+  });
+
+  test('"View" right after an import waits for the catalogue refresh', async ({ page }) => {
+    const imported = makeMovie(9, { 'Movie ID': '999009', Name: 'Fresh Import' });
+    const setMovies = await mockMovies(page, rows);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.goto('/movies');
+    await expect(movieNameLink(page, 'Top Rated')).toBeVisible();
+    // From now on the catalogue refresh waits until "View" has been clicked.
+    await page.route('**/api/movies', async (route) => {
+      if (route.request().method() === 'GET') await gate;
+      return route.fallback();
+    });
+    await page.route(/\/api\/tmdb\/search(\?|$)/, (route) => route.fulfill({
+      json: { results: [{ id: 999009, title: 'Fresh Import', year: '2024', language: 'en', posterUrl: '', alreadyImported: false }] },
+    }));
+    await page.route('**/api/tmdb/import', (route) => {
+      setMovies([...rows, imported]);
+      return route.fulfill({ status: 201, json: { movie: imported } });
+    });
+    await page.getByRole('button', { name: 'Add Movie' }).click();
+    const modal = page.getByRole('dialog', { name: 'Add Movie from TMDB' });
+    await modal.getByPlaceholder('Movie name').fill('Fresh');
+    await modal.getByRole('button', { name: 'Search' }).click();
+    const result = searchResult(modal, 'Fresh Import');
+    await result.getByRole('button', { name: 'Import' }).click();
+    await result.getByRole('button', { name: 'View Fresh Import' }).click();
+    await expect(page).toHaveURL(/movie=999009/);
+    await expect(page.getByRole('alert').filter({ hasText: 'Movie not found' })).toHaveCount(0);
+    release();
+    await expect(drawer(page)).toContainText('Fresh Import');
+    await expect(page).toHaveURL(/movie=999009/);
+  });
+});
+
 // ── Movies — Grid View ──────────────────────────────────────────────────────
 
 test.describe('Movies view and page size are remembered', () => {
@@ -855,39 +1113,115 @@ test.describe('Movies Grid View', () => {
 // ── Movies — Grid sort (mocked catalogue, so every order is known) ──────────
 
 test.describe('Movies Grid Sort', () => {
-  // Five rows whose name/year/rating/runtime orders all differ, so each sort has a distinct top two.
+  // Five rows whose name/year/rating/runtime orders all differ, so each sort has a distinct top two;
+  // Foxtrot is unrated, has no runtime and no year: it must come last whichever way those sort.
   const rows: ApiMovie[] = [
     makeMovie(1, { Name: 'Delta', 'Release Year': '1999', 'Vote Average': '6.0', Runtime: '120' }),
     makeMovie(2, { Name: 'Alpha', 'Release Year': '2015', 'Vote Average': '4.5', Runtime: '95' }),
     makeMovie(3, { Name: 'Echo', 'Release Year': '2010', 'Vote Average': '8.9', Runtime: '80' }),
     makeMovie(4, { Name: 'Bravo', 'Release Year': '1985', 'Vote Average': '5.1', Runtime: '150' }),
     makeMovie(5, { Name: 'Charlie', 'Release Year': '2023', 'Vote Average': '7.2', Runtime: '101' }),
+    makeMovie(6, { Name: 'Foxtrot', 'Release Year': '', 'Release Date': '', 'Vote Average': '0', Runtime: '0' }),
   ];
-  const cases: [option: string, firstTwo: [string, string]][] = [
-    ['Name (A–Z)', ['Alpha', 'Bravo']],
-    ['Name (Z–A)', ['Echo', 'Delta']],
-    ['Year (Newest)', ['Charlie', 'Alpha']],
-    ['Year (Oldest)', ['Bravo', 'Delta']],
-    ['Rating (High–Low)', ['Echo', 'Charlie']],
-    ['Rating (Low–High)', ['Alpha', 'Bravo']],
-    ['Runtime (Long–Short)', ['Bravo', 'Delta']],
-    ['Runtime (Short–Long)', ['Echo', 'Alpha']],
-    ['Default order', ['Delta', 'Alpha']],
+  // Field label, then the first two and the last card after picking it (its first direction) and after
+  // reversing it.
+  const cases: [field: string, first: [string, string, string], reversed: [string, string, string]][] = [
+    ['Name', ['Alpha', 'Bravo', 'Foxtrot'], ['Foxtrot', 'Echo', 'Alpha']],
+    ['Year', ['Charlie', 'Alpha', 'Foxtrot'], ['Bravo', 'Delta', 'Foxtrot']],
+    ['Rating', ['Echo', 'Charlie', 'Foxtrot'], ['Alpha', 'Bravo', 'Foxtrot']],
+    ['Runtime', ['Bravo', 'Delta', 'Foxtrot'], ['Echo', 'Alpha', 'Foxtrot']],
   ];
 
-  test('each sort option orders the first cards as expected', async ({ page }) => {
+  const openGrid = async (page: Page) => {
     await mockMovies(page, rows);
     await page.goto('/movies');
     await waitForTable(page);
     await page.getByText('Grid', { exact: true }).click();
     const cards = movieCards(page);
     await expect(cards).toHaveCount(rows.length);
+    return cards;
+  };
+  const expectOrder = async (cards: Locator, [first, second, last]: string[], what: string) => {
+    await expect(cards.nth(0), what).toHaveAttribute('aria-label', `View details for ${first}`);
+    await expect(cards.nth(1), what).toHaveAttribute('aria-label', `View details for ${second}`);
+    await expect(cards.last(), what).toHaveAttribute('aria-label', `View details for ${last}`);
+  };
 
-    for (const [option, [first, second]] of cases) {
-      await chooseOption(page, 'Sort', option);
-      await expect(cards.nth(0), option).toHaveAttribute('aria-label', `View details for ${first}`);
-      await expect(cards.nth(1), option).toHaveAttribute('aria-label', `View details for ${second}`);
+  test('each field orders the cards both ways, unknown values last', async ({ page }) => {
+    const cards = await openGrid(page);
+    for (const [field, first, reversed] of cases) {
+      await chooseOption(page, 'Sort by', field);
+      await expectOrder(cards, first, field);
+      await page.getByRole('button', { name: /^(Ascending|Descending)\. Sort/ }).click();
+      await expectOrder(cards, reversed, `${field} reversed`);
     }
+    await chooseOption(page, 'Sort by', 'Default order');
+    await expectOrder(cards, ['Delta', 'Alpha', 'Foxtrot'], 'default');
+    await expect(page.getByRole('button', { name: /^(Ascending|Descending)\. Sort/ })).toBeDisabled();
+  });
+
+  test('the table and the grid share the sort, and unrated films sort last in the table too', async ({ page }) => {
+    const cards = await openGrid(page);
+    await page.getByText('Table', { exact: true }).click();
+    const voteHeader = page.locator('th.ant-table-cell').filter({ hasText: /^Vote Avg$/ });
+    await voteHeader.click();
+    await expect(voteHeader).toHaveAttribute('aria-sort', 'ascending');
+    const names = page.locator('.ant-table-row .movie-name-button');
+    await expect(names.first()).toHaveText('Alpha');
+    await expect(names.last()).toHaveText('Foxtrot');
+    await expect(page).toHaveURL(/[?&]sort=vote-asc(&|$)/);
+
+    await page.getByText('Grid', { exact: true }).click();
+    await expectOrder(cards, ['Alpha', 'Bravo', 'Foxtrot'], 'grid after the table sort');
+    await expect(page.locator('.ant-select').filter({ has: page.getByRole('combobox', { name: 'Sort by' }) })).toContainText('Rating');
+  });
+
+  test('the sort survives a Stats round trip and a reload, and adds no history', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Movies', exact: true }).click();
+    await waitForTable(page);
+    const runtimeHeader = page.locator('th.ant-table-cell').filter({ hasText: /^Runtime \(mins\)$/ });
+    await runtimeHeader.click();
+    await runtimeHeader.click();
+    await expect(runtimeHeader).toHaveAttribute('aria-sort', 'descending');
+    await expect(page).toHaveURL(/[?&]sort=runtime-desc(&|$)/);
+
+    await page.getByRole('link', { name: 'Stats', exact: true }).click();
+    await expect(page).toHaveURL(/\/stats/);
+    await page.getByRole('link', { name: 'Movies', exact: true }).click();
+    await expect(runtimeHeader).toHaveAttribute('aria-sort', 'descending');
+    await expect(page).toHaveURL(/[?&]sort=runtime-desc(&|$)/);
+
+    await page.reload();
+    await expect(runtimeHeader).toHaveAttribute('aria-sort', 'descending');
+    await expect(page.locator('.ant-table-row .movie-name-button').first()).toHaveText('Bravo');
+
+    // History: Dashboard, Movies (sorted twice), Stats, Movies — the two sort clicks pushed nothing.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/stats/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/movies\?sort=runtime-desc$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('an invalid sort in the address is ignored, the filters still apply', async ({ page }) => {
+    await mockMovies(page, rows);
+    await page.goto('/movies?sort=banana&director=Director%202');
+    await waitForTable(page);
+    await expect(page.locator('.ant-table-row')).toHaveCount(1);
+    await expect(page.locator('th.ant-table-cell[aria-sort]')).toHaveCount(0);
+    await expect(page).not.toHaveURL(/sort=/);
+  });
+
+  test('export follows the shared sort', async ({ page }) => {
+    await openGrid(page);
+    await chooseOption(page, 'Sort by', 'Rating');
+    const csv = await exportCsv(page);
+    const lines = csv.split(/\r?\n/).filter(Boolean);
+    expect(lines[1]).toContain('Echo');
+    expect(lines.at(-1)).toContain('Foxtrot');
   });
 });
 
@@ -1196,6 +1530,72 @@ test.describe('Movies Add & Delete', () => {
     await expect(link).toHaveAttribute('rel', /noopener/);
   });
 
+  test('Add Movie: results tell films apart, and the outcome is announced', async ({ page }) => {
+    const base = [makeMovie(1)];
+    const imported = makeMovie(3, { 'Movie ID': '999001', Name: 'Dune' });
+    const setMovies = await mockMovies(page, base);
+    await page.route(/\/api\/tmdb\/search(\?|$)/, (route) => route.fulfill({
+      json: { results: [
+        { ...tmdbResult(999001, 'Dune'), year: '2021', overview: 'Paul Atreides travels to Arrakis.', voteAverage: 7.8 },
+        { ...tmdbResult(999002, 'Amélie'), originalTitle: "Le Fabuleux Destin d'Amélie Poulain" },
+      ] },
+    }));
+    await page.route('**/api/tmdb/import', (route) => {
+      setMovies([...base, imported]);
+      return route.fulfill({ status: 201, json: { movie: imported } });
+    });
+    await page.goto('/movies');
+    const modal = await openAddMovie(page);
+    await expect(modal.getByRole('textbox', { name: 'Movie name or TMDB/IMDb link' })).toBeVisible();
+    await modal.getByPlaceholder('Movie name').fill('Dune');
+    await modal.getByRole('button', { name: 'Search' }).click();
+    const dune = searchResult(modal, 'Dune');
+    await expect(dune).toContainText('Paul Atreides travels to Arrakis.');
+    await expect(dune).toContainText('⭐ 7.8');
+    await expect(searchResult(modal, 'Amélie')).toContainText("Le Fabuleux Destin d'Amélie Poulain");
+    const status = modal.getByRole('status');
+    await expect(status).toContainText('2 results');
+
+    await dune.getByRole('button', { name: 'Import' }).click();
+    await expect(status).toContainText('Imported Dune');
+
+    // View: the dialog closes and the film's details open, with its own address.
+    await dune.getByRole('button', { name: 'View Dune' }).click();
+    await expect(modal).not.toBeVisible();
+    await expect(page.getByRole('dialog')).toContainText('Dune');
+    await expect(page).toHaveURL(/[?&]movie=999001$/);
+  });
+
+  test('Add Movie: a pasted TMDB link looks the film up by id; a number is still a title', async ({ page }) => {
+    const urls: URL[] = [];
+    await page.route(/\/api\/tmdb\/search(\?|$)/, (route) => {
+      const url = new URL(route.request().url());
+      urls.push(url);
+      return route.fulfill({ json: url.searchParams.has('tmdbId')
+        ? { lookup: 'tmdb', results: [tmdbResult(603, 'The Matrix')] }
+        : { results: [tmdbResult(530915, '1917')] } });
+    });
+    await page.goto('/movies');
+    const modal = await openAddMovie(page);
+    const name = modal.getByPlaceholder('Movie name');
+    await name.fill('https://www.themoviedb.org/movie/603-the-matrix');
+    await modal.getByPlaceholder(/Actor/).fill('ignored person');
+    await modal.getByRole('button', { name: 'Search' }).click();
+    await expect(searchResult(modal, 'The Matrix')).toBeVisible();
+    await expect(modal.getByRole('status')).toContainText('Looked up by link');
+    expect(urls[0].searchParams.get('tmdbId')).toBe('603');
+    expect(urls[0].searchParams.has('query')).toBe(false);
+    expect(urls[0].searchParams.has('person')).toBe(false);
+
+    await modal.getByPlaceholder(/Actor/).fill('');
+    await name.fill('1917');
+    await modal.getByRole('button', { name: 'Search' }).click();
+    await expect(searchResult(modal, '1917')).toBeVisible();
+    expect(urls[1].searchParams.get('query')).toBe('1917');
+    expect(urls[1].searchParams.has('tmdbId')).toBe(false);
+    await expect(modal.getByRole('status')).not.toContainText('Looked up by link');
+  });
+
   test('Add Movie: search, import, Added state and refetch', async ({ page }) => {
     // 'Added' comes from the catalogue, so the already-imported result is one of its rows.
     const base = [makeMovie(1), makeMovie(2, { 'Movie ID': '999002', Name: 'Mock Already There' })];
@@ -1237,7 +1637,8 @@ test.describe('Movies Add & Delete', () => {
 
     await fresh.getByRole('button', { name: 'Import' }).click();
     await expect(fresh.getByText('Added')).toBeVisible();
-    await expect(fresh.getByRole('button', { name: 'Import' })).toHaveCount(0);
+    // exact: "View Mock Import One" also contains "Import".
+    await expect(fresh.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
     expect(seen.importBody).toEqual({ movieId: 999001 });
 
     // refetch() picks up the new row without a reload; the modal keeps its results meanwhile.
@@ -1519,7 +1920,7 @@ test.describe('Movies Add & Delete', () => {
     const firstRow = page.locator('.ant-table-row').first();
     await expect(firstRow).toContainText(victim.Name);
 
-    await firstRow.getByRole('button', { name: victim.Name }).click();
+    await firstRow.getByRole('link', { name: `View details for ${victim.Name}`, exact: true }).click();
     await confirmDrawerDelete(page);
     await expect(page.locator('.ant-drawer-open')).toHaveCount(0);
     await expectTotal(page, 29);
@@ -2121,7 +2522,7 @@ test.describe('Stats Page', () => {
     await page.getByRole('tab', { name: /Explore/ }).click();
     const pane = activeTabPane(page);
     await expect(pane.getByText('Genre Distribution')).toBeVisible();
-    await expect(pane.getByText('Year × Genre Heatmap')).toBeVisible();
+    await expect(pane.getByText('Decade × Genre')).toBeVisible();
     await expect(pane.getByText('Top 10 Explorer')).toBeVisible();
   });
 
@@ -2131,7 +2532,8 @@ test.describe('Stats Page', () => {
     await expect(pane.getByText('Sort by:')).toBeVisible();
 
     await chooseOption(page, 'Top 10 metric', 'Longest Runtime');
-    await expect(pane.getByText('mins').first()).toBeVisible();
+    await expect(pane.getByRole('list', { name: 'Top 10: Longest Runtime' })).toBeVisible();
+    await expect(pane.getByText(/^\d+ min$/).first()).toBeVisible();
   });
 
   test('People: count tooltips show whole numbers, not ".00"', async ({ page }) => {
@@ -2246,7 +2648,7 @@ test.describe('Stats Page', () => {
     await expect(card).not.toContainText(/\b0\b/);
   });
 
-  test('a year range with no releases shows an empty state; Reset brings the tab back', async ({ page }) => {
+  test('a year range with no releases shows an empty state; Clear scope brings the tab back', async ({ page }) => {
     await mockMovies(page, [
       makeMovie(1, { 'Release Year': '1950', 'Release Date': '1950-03-01' }),
       makeMovie(2, { 'Release Year': '1960', 'Release Date': '1960-03-01' }),
@@ -2259,10 +2661,10 @@ test.describe('Stats Page', () => {
     await upper.focus();
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
     await expect(page.getByText('1953 – 1957 · 0 movies')).toBeVisible();
-    await expect(page.getByText('No movies released in this range')).toBeVisible();
+    await expect(page.getByText('No movies match this scope')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Reset range' }).click();
+    await page.getByRole('button', { name: 'Clear scope' }).click();
     await expect(page.getByRole('tab', { name: /Explore/, selected: true })).toBeVisible();
     await expect(page).toHaveURL('/stats?tab=explore');
   });
@@ -2452,6 +2854,458 @@ test.describe('Stats Page', () => {
     const box = await select.boundingBox();
     expect(Math.round(box?.width ?? 0)).toBe(200);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+});
+
+// ── Stats chart data (`stats-chart-data`) ─────────────────────────────────
+
+test.describe('Stats chart data', () => {
+  const card = (page: Page, title: string) =>
+    activeTabPane(page).locator('div').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).last();
+  const dataTable = (page: Page, title: string) => activeTabPane(page).getByRole('table', { name: title });
+
+  test('Show data lists every Movies by Language bar with its count; a row drills down like the bar', async ({ page }) => {
+    const movies = await fetchMovies(page);
+    const counts = topNWithOther(groupByField(movies as unknown as Movie[], 'Language'));
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    const toggle = card(page, 'Movies by Language').getByRole('button', { name: 'Show data' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(card(page, 'Movies by Language').getByRole('button', { name: 'Hide data' })).toHaveAttribute('aria-expanded', 'true');
+    const table = dataTable(page, 'Movies by Language');
+    await expect(table.getByRole('row')).toHaveCount(Object.keys(counts).length + 1);
+    for (const [code, n] of Object.entries(counts)) {
+      const label = isDrillableLabel(code) ? getLanguageName(code) : code;
+      await expect(table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) }))
+        .toContainText(n.toLocaleString('en-US'));
+    }
+
+    const [code, n] = Object.entries(counts).find(([c]) => isDrillableLabel(c))!;
+    await table.getByRole('button', { name: getLanguageName(code), exact: true }).press('Enter');
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    await expectTotal(page, n);
+  });
+
+  test('an "Other" row shows its value but has no drill-down button', async ({ page }) => {
+    const langs = ['en', 'fr', 'de', 'es', 'it', 'ja', 'ko', 'hi', 'zh'];
+    // English twice, so it is named whatever the tie order of the rest.
+    await mockMovies(page, [...langs.map((l, i) => makeMovie(i + 1, { Language: l })), makeMovie(10, { Language: 'en' })]);
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    await card(page, 'Movies by Language').getByRole('button', { name: 'Show data' }).click();
+    const other = dataTable(page, 'Movies by Language').getByRole('rowheader', { name: 'Other', exact: true });
+    await expect(other).toBeVisible();
+    await expect(other.getByRole('button')).toHaveCount(0);
+    await expect(dataTable(page, 'Movies by Language').getByRole('rowheader', { name: 'English' }).getByRole('button')).toHaveCount(1);
+  });
+
+  test('the scatter table lists each plotted film with both values', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Big Hit', 'Vote Count': '36110', 'Vote Average': '8.3' }),
+      makeMovie(2, { Name: 'Not Voted', 'Vote Count': '0', 'Vote Average': '0' }),
+    ]);
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    const title = 'Vote Count vs Vote Average (outlier check)';
+    await card(page, title).getByRole('button', { name: 'Show data' }).click();
+    const table = dataTable(page, title);
+    await expect(table.getByRole('columnheader')).toHaveText(['Movie', 'Vote Count', 'Vote Average']);
+    await expect(table.getByRole('row').filter({ hasText: 'Big Hit' })).toContainText('36,110');
+    await expect(table.getByRole('row').filter({ hasText: 'Big Hit' })).toContainText('8.3');
+    await expect(table.getByRole('row')).toHaveCount(2);
+  });
+
+  test('Download data as CSV saves the table with a BOM and raw numbers', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1, { Language: 'en' }), makeMovie(2, { Language: 'en' }), makeMovie(3, { Language: 'fr' })]);
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    const download = page.waitForEvent('download');
+    await card(page, 'Movies by Language').getByRole('button', { name: 'Download Movies by Language data as CSV' }).click();
+    const dl = await download;
+    expect(dl.suggestedFilename()).toBe('movies-by-language.csv');
+    const text = readFileSync((await dl.path())!, 'utf-8');
+    expect(text.charCodeAt(0)).toBe(0xfeff);
+    expect(text.slice(1).split('\n')).toEqual(['Category,Movies', 'English,2', 'French,1']);
+  });
+
+  test('the PNG export draws the chart title and the Stats scope above the chart', async ({ page }) => {
+    await mockMovies(page, [1, 2, 3, 4].map((i) => makeMovie(i, { Genres: i === 4 ? 'Comedy' : 'Drama' })));
+    await recordCanvasText(page);
+    await page.goto('/stats?tab=overview&year=2002-2004&genre=Drama');
+    await waitForStats(page);
+    const download = page.waitForEvent('download');
+    await card(page, 'Movies by Language').getByRole('button', { name: 'Download Movies by Language as PNG' }).click();
+    expect((await download).suggestedFilename()).toBe('movies-by-language.png');
+    const exported = await page.evaluate(() => (window as unknown as CanvasTextWindow).__canvasTexts
+      .filter((e) => !e.c.isConnected).map((e) => e.t));
+    expect(exported).toContain('Movies by Language');
+    expect(exported).toContain('2002–2004 · 2 movies · Genre: Drama');
+  });
+});
+
+// ── Stats Overview (`stats-overview-honest`) ──────────────────────────────
+
+test.describe('Stats Overview', () => {
+  const metricValue = (page: Page, label: string) =>
+    activeTabPane(page).getByText(label, { exact: true }).locator('xpath=preceding-sibling::*[1]');
+
+  test('the summary describes a catalogue: Total runtime, nothing "Watched"', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1, { Runtime: '120' }), makeMovie(2, { Runtime: '60' })]);
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    const pane = activeTabPane(page);
+    await expect(pane.getByText('Total runtime', { exact: true })).toBeVisible();
+    await expect(metricValue(page, 'Minutes')).toHaveText('180 mins');
+    await expect(metricValue(page, 'Hours')).toHaveText('3 hrs');
+    await expect(pane.getByText(/Watched/)).toHaveCount(0);
+  });
+
+  test('numbers are final on first paint and a scope change shows the new value directly', async ({ page }) => {
+    // No reduced motion here. A paused clock would freeze any count-up at 0 (see the Reduced motion
+    // suite for why Stats loads once before the clock is paused).
+    await mockMovies(page, Array.from({ length: 12 }, (_, i) => makeMovie(i + 1)));
+    await page.clock.install();
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await nav.getByRole('link', { name: 'Dashboard', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+    await page.clock.pauseAt(Date.now() + 60_000);
+    await nav.getByRole('link', { name: 'Stats', exact: true }).click();
+    await expect(metricValue(page, 'Total Movies')).toHaveText('12');
+    await expect(metricValue(page, 'Longest Runtime')).toHaveText('102 mins');
+
+    await page.getByRole('slider').last().focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(metricValue(page, 'Total Movies')).toHaveText('11');
+    await expect(metricValue(page, 'Longest Runtime')).toHaveText('101 mins');
+  });
+
+  test('with no known runtime the runtime values show "—"', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1, { Runtime: '0' }), makeMovie(2, { Runtime: '' })]);
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    for (const label of ['Average Runtime', 'Longest Runtime', 'Shortest Runtime', 'Minutes', 'Hours', 'Days', 'Years']) {
+      await expect(metricValue(page, label), label).toHaveText('—');
+    }
+    await expect(activeTabPane(page).getByRole('button', { name: /^Longest Runtime,/ })).toHaveCount(0);
+  });
+
+  test('Longest Runtime opens its film; a shared Shortest Runtime opens Movies with those films', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Short A', Runtime: '80' }),
+      makeMovie(2, { Name: 'Epic', Runtime: '238' }),
+      makeMovie(3, { Name: 'Short B', Runtime: '80' }),
+      makeMovie(4, { Name: 'Middle', Runtime: '120' }),
+    ]);
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    await activeTabPane(page).getByRole('button', { name: 'Longest Runtime, 238 mins' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Epic');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+
+    await activeTabPane(page).getByRole('button', { name: 'Shortest Runtime, 80 mins' }).click();
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    await expectTotal(page, 2);
+    await expect(page.locator('.ant-table-row', { hasText: 'Short A' })).toBeVisible();
+    await expect(page.locator('.ant-table-row', { hasText: 'Short B' })).toBeVisible();
+  });
+
+  test('Earliest Release opens Movies for that year, within the Stats scope', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Genres: 'Drama', 'Release Year': '1954', 'Release Date': '1954-03-01' }),
+      makeMovie(2, { Genres: 'Comedy', 'Release Year': '1954', 'Release Date': '1954-04-01' }),
+      makeMovie(3, { Genres: 'Drama', 'Release Year': '1960', 'Release Date': '1960-03-01' }),
+    ]);
+    await page.goto('/stats?tab=overview&genre=Drama');
+    await waitForStats(page);
+    await activeTabPane(page).getByRole('button', { name: 'Earliest Release, 1954' }).click();
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    await expect(filterChip(page, 'Year: 1954–1954')).toBeVisible();
+    await expect(filterChip(page, 'Genre: Drama')).toBeVisible();
+    await expectTotal(page, 1);
+  });
+});
+
+// ── Stats Explore tab (`stats-explore-tab`) ───────────────────────────────
+
+test.describe('Stats Explore tab', () => {
+  const topTen = (page: Page) => activeTabPane(page).getByRole('list', { name: /^Top 10: / });
+  const topNames = (page: Page) => topTen(page).getByRole('listitem').getByRole('button').allTextContents();
+
+  test('a Top 10 name opens the movie drawer on Stats', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Best One', 'Vote Average': '9.0' }),
+      makeMovie(2, { Name: 'Second', 'Vote Average': '7.0' }),
+    ]);
+    await page.goto('/stats?tab=explore');
+    await waitForStats(page);
+    await expect(topTen(page).getByRole('listitem')).toHaveCount(2);
+    await topTen(page).getByRole('button', { name: 'Best One' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Best One');
+    await expect(page).toHaveURL(/\/stats\?tab=explore/);
+  });
+
+  test('a drawer drill-down from a scoped Stats page is not limited by the scope', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Early Work', Director: 'Shared Director', 'Vote Average': '9.0' }),
+      makeMovie(6, { Name: 'Late Work', Director: 'Shared Director' }),
+      makeMovie(2, { Director: 'Someone Else' }),
+    ]);
+    await page.goto('/stats?tab=explore&year=2001-2003');
+    await waitForStats(page);
+    await topTen(page).getByRole('button', { name: 'Early Work' }).click();
+    const drawer = page.getByRole('dialog');
+    await drawer.getByRole('button', { name: 'Shared Director', exact: true }).click();
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    await expect(filterChip(page, 'Director: Shared Director')).toBeVisible();
+    await expect(filterChip(page, 'Year:')).toHaveCount(0);
+    await expectTotal(page, 2);
+  });
+
+  test('Lowest Rated and Most Voted rank like with like, with formatted values', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Low', 'Vote Average': '3.25', 'Vote Count': '36110' }),
+      makeMovie(2, { Name: 'Mid', 'Vote Average': '6.0', 'Vote Count': '200' }),
+      makeMovie(3, { Name: 'Unrated', 'Vote Average': '0', 'Vote Count': '0' }),
+      makeMovie(4, { Name: 'High', 'Vote Average': '8.0', 'Vote Count': '5000' }),
+    ]);
+    await page.goto('/stats?tab=explore');
+    await waitForStats(page);
+    await chooseOption(page, 'Top 10 metric', 'Lowest Rated');
+    await expect.poll(() => topNames(page)).toEqual(['Low', 'Mid', 'High']);
+    await expect(topTen(page).getByText('3.3 / 10')).toBeVisible();
+
+    await chooseOption(page, 'Top 10 metric', 'Most Voted');
+    await expect.poll(() => topNames(page)).toEqual(['Low', 'High', 'Mid']);
+    await expect(topTen(page).getByText('36,110 votes')).toBeVisible();
+  });
+
+  test('Most Recent leaves out a future-dated film', async ({ page }) => {
+    const next = new Date().getFullYear() + 2;
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Announced', 'Release Year': String(next), 'Release Date': `${next}-05-01` }),
+      makeMovie(2, { Name: 'Released' }),
+    ]);
+    await page.goto('/stats?tab=explore');
+    await waitForStats(page);
+    await chooseOption(page, 'Top 10 metric', 'Most Recent');
+    await expect.poll(() => topNames(page)).toEqual(['Released']);
+  });
+
+  test('the chosen ranking is kept after leaving Stats', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1), makeMovie(2)]);
+    await page.goto('/stats?tab=explore');
+    await waitForStats(page);
+    await chooseOption(page, 'Top 10 metric', 'Shortest Runtime');
+    await page.getByRole('link', { name: 'Movies', exact: true }).click();
+    await expectMoviesPage(page);
+    await page.getByRole('link', { name: 'Stats', exact: true }).click();
+    await waitForStats(page);
+    await page.getByRole('tab', { name: /Explore/ }).click();
+    await expect(topTen(page)).toHaveAccessibleName('Top 10: Shortest Runtime');
+  });
+
+  test('the heatmap: share tooltips, empty cells not clickable, a cell drills down to genre + decade', async ({ page }) => {
+    test.slow(); // pointer sweeps over the canvas (two here) take most of the default 30 s
+    // 1990s: Drama 2 (no Comedy); 2000s: Drama 1, Comedy 1.
+    const rows = [
+      makeMovie(1, { Genres: 'Drama', 'Release Year': '1995', 'Release Date': '1995-03-01' }),
+      makeMovie(2, { Genres: 'Drama', 'Release Year': '1996', 'Release Date': '1996-03-01' }),
+      makeMovie(3, { Genres: 'Drama', 'Release Year': '2005', 'Release Date': '2005-03-01' }),
+      makeMovie(4, { Genres: 'Comedy', 'Release Year': '2006', 'Release Date': '2006-03-01' }),
+    ];
+    await mockMovies(page, rows);
+    await recordCanvasText(page);
+    await page.goto('/stats?tab=explore');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, 'Decade × Genre');
+    await expect.poll(() => canvasTexts(canvas)).toContain('1990s');
+    const box = (await canvas.boundingBox())!;
+    const column = async (label: string) => (await canvasTextX(canvas, label))! / box.width;
+
+    // The 1990s Comedy cell is empty: one clickable cell in that column, two in the 2000s.
+    expect(await pointerRuns(page, canvas, 'y', await column('1990s'))).toHaveLength(1);
+    const cells = await pointerRuns(page, canvas, 'y', await column('2000s'));
+    expect(cells).toHaveLength(2);
+
+    // Tooltips follow the shown values.
+    await page.mouse.move(cells[0].x, cells[0].y);
+    await expect.poll(async () => (await canvasTexts(canvas)).some((t) => /^1 movie$/.test(t))).toBe(true);
+    await activeTabPane(page).getByText('% of decade').click();
+    await page.mouse.move(cells[1].x, cells[1].y);
+    await page.mouse.move(cells[0].x, cells[0].y);
+    await expect.poll(async () => (await canvasTexts(canvas)).some((t) => t.startsWith('50% of the 2000s'))).toBe(true);
+
+    await page.mouse.click(cells[0].x, cells[0].y);
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    // Movies clamps the decade to the data (the latest release is 2006), like any drill-down range.
+    await expect(filterChip(page, 'Year: 2000–2006')).toBeVisible();
+    await expect(filterChip(page, 'Genre:')).toHaveCount(1);
+    await expectTotal(page, 1);
+  });
+});
+
+// ── Stats scope (`stats-scope-in-address`) ───────────────────────────────
+
+test.describe('Stats scope', () => {
+  /**
+   * Years 2001–2008. Genres: Drama 4 (two also Comedy), Horror 3, one Comedy-only film, so within
+   * "Drama or Horror" the Explore genre bars are Drama 4, Horror 3, Comedy 2, top to bottom.
+   */
+  const rows = [
+    makeMovie(1, { Genres: 'Drama, Comedy' }),
+    makeMovie(2, { Genres: 'Drama, Comedy' }),
+    makeMovie(3, { Genres: 'Drama' }),
+    makeMovie(4, { Genres: 'Drama' }),
+    makeMovie(5, { Genres: 'Horror' }),
+    makeMovie(6, { Genres: 'Horror' }),
+    makeMovie(7, { Genres: 'Horror' }),
+    makeMovie(8, { Genres: 'Comedy' }),
+  ];
+  const historyLength = (page: Page) => page.evaluate(() => history.length);
+  const genreBars = (page: Page) => pointerRuns(page, chartCanvas(page, 'Genre Distribution (Top 20)'), 'y', 0.3);
+
+  test.beforeEach(async ({ page }) => {
+    await mockMovies(page, rows);
+  });
+
+  test('committing the year range writes year= without a history entry', async ({ page }) => {
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    const before = await historyLength(page);
+    await page.getByRole('slider').first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL('/stats?tab=ratings&year=2002-2008');
+    await expect(page.getByText('2002 – 2008 · 7 movies')).toBeVisible();
+    expect(await historyLength(page)).toBe(before);
+  });
+
+  test('Back after a drill-down restores the scope', async ({ page }) => {
+    // 2001–2007: Drama 4, Horror 3, Comedy 2, so the top bar is Drama.
+    await page.goto('/stats?tab=explore&year=2001-2007');
+    await waitForStats(page);
+    await expect(page.getByText('2001 – 2007 · 7 movies')).toBeVisible();
+    const [drama] = await genreBars(page);
+    await page.mouse.click(drama.x, drama.y);
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    await expect(filterChip(page, 'Year: 2001–2007')).toBeVisible();
+    await expectTotal(page, 4);
+
+    await page.goBack();
+    await expect(page).toHaveURL('/stats?tab=explore&year=2001-2007');
+    await expect(page.getByText('2001 – 2007 · 7 movies')).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Explore/, selected: true })).toBeVisible();
+  });
+
+  test('a scoped address survives a reload', async ({ page }) => {
+    await page.goto('/stats?tab=people&year=2002-2005&genre=Drama');
+    await waitForStats(page);
+    await expect(page.getByText('2002 – 2005 · 3 movies')).toBeVisible();
+    await expect(filterChip(page, 'Genre: Drama')).toBeVisible();
+    await page.reload();
+    await waitForStats(page);
+    await expect(page).toHaveURL('/stats?tab=people&genre=Drama&year=2002-2005');
+    await expect(page.getByText('2002 – 2005 · 3 movies')).toBeVisible();
+  });
+
+  test('an invalid year is ignored and the rest of the scope applies', async ({ page }) => {
+    await page.goto('/stats?tab=overview&year=banana&genre=Drama&sort=vote-desc&movie=900001');
+    await waitForStats(page);
+    await expect(page).toHaveURL('/stats?tab=overview&genre=Drama');
+    await expect(page.getByText('2001 – 2008 · 4 movies')).toBeVisible();
+    await expect(filterChip(page, 'Genre: Drama')).toBeVisible();
+  });
+
+  test('a range outside the data is dropped from the address', async ({ page }) => {
+    await page.goto('/stats?tab=overview&year=1800-1850');
+    await waitForStats(page);
+    await expect(page).toHaveURL('/stats?tab=overview');
+    await expect(page.getByText('2001 – 2008 · 8 movies')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reset', exact: true })).toHaveCount(0);
+  });
+
+  test('Movies opens Stats for exactly its filtered movies', async ({ page }) => {
+    await page.goto('/movies');
+    await waitForTable(page);
+    await expect(page.getByRole('button', { name: /^Stats for these/ })).toHaveCount(0);
+
+    await page.goto('/movies?genre=Horror');
+    await waitForTable(page);
+    await page.getByRole('button', { name: 'Stats for these 3 movies' }).click();
+    await expect(page).toHaveURL('/stats?tab=overview&genre=Horror');
+    await waitForStats(page);
+    await expect(page.getByText('2001 – 2008 · 3 movies')).toBeVisible();
+    await expect(filterChip(page, 'Genre: Horror')).toBeVisible();
+    await page.goBack();
+    await expectMoviesPage(page);
+  });
+
+  test('removing a chip updates the charts and the address', async ({ page }) => {
+    await page.goto('/stats?tab=overview&genre=Drama&genre=Comedy&all=genre');
+    await waitForStats(page);
+    await expect(page.getByText('2001 – 2008 · 2 movies')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove Genre (all of): Comedy' }).click();
+    // One value left: its "all" mode stays (as on Movies) and matches the same movies as "any".
+    await expect(page).toHaveURL('/stats?tab=overview&genre=Drama&all=genre');
+    await expect(page.getByText('2001 – 2008 · 4 movies')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page).toHaveURL('/stats?tab=overview');
+    await expect(page.getByRole('list', { name: 'Active filters' })).toHaveCount(0);
+  });
+
+  test('the count opens Movies with the same scope', async ({ page }) => {
+    await page.goto('/stats?tab=overview&year=2002-2005&genre=Drama');
+    await waitForStats(page);
+    await page.getByRole('link', { name: '3 movies', exact: true }).click();
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    await expectTotal(page, 3);
+    await expect(filterChip(page, 'Genre: Drama')).toBeVisible();
+    await expect(filterChip(page, 'Year: 2002–2005')).toBeVisible();
+  });
+
+  test('a drill-down Movies filters cannot express shows an alert and stays', async ({ page }) => {
+    test.slow(); // pointer sweeps over the canvas (two here) take most of the default 30 s
+    await page.goto('/stats?tab=explore&genre=Drama&genre=Horror');
+    await waitForStats(page);
+    await expect(page.getByText('2001 – 2008 · 7 movies')).toBeVisible();
+    const bars = await genreBars(page);
+    expect(bars).toHaveLength(3);
+    await page.mouse.click(bars[2].x, bars[2].y);
+    await expect(page.getByRole('alert')).toContainText("Comedy within Drama or Horror can't be opened as Movies filters");
+    await expect(page).toHaveURL('/stats?tab=explore&genre=Drama&genre=Horror');
+
+    // A value inside the scope opens Movies with that value only. The alert may have moved the
+    // chart, so find the bars again. The sweep's first sample can still read the pointer cursor left
+    // by the last click (a phantom run), so take the last three runs (Drama, Horror, Comedy), and click
+    // inside the bar rather than on its edge pixel.
+    const [drama] = (await genreBars(page)).slice(-3);
+    await page.mouse.click(drama.x, drama.y + 8);
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    await expect(filterChip(page, 'Genre: Drama')).toBeVisible();
+    await expect(filterChip(page, 'Genre: Horror')).toHaveCount(0);
+    await expectTotal(page, 4);
+  });
+
+  test('a scope with no movies shows an empty state, and its chip can still be removed', async ({ page }) => {
+    await page.goto('/stats?tab=explore&genre=Western');
+    await expect(page.getByText('No movies match this scope')).toBeVisible();
+    await expect(page.getByRole('tab')).toHaveCount(0);
+    await expect(page.getByRole('slider')).toHaveCount(2);
+    await page.getByRole('button', { name: 'Remove Genre: Western' }).click();
+    await expect(page.getByRole('tab', { name: /Explore/, selected: true })).toBeVisible();
+    await expect(page).toHaveURL('/stats?tab=explore');
   });
 });
 
@@ -3048,7 +3902,7 @@ test.describe('Edge Cases', () => {
     await page.goto('/movies');
     await waitForTable(page);
     await page.getByText('Grid', { exact: true }).click();
-    const card = page.getByRole('button', { name: 'View details for Described' });
+    const card = movieNameLink(page, 'Described');
     await expect(card).toHaveAccessibleDescription(/1994.*Jane Doe/);
     // The name is already the card's label, so the description doesn't repeat it.
     await expect(card).not.toHaveAccessibleDescription(/Described/);

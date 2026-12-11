@@ -69,13 +69,6 @@ export function movieNumbers(movie: Movie): MovieNumbers {
 }
 
 /**
- * Ascending comparator on one of a movie's numbers. Unknown values sort as 0 (as before movieNumbers;
- * Batch H P1.2 may move them last): the one place both Movies views take that rule from.
- */
-export const compareByNumber = (field: keyof MovieNumbers) =>
-  (a: Movie, b: Movie): number => (movieNumbers(a)[field] ?? 0) - (movieNumbers(b)[field] ?? 0);
-
-/**
  * The last released `releaseTime` for the viewer's local `today`. `releaseTime` is `Date.parse('YYYY-MM-DD')`,
  * i.e. UTC midnight, so comparing it with UTC midnight of the local date lets a film dated today count
  * as released in any time zone.

@@ -1,5 +1,5 @@
-import React, { Suspense, useCallback, useMemo, useState } from 'react';
-import { Row, Col, Typography, Button, Tag, Grid, Alert, Empty } from 'antd';
+import React, { useMemo, useState } from 'react';
+import { Row, Col, Typography, Button, Tag, Grid, Empty } from 'antd';
 import { useNavigate } from 'react-router';
 import type { ChartData } from 'chart.js';
 import {
@@ -25,8 +25,7 @@ import BarChart from '../components/Charts/BarChart';
 import DoughnutChart from '../components/Charts/DoughnutChart';
 import { ChartTitleContext } from '../components/Charts/chartTitle';
 import PosterThumb from '../components/PosterThumb';
-import ChunkErrorBoundary from '../components/ChunkErrorBoundary';
-import { retryableLazy, retryFailedLazies } from '../utils/retryableLazy';
+import { useLazyMovieDrawer } from '../hooks/useLazyMovieDrawer';
 import EmptyState from '../components/EmptyState';
 import { getCardStyle, SPACING, FONT_SIZE, CHART_PALETTE, CHART_PRIMARY, withAlpha } from '../utils/chartTheme';
 import { movieNumbers } from '../utils/movieNumbers';
@@ -38,14 +37,6 @@ import { useDrillDown } from '../contexts/DrilldownContext';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
 import type { Movie } from '../types/movie';
 import PageTitle from '../components/PageTitle';
-
-// Lazy: the drawer (Drawer, Descriptions, Image, Popconfirm) isn't needed for the landing page's
-// first paint, so it stays out of the initial bundle (frontend-performance spec) and loads on first open.
-// retryableLazy, like the route pages: a failed download is a ChunkLoadError (so the boundary passes
-// real drawer crashes up, B178) and retryFailedLazies() lets the next open download it again.
-const MovieDrawer = retryableLazy(() => import('../components/MovieDrawer'));
-
-const DRAWER_LOAD_ERROR = "Couldn't open movie details. Check your connection and try again.";
 
 /** The vote badge text, or null when the movie is unrated (parseVote's rule). */
 const formatVoteBadge = (raw: string): string | null => (parseVote(raw) === null ? null : `⭐ ${raw}`);
@@ -130,26 +121,7 @@ const Dashboard: React.FC = () => {
   const { isDark } = useTheme();
   const navigate = useNavigate();
   const drillDown = useDrillDown();
-  const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
-  // Mount the lazy drawer on first open and keep it mounted, so its close animation still plays.
-  const [drawerMounted, setDrawerMounted] = useState(false);
-  if (selectedMovie && !drawerMounted) setDrawerMounted(true);
-  // An inline Alert, not antd `message`: message isn't on the landing route and would add ~9 kB gzip to it.
-  const [drawerLoadFailed, setDrawerLoadFailed] = useState(false);
-  const handleDrawerLoadError = useCallback(() => {
-    setDrawerLoadFailed(true);
-    setSelectedMovie(null);
-    // Unmounting drops the failed boundary; the next open mounts a fresh one and downloads again.
-    // Chromium fetches a failed module again; a browser that caches the failure keeps failing, which
-    // is why the alert also offers a reload (B179).
-    setDrawerMounted(false);
-    retryFailedLazies();
-  }, []);
-  // A new open is a retry, so the previous failure's alert goes away.
-  const openMovie = useCallback((movie: Movie) => {
-    setDrawerLoadFailed(false);
-    setSelectedMovie(movie);
-  }, []);
+  const { openMovie, loadErrorAlert, drawer } = useLazyMovieDrawer();
   const screens = Grid.useBreakpoint();
   const miniChartHeight = screens.md ? 240 : 180;
   // The doughnut's bottom legend wraps to several rows on phones; give it room so no row is dropped.
@@ -239,16 +211,7 @@ const Dashboard: React.FC = () => {
       <Text style={{ display: 'block', color: 'var(--text-secondary)', marginBottom: SPACING.xxl }}>
         Snapshot of your movie collection — key stats, highlights, and trends at a glance.
       </Text>
-      {drawerLoadFailed && (
-        <Alert
-          type="error"
-          showIcon
-          title={DRAWER_LOAD_ERROR}
-          action={<Button size="small" onClick={() => window.location.reload()}>Reload page</Button>}
-          closable={{ onClose: () => setDrawerLoadFailed(false) }}
-          style={{ marginBottom: SPACING.lg }}
-        />
-      )}
+      {loadErrorAlert}
       {movies.length === 0 ? (
         <EmptyState
           description="No movies yet — add one to see stats and trends here."
@@ -390,13 +353,7 @@ const Dashboard: React.FC = () => {
       </>
       )}
 
-      {drawerMounted && (
-        <ChunkErrorBoundary onError={handleDrawerLoadError}>
-          <Suspense fallback={null}>
-            <MovieDrawer movie={selectedMovie} onClose={() => setSelectedMovie(null)} />
-          </Suspense>
-        </ChunkErrorBoundary>
-      )}
+      {drawer}
       </LoadingError>
     </div>
   );

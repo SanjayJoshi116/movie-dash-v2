@@ -2,13 +2,14 @@ import { Router } from 'express';
 import type { Movie } from '../../src/types/movie';
 import { CatalogueChangedError, type CatalogueStore, type Logger } from '../catalogueStore';
 import {
-  buildImportRow, DATE_ADDED_COLUMN, formatDateAdded, isTitledDetails, mergeRefreshed, TMDB_APPEND, TMDB_IMAGE_BASE,
+  buildImportRow, DATE_ADDED_COLUMN, formatDateAdded, isTitledDetails, mergeRefreshed, oneLine, str as asString, TMDB_APPEND, TMDB_IMAGE_BASE,
   TMDB_IMAGE_ORIGIN, type ImportRow,
 } from '../tmdbRow';
 import { mapWithConcurrency } from '../pool';
 import { parseIdList } from './catalogue';
 import { TmdbRequestError, tmdbErrorStatus, type TmdbClient } from '../tmdb';
 import { describeError } from '../bootstrap';
+import { IMDB_ID, TMDB_ID } from '../../src/utils/tmdbLink';
 
 interface TmdbMovieSummary {
   id: number;
@@ -17,7 +18,12 @@ interface TmdbMovieSummary {
   original_language?: string;
   poster_path?: string | null;
   popularity?: number;
+  overview?: unknown;
+  vote_average?: unknown;
+  vote_count?: unknown;
+  original_title?: unknown;
 }
+interface TmdbFindResponse { movie_results?: unknown }
 interface TmdbCrewCredit extends TmdbMovieSummary { job?: string }
 interface TmdbSearchMovieResponse { results: TmdbMovieSummary[] }
 interface TmdbPerson {
@@ -40,6 +46,8 @@ export interface PersonCandidate {
 }
 
 const MAX_PEOPLE = 5;
+/** Longest overview a search result carries (the dialog shows two lines of it). */
+export const OVERVIEW_MAX = 300;
 const MAX_RESULTS = 20;
 const ROLES = ['cast', 'director'] as const;
 type Role = (typeof ROLES)[number];
@@ -81,6 +89,37 @@ export function rankCredits<T extends TmdbMovieSummary>(credits: readonly T[], {
     .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
 }
 
+/** `text` on one line, cut at a word boundary to at most `max` characters (with "…"). */
+export function shortenOverview(raw: unknown, max = OVERVIEW_MAX): string {
+  const text = oneLine(raw);
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+const finite = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+
+/** A search result the dialog shows: what tells same-name films apart, plus whether it's imported. */
+function toResult(m: TmdbMovieSummary, imported: boolean) {
+  const title = asString(m.title);
+  const originalTitle = oneLine(m.original_title);
+  const votes = finite(m.vote_count);
+  const vote = finite(m.vote_average);
+  const overview = shortenOverview(m.overview);
+  return {
+    id: m.id,
+    title,
+    year: asString(m.release_date).slice(0, 4),
+    language: m.original_language ?? '',
+    posterUrl: m.poster_path ? `${TMDB_IMAGE_BASE}${m.poster_path}` : '',
+    alreadyImported: imported,
+    ...(overview ? { overview } : {}),
+    ...(vote !== null && votes !== null && votes > 0 ? { voteAverage: vote } : {}),
+    ...(originalTitle && originalTitle !== title.trim() ? { originalTitle } : {}),
+  };
+}
+
 export interface TmdbRoutesOptions {
   tmdb: TmdbClient;
   tmdbApiKey?: string;
@@ -102,6 +141,44 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
     }
     const query = typeof req.query.query === 'string' ? req.query.query.trim() : '';
     const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+    // A pasted TMDB/IMDb link (the client parses it): exactly that film, checked before
+    // any search-only parameter, which it ignores.
+    const tmdbIdParam = str(req.query.tmdbId);
+    const imdbIdParam = str(req.query.imdbId);
+    if (tmdbIdParam || imdbIdParam) {
+      if (tmdbIdParam ? !TMDB_ID.test(tmdbIdParam) : !IMDB_ID.test(imdbIdParam)) {
+        res.status(400).json({ error: 'tmdbId must be a positive whole number; imdbId must be tt followed by 7 to 10 digits' });
+        return;
+      }
+      let found: TmdbMovieSummary[];
+      try {
+        if (tmdbIdParam) {
+          const details = await tmdb.get<TmdbMovieSummary | null>(`/movie/${tmdbIdParam}`);
+          // The id asked for is the id: TMDB echoes it, but a stub or proxy body may not.
+          found = isTitledDetails(details) ? [{ ...details, id: Number(tmdbIdParam) }] : [];
+        } else {
+          const findRes = await tmdb.get<TmdbFindResponse | null>(`/find/${imdbIdParam}`, { external_source: 'imdb_id' });
+          // Only well-formed, titled film entries: a malformed reply is "no match", not a crash, and an
+          // untitled one would show as a blank result (B289).
+          found = (Array.isArray(findRes?.movie_results) ? findRes.movie_results : [])
+            .filter((m): m is TmdbMovieSummary => isTitledDetails(m) && typeof (m as TmdbMovieSummary).id === 'number')
+            .slice(0, 1);
+        }
+      } catch (err) {
+        if (tmdbErrorStatus(err) === 404) {
+          found = [];
+        } else {
+          logger.error('TMDB lookup failed:', describeError(err));
+          res.status(502).json({ error: 'TMDB request failed' });
+          return;
+        }
+      }
+      await store.reloadForRead();
+      res.json({ lookup: tmdbIdParam ? 'tmdb' : 'imdb', results: found.map((m) => toResult(m, store.has(String(m.id)))) });
+      return;
+    }
+
     // `person` is the name; `actor` (the original name) still works.
     const person = str(req.query.person) || str(req.query.actor);
     const yearParam = str(req.query.year);
@@ -115,6 +192,7 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
     // Anything but a positive integer is ignored (first match is used).
     const personIdParam = str(req.query.personId);
     const requestedPersonId = /^[1-9]\d*$/.test(personIdParam) ? Number(personIdParam) : null;
+
     if (!query && !person) {
       res.status(400).json({ error: 'query or actor is required' });
       return;
@@ -156,14 +234,7 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
     await store.reloadForRead();
     res.json({
       ...(people ? { people, personId } : {}),
-      results: results.slice(0, MAX_RESULTS).map((m) => ({
-        id: m.id,
-        title: m.title,
-        year: m.release_date ? m.release_date.slice(0, 4) : '',
-        language: m.original_language ?? '',
-        posterUrl: m.poster_path ? `${TMDB_IMAGE_BASE}${m.poster_path}` : '',
-        alreadyImported: store.has(String(m.id)),
-      })),
+      results: results.slice(0, MAX_RESULTS).map((m) => toResult(m, store.has(String(m.id)))),
     });
   });
 

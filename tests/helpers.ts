@@ -90,12 +90,17 @@ export function filterChip(page: Page, text: string): Locator {
 }
 
 /**
- * The Movies grid's cards, one locator per card: its name button, named "View details for <Name>"
+ * The Movies grid's cards, one locator per card: its name link, named "View details for <Name>"
  * and described by the card's other details. Clicking it opens the movie, as a click anywhere on the
  * card does (the card itself isn't a button: B229).
  */
 export function movieCards(page: Page): Locator {
   return page.locator('.ant-card .movie-name-button');
+}
+
+/** A movie's name link (table row or grid card), named "View details for <name>". */
+export function movieNameLink(page: Page, name: string): Locator {
+  return page.getByRole('link', { name: `View details for ${name}`, exact: true });
 }
 
 /** `text` with RegExp metacharacters escaped, for building a name pattern from data. */
@@ -172,9 +177,21 @@ export async function selectInDrawer(page: Page, label: string, option?: string)
 /** Picks `option` in the (non-multiple) Select labelled `label`. */
 export async function chooseOption(page: Page, label: string, option: string) {
   // A single Select's search input sits under its selection text, so click the Select itself.
-  await page.locator('.ant-select').filter({ has: page.getByRole('combobox', { name: label }) }).click();
-  await openDropdown(page).getByTitle(option, { exact: true }).click();
-  await expect(openDropdown(page)).toHaveCount(0);
+  const select = page.locator('.ant-select').filter({ has: page.getByRole('combobox', { name: label }) });
+  await select.click();
+  const dropdown = openDropdown(page);
+  await expect(dropdown).toBeVisible();
+  // By keyboard, like selectInDrawer: the list is virtual, so an option past the first few isn't
+  // rendered until arrowing scrolls it into existence.
+  const activeTitle = () => dropdown.evaluate((d) => d.querySelector('.ant-select-item-option-active')?.getAttribute('title') ?? null);
+  for (let i = 0; i < 300; i++) {
+    if ((await activeTitle()) === option) break;
+    await page.keyboard.press('ArrowDown');
+  }
+  expect(await activeTitle(), `option "${option}" in the ${label} list`).toBe(option);
+  await page.keyboard.press('Enter');
+  await expect(dropdown).toHaveCount(0);
+  await expect(select).toContainText(option);
 }
 
 /** Clicks the open drawer's Delete and confirms it in the Popconfirm. */

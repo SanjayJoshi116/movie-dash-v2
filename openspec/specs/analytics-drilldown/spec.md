@@ -22,7 +22,7 @@ When a user clicks a clickable chart element, the system SHALL navigate to the M
 - **THEN** every movie longer than 180 minutes is listed, and the runtime filter control shows a range it can display
 
 ### Requirement: Stats drill-downs respect the Release Year Range
-When the Stats page's Release Year Range is narrowed, every drill-down from any Stats tab SHALL also limit results to that year range. A drill-down that itself selects years (a specific year or a decade) SHALL list only the years that fall inside the active range.
+When the Stats page is scoped (by its Release Year Range or any other filter), every drill-down from any Stats tab SHALL also limit results to that scope. A drill-down that itself selects years (a specific year or a decade) SHALL list only the years that fall inside the active range. A drill-down that selects a value of a list filter the scope already uses SHALL list the scope's movies that have that value: with a scope in "all" mode or with one value, the value is added in "all" mode; with a scope in "any" mode, a value among the scope's values replaces them.
 
 #### Scenario: Genre click within a narrowed range
 - **WHEN** the range is 2010–2015 and the user clicks the "Drama" bar showing 40 movies
@@ -31,6 +31,14 @@ When the Stats page's Release Year Range is narrowed, every drill-down from any 
 #### Scenario: Decade click partially outside the range
 - **WHEN** the range is 2005–2015 and the user clicks the "2000s" element
 - **THEN** the Movies page lists only movies from 2005–2009
+
+#### Scenario: Language click within a genre scope
+- **WHEN** Stats is scoped to Drama and the user clicks the "French" bar showing 12 movies
+- **THEN** the Movies page lists the 12 French Drama movies
+
+#### Scenario: Genre click within a one-genre scope
+- **WHEN** Stats is scoped to Drama and the user clicks the "Comedy" bar showing 9 movies
+- **THEN** the Movies page lists the 9 movies that are both Drama and Comedy
 
 ### Requirement: Unknown and aggregate categories are not drill-down targets
 Chart elements that stand for missing values ("Unknown") or for a group of many categories ("Other") SHALL NOT navigate when clicked, and SHALL NOT show a clickable cursor.
@@ -146,18 +154,22 @@ When no movie in scope has a release year, the Stats Overview's Earliest Release
 - **THEN** Earliest Release and Latest Release do not show 0
 
 ### Requirement: Stats Release Year Range stays within the data
-After the catalogue changes, the Stats Release Year Range SHALL be limited to the new span of release years. If the narrowed range no longer overlaps the data, or now covers the full span, it SHALL reset to the full span, and the Reset button SHALL be hidden.
+After the catalogue changes, and when a Stats address names a range outside the data, the Stats Release Year Range SHALL be limited to the span of release years. If the range no longer overlaps the data, or covers the full span, it SHALL reset to the full span, and the Reset button SHALL be hidden. The address SHALL be corrected to the range shown, replacing the current entry.
 
 #### Scenario: Latest year removed
 - **WHEN** the range is narrowed to 2015–2024 and a refresh changes the latest release year to 2020
-- **THEN** the range label reads 2015 – 2020
+- **THEN** the range label reads 2015 – 2020 and the address reads `year=2015-2020`
 
 #### Scenario: Range now covers everything
 - **WHEN** the range is narrowed and a refresh makes the data span fit inside it
-- **THEN** the label shows the full span and the Reset button is hidden
+- **THEN** the label shows the full span, the Reset button is hidden and the address has no `year` parameter
+
+#### Scenario: Address range outside the data
+- **WHEN** the user opens `/stats?year=1800-1850` and the earliest release is 1920
+- **THEN** the page shows the full span and the address has no `year` parameter
 
 ### Requirement: Stats has empty states
-When the catalogue is empty, the Stats page SHALL show an empty-state message with a button that opens the Movies page, instead of the year slider and tabs. When the catalogue has movies but none fall in the selected Release Year Range, the page SHALL show an empty-state message with a way to reset the range, instead of the tabs.
+When the catalogue is empty, the Stats page SHALL show an empty-state message with a button that opens the Movies page, instead of the year slider and tabs. When the catalogue has movies but none fall in the Stats scope, the page SHALL show an empty-state message with a way to clear the scope, instead of the tabs; the scope chips and the year slider SHALL stay visible.
 
 #### Scenario: Empty catalogue
 - **WHEN** the Stats page loads and the catalogue has no movies
@@ -165,18 +177,26 @@ When the catalogue is empty, the Stats page SHALL show an empty-state message wi
 
 #### Scenario: Range with no releases
 - **WHEN** the Release Year Range covers years with no releases
-- **THEN** the tabs are replaced by an empty-state message, and resetting the range shows the previously active tab again
+- **THEN** the tabs are replaced by an empty-state message, and clearing the scope shows the previously active tab again
+
+#### Scenario: Filter scope with no movies
+- **WHEN** a Stats address scopes to a genre no movie in the catalogue has
+- **THEN** the tabs are replaced by an empty-state message, and the genre chip can still be removed
 
 ### Requirement: Top 10 date rankings use known release dates
-The Top 10 explorer's "Oldest" ranking SHALL include only movies with a known release date or year. It SHALL order them by release date, using the year when the date is missing.
+The Top 10 explorer's "Oldest" and "Most Recent" rankings SHALL include only movies with a known release date or year. They SHALL order them by release date, using the year when the date is missing. "Most Recent" SHALL leave out movies released after today.
 
 #### Scenario: Undated movie
 - **WHEN** a movie has neither a release date nor a release year
-- **THEN** it does not appear in the "Oldest" ranking
+- **THEN** it does not appear in the "Oldest" or "Most Recent" ranking
 
 #### Scenario: Same-year movies
 - **WHEN** two movies were released in the same year on different dates
 - **THEN** the one released earlier ranks higher in "Oldest"
+
+#### Scenario: Announced film
+- **WHEN** a movie's release date is after today
+- **THEN** it does not appear in "Most Recent"
 
 ### Requirement: Stats rating averages leave out unrated movies
 Every average-rating figure on the Stats tabs (by director, actor, genre, language, release year and runtime length) SHALL count only movies with a vote average above 0. Unrated movies SHALL NOT lower an average or count toward a minimum-films threshold. A category with no rated movies SHALL NOT be plotted as an average of 0.
@@ -195,3 +215,155 @@ The Ratings tab's "Average Vote by Year" line SHALL show every year from the ear
 #### Scenario: Gap years
 - **WHEN** rated movies in scope were released only in 1962 and 1971
 - **THEN** the axis shows every year from 1962 to 1971, the line is broken between them, and clicking an empty year does nothing
+
+### Requirement: Stats scope is in the address
+The Stats page's scope (its Release Year Range and any other Movies filter) SHALL be part of the page address, written in the same parameter format as the Movies page address, alongside the tab. An unscoped page SHALL write no filter parameter. Changing the scope on the page SHALL replace the current history entry rather than add one. Opening, reloading, or returning (Back/Forward) to a Stats address SHALL show that scope. Invalid filter values, unknown parameters and Movies-only parameters (sort, open movie) SHALL be ignored, and the other parameters still applied.
+
+#### Scenario: Narrowing the year range
+- **WHEN** the user narrows the Release Year Range to 1990–1999 on the Ratings tab
+- **THEN** the address reads `/stats?tab=ratings&year=1990-1999` and the browser history gains no entry
+
+#### Scenario: Back after a drill-down
+- **WHEN** the range is 1990–1999, the user clicks a chart element that opens the Movies page, and then presses Back
+- **THEN** Stats shows the same tab with the range 1990–1999
+
+#### Scenario: Reload and shared link
+- **WHEN** the user reloads `/stats?tab=people&year=2000-2009&genre=Drama`, or opens it in a new tab
+- **THEN** every tab is computed from the Drama movies released in 2000–2009
+
+#### Scenario: Unscoped page
+- **WHEN** the scope is cleared
+- **THEN** the address is `/stats?tab=<tab>` with no filter parameter
+
+#### Scenario: Invalid value
+- **WHEN** the user opens `/stats?tab=overview&year=banana&genre=Drama`
+- **THEN** the year parameter is ignored and the page is scoped to Drama
+
+### Requirement: Movies opens Stats for its filtered movies
+While a search or filter is active, the Movies page SHALL offer a control that opens the Stats page scoped to exactly the movies it lists (its filters and its applied search). The scope SHALL be a snapshot: later changes on the Movies page SHALL NOT change an open Stats page.
+
+#### Scenario: Filtered Movies list
+- **WHEN** the Movies page lists 42 Drama movies from 1990–1999 and the user activates "Stats for these 42 movies"
+- **THEN** the Stats page opens scoped to those filters and reports 42 movies
+
+#### Scenario: No filter active
+- **WHEN** no search or filter is active on the Movies page
+- **THEN** the control is not shown
+
+### Requirement: Stats shows and edits its scope
+The Stats page SHALL show every scope filter other than the Release Year Range as a removable chip, with a "Clear all" control, using the same chip wording as the Movies page; the year range SHALL stay on its slider. Removing a chip or clearing all SHALL update the charts and the address. The movie count beside the range SHALL be a link that opens the Movies page with the same scope.
+
+#### Scenario: Removing a chip
+- **WHEN** Stats is scoped to Drama and Comedy in "all" mode and the user removes the Comedy chip
+- **THEN** every tab is computed from all Drama movies in the year range, and the address no longer contains Comedy
+
+#### Scenario: Count link
+- **WHEN** the range is 1990–1999, the page reports 312 movies and the user activates the count
+- **THEN** the Movies page opens listing the same 312 movies
+
+### Requirement: An inexpressible drill-down is explained
+When a drill-down from a scoped Stats page selects a value of a filter that the scope already narrows to two or more values in "any" mode, and that value is not one of them, the Stats page SHALL NOT navigate; it SHALL show an alert naming the value and the scope filter and suggesting to narrow the scope first.
+
+#### Scenario: Genre outside an any-mode scope
+- **WHEN** Stats is scoped to Drama or Horror (any) and the user clicks "Comedy" in a genre chart
+- **THEN** the page stays on Stats and an alert explains that Comedy within Drama or Horror can't be opened as Movies filters
+
+#### Scenario: Genre inside an any-mode scope
+- **WHEN** Stats is scoped to Drama or Horror (any) and the user clicks "Drama"
+- **THEN** the Movies page lists the Drama movies of the scope
+
+### Requirement: Top 10 rows open the film
+Each movie in the Stats Top 10 list SHALL open that movie's details drawer on the Stats page. Drill-downs started from that drawer SHALL NOT be limited by the Stats scope.
+
+#### Scenario: Opening a ranked film
+- **WHEN** the user activates the first movie of the Top 10 list
+- **THEN** that movie's details drawer opens on the Stats page
+
+#### Scenario: Drawer drill-down ignores the scope
+- **WHEN** Stats is scoped to 1990–1999 and the user activates the director in an open drawer
+- **THEN** the Movies page lists all that director's films, of every year
+
+### Requirement: Top 10 rankings compare like with like
+The Top 10 list SHALL offer Highest Rated, Lowest Rated, Most Voted, Longest Runtime, Shortest Runtime, Most Recent and Oldest. Rankings SHALL use only movies whose value is known: unrated movies never appear in a rating ranking, movies with no vote count in Most Voted, movies with an unknown runtime in a runtime ranking. Popularity SHALL NOT be offered as a ranking, since it is recorded at import time and is not comparable across imports. Each value SHALL be shown formatted: a rating to one decimal out of 10, a runtime in whole minutes, a vote count with digit grouping, a date as DD-MM-YYYY. The chosen ranking SHALL be kept when the user leaves Stats and returns in the same tab.
+
+#### Scenario: Lowest Rated
+- **WHEN** the user picks Lowest Rated
+- **THEN** the list shows the lowest-rated movies among those that meet the vote rule, lowest first, with no unrated movie
+
+#### Scenario: Most Voted
+- **WHEN** the user picks Most Voted
+- **THEN** the list is ordered by vote count, shown as for example "36,110 votes"
+
+#### Scenario: Formatted rating
+- **WHEN** a ranked movie's stored vote average is 7.25
+- **THEN** its value reads "7.3 / 10"
+
+#### Scenario: Metric kept
+- **WHEN** the user picks Shortest Runtime, opens the Movies page and comes back to Stats Explore
+- **THEN** Shortest Runtime is still selected
+
+### Requirement: The heatmap shows shares and drills down
+The Decade × Genre heatmap SHALL offer three value modes: the count of movies, the share of the decade's movies, and the share of the genre's movies; cell colour and tooltip SHALL follow the shown mode. Activating a cell with at least one movie SHALL open the Movies page filtered to that genre and decade, within the Stats scope. Cells with no movies SHALL NOT be drill-down targets.
+
+#### Scenario: Share of decade
+- **WHEN** the user switches the heatmap to share of decade
+- **THEN** each cell's tooltip shows the percentage of that decade's movies that have the genre
+
+#### Scenario: Cell drill-down
+- **WHEN** the user clicks the Drama cell of the 1990s holding 14 movies
+- **THEN** the Movies page lists the 14 Drama movies released 1990–1999
+
+#### Scenario: Empty cell
+- **WHEN** the pointer is over a cell with no movies
+- **THEN** it shows no pointer cursor and clicking it does nothing
+
+### Requirement: Stats Overview describes a catalogue, not a watch log
+The Stats Overview SHALL present the sum of the scope's runtimes as total runtime, in minutes, hours, days and years, and SHALL NOT describe it as time watched.
+
+#### Scenario: Total runtime card
+- **WHEN** the user opens Stats Overview
+- **THEN** a "Total runtime" card shows Minutes, Hours, Days and Years, and no label contains "Watched"
+
+### Requirement: Stats summary does not show unknown runtimes as zero
+When no movie in scope has a known runtime, the Stats Overview's Average, Longest and Shortest Runtime and the total runtime values SHALL show a placeholder dash instead of 0.
+
+#### Scenario: No known runtime
+- **WHEN** every movie in scope has a runtime of 0 or none
+- **THEN** the runtime values show "—" with no "mins" suffix
+
+### Requirement: Overview metric cards open what they name
+Longest and Shortest Runtime SHALL open the details drawer of the film with that runtime; when several films in scope share it, they SHALL open the Movies page listing those films. Earliest and Latest Release SHALL open the Movies page for that release year, within the Stats scope. A value shown as a placeholder SHALL NOT be operable.
+
+#### Scenario: Single longest film
+- **WHEN** one film in scope has the longest runtime and the user activates Longest Runtime
+- **THEN** that film's details drawer opens on the Stats page
+
+#### Scenario: Shared shortest runtime
+- **WHEN** two films in scope share the shortest runtime of 80 minutes and the user activates Shortest Runtime
+- **THEN** the Movies page lists those two films
+
+#### Scenario: Earliest release
+- **WHEN** the earliest release in scope is 1954 and the user activates Earliest Release
+- **THEN** the Movies page lists the scope's movies released in 1954
+
+### Requirement: Chart data can be downloaded
+Every chart card on the Stats page SHALL offer a download of the chart's figures as a CSV file named after the chart, with the same rows and columns as its data table. Values SHALL be raw numbers (not shortened or currency-formatted), text cells SHALL be guarded against spreadsheet formulas like the Movies export, and the file SHALL start with a UTF-8 byte order mark.
+
+#### Scenario: Downloading a chart's data
+- **WHEN** the user activates "Download data as CSV" on "Movies by Language"
+- **THEN** a file `movies-by-language.csv` downloads with a header row and one row per language with its count
+
+#### Scenario: Money values
+- **WHEN** the user downloads the data of a revenue chart
+- **THEN** revenue cells hold whole dollar amounts, not "$1.2B"
+
+### Requirement: Chart image export names the chart and its scope
+A chart exported as an image from the Stats page SHALL show the chart's title and the Stats scope (the release year span, any other scope filter, and the number of movies) above the chart, on the theme's solid background.
+
+#### Scenario: Scoped export
+- **WHEN** Stats is narrowed to 1990–1999 with 312 movies and the user downloads "Movies by Language" as PNG
+- **THEN** the image shows "Movies by Language" and "1990–1999 · 312 movies" above the chart
+
+#### Scenario: Unscoped export
+- **WHEN** Stats is not scoped
+- **THEN** the image shows the title and the full year span with the catalogue's movie count

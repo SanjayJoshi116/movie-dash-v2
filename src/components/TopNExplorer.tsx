@@ -1,51 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { Select, Typography } from 'antd';
 import type { Movie } from '../types/movie';
-import { movieNumbers } from '../utils/movieNumbers';
-import { formatDateDDMMYYYY } from '../utils/formatDate';
-import { ratingPool, MIN_VOTES_FOR_RATING } from '../utils/statsHelpers';
+import { MIN_VOTES_FOR_RATING } from '../utils/statsHelpers';
+import { DEFAULT_TOP_N_METRIC, TOP_N_METRICS, rankTopN, topNMetric, type TopNMetricKey } from '../utils/topNMetrics';
+import { PREF_KEYS, readPref, writePref } from '../utils/preferences';
+import { useOpenMovie } from './StatsTabs/statsMovie';
 
 const { Text } = Typography;
-
-type Metric = 'highest_rated' | 'longest_runtime' | 'most_recent' | 'oldest' | 'most_popular';
 
 interface TopNExplorerProps {
   movies: Movie[];
   isDark?: boolean;
 }
 
-const METRIC_OPTIONS: { value: Metric; label: string }[] = [
-  { value: 'highest_rated',   label: 'Highest Rated' },
-  { value: 'longest_runtime', label: 'Longest Runtime' },
-  { value: 'most_recent',     label: 'Most Recent' },
-  { value: 'oldest',          label: 'Oldest' },
-  { value: 'most_popular',    label: 'Most Popular' },
-];
+const METRIC_KEYS = TOP_N_METRICS.map((m) => m.key);
 
-function getMetricValue(movie: Movie, metric: Metric): { raw: number; display: string } {
-  const n = movieNumbers(movie);
-  switch (metric) {
-    case 'highest_rated':
-      return { raw: n.vote ?? 0, display: `${movie['Vote Average']} / 10` };
-    case 'longest_runtime':
-      return { raw: n.runtime ?? 0, display: `${movie.Runtime} mins` };
-    case 'most_recent': {
-      if (n.releaseTime === null) return { raw: -Infinity, display: movie['Release Date'] || movie['Release Year'] };
-      return { raw: n.releaseTime, display: formatDateDDMMYYYY(movie['Release Date']) };
-    }
-    case 'oldest': {
-      // By release date, falling back to Jan 1 of the year; neither → NaN, so the movie is left out.
-      if (n.releaseTime !== null) return { raw: -n.releaseTime, display: formatDateDDMMYYYY(movie['Release Date']) };
-      return { raw: n.year === null ? NaN : -Date.UTC(n.year, 0, 1), display: movie['Release Year'] };
-    }
-    case 'most_popular': {
-      const p = n.popularity ?? 0;
-      return { raw: p, display: p.toFixed(1) };
-    }
-  }
-}
-
-const DATE_METRICS: ReadonlySet<Metric> = new Set<Metric>(['most_recent', 'oldest']);
+const METRIC_OPTIONS = TOP_N_METRICS.map((m) => ({ value: m.key, label: m.label }));
 
 const RANK_COLORS = ['#e879f9', '#818cf8', '#38bdf8', '#34d399', '#fbbf24'];
 // Ranks 6–10: a theme token, not a fixed white (which was nearly invisible in light theme).
@@ -53,22 +23,17 @@ const RANK_COLORS = ['#e879f9', '#818cf8', '#38bdf8', '#34d399', '#fbbf24'];
 const RANK_COLOR_REST = 'var(--text-secondary)';
 
 const TopNExplorer: React.FC<TopNExplorerProps> = ({ movies, isDark = true }) => {
-  const [metric, setMetric] = useState<Metric>('highest_rated');
+  // Kept for the tab's session; a removed ranking (the old most_popular) falls back to the default.
+  const [metric, setMetricState] = useState<TopNMetricKey>(
+    () => readPref(PREF_KEYS.topNMetric, METRIC_KEYS, true) ?? DEFAULT_TOP_N_METRIC,
+  );
+  const setMetric = (next: TopNMetricKey) => {
+    setMetricState(next);
+    writePref(PREF_KEYS.topNMetric, next, true);
+  };
+  const openMovie = useOpenMovie();
 
-  const { topMovies, voteCutoffApplied } = useMemo(() => {
-    const { pool, cutoffApplied: cutoff } = metric === 'highest_rated'
-      ? ratingPool(movies)
-      : { pool: movies, cutoffApplied: false };
-    // Each movie's value is computed once, not on every sort comparison.
-    const top = pool
-      .map((movie) => ({ movie, raw: getMetricValue(movie, metric).raw }))
-      // 0 means unknown for votes/runtime/popularity, but is a real timestamp (1970-01-01) for dates.
-      .filter(({ raw }) => isFinite(raw) && (DATE_METRICS.has(metric) || raw !== 0))
-      .sort((a, b) => b.raw - a.raw)
-      .slice(0, 10)
-      .map(({ movie }) => movie);
-    return { topMovies: top, voteCutoffApplied: cutoff };
-  }, [movies, metric]);
+  const { ranked, cutoffApplied } = useMemo(() => rankTopN(movies, metric, new Date()), [movies, metric]);
 
   // Text uses the theme tokens (the old light-theme 0.45 alpha was too faint); surfaces keep isDark.
   const textPrimary = 'var(--text-primary)';
@@ -88,19 +53,22 @@ const TopNExplorer: React.FC<TopNExplorerProps> = ({ movies, isDark = true }) =>
           style={{ width: 200, maxWidth: '100%' }}
           aria-label="Top 10 metric"
         />
-        {voteCutoffApplied && (
+        {cutoffApplied && (
           <Text style={{ color: textSecondary, fontSize: 12 }}>min. {MIN_VOTES_FOR_RATING} votes</Text>
         )}
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {topMovies.map((movie, index) => {
-          const { display } = getMetricValue(movie, metric);
+      {/* An ordered list: screen readers announce each entry's position and the list length, so
+          the rank badges are decorative. */}
+      <ol className="plain-list" aria-label={`Top 10: ${topNMetric(metric).label}`} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {ranked.map(({ movie, display }, index) => {
           const rankColor = RANK_COLORS[index] ?? RANK_COLOR_REST;
           const isTop3 = index < 3;
+          // Only the known parts: a blank director or genres leaves no stray separator.
+          const details = [movie.Director.trim(), movie.Genres.trim()].filter((v) => v !== '').join(' · ');
 
           return (
-            <div
+            <li
               key={movie['Movie ID']}
               style={{
                 display: 'flex',
@@ -115,6 +83,7 @@ const TopNExplorer: React.FC<TopNExplorerProps> = ({ movies, isDark = true }) =>
               }}
             >
               <div
+                aria-hidden="true"
                 style={{
                   width: 36,
                   height: 36,
@@ -134,31 +103,34 @@ const TopNExplorer: React.FC<TopNExplorerProps> = ({ movies, isDark = true }) =>
               </div>
 
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Text
+                {/* A button, not a link: Stats has no per-movie address; the drawer opens in place. */}
+                <button
+                  type="button"
+                  className="movie-name-button"
+                  onClick={() => openMovie(movie)}
                   style={{
                     color: textPrimary,
                     fontSize: 14,
                     fontWeight: isTop3 ? 600 : 400,
                     display: 'block',
+                    maxWidth: '100%',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
                   }}
                 >
                   {movie.Name}
-                </Text>
-                <Text style={{ color: textSecondary, fontSize: 12 }}>
-                  {movie.Director} · {movie.Genres}
-                </Text>
+                </button>
+                {details && <Text style={{ color: textSecondary, fontSize: 12 }}>{details}</Text>}
               </div>
 
               <div style={{ color: rankColor, fontWeight: 700, fontSize: 15, flexShrink: 0 }}>
                 {display}
               </div>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ol>
     </div>
   );
 };

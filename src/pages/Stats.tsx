@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Typography, Tabs, Button } from 'antd';
-import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Typography, Tabs, Button, Alert } from 'antd';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { useMovies } from '../hooks/useMovies';
 import { useTheme } from '../contexts/ThemeContext';
 import OverviewTab from '../components/StatsTabs/OverviewTab';
@@ -12,12 +12,28 @@ import BoxOfficeTab from '../components/StatsTabs/BoxOfficeTab';
 import LoadingError from '../components/LoadingError';
 import RangeSlider from '../components/RangeSlider';
 import EmptyState from '../components/EmptyState';
+import ActiveFilters from '../components/ActiveFilters';
 import { DrilldownScopeProvider } from '../contexts/DrilldownContext';
+import { filtersFromAddress } from '../hooks/usePersistedFilters';
 import { getCardStyle } from '../utils/chartTheme';
 import { clampRange, computeFilterSpans } from '../utils/filterSpans';
-import type { Movie } from '../types/movie';
-import { movieNumbers } from '../utils/movieNumbers';
+import { canonicalSearch, filtersToSearch, statsSearch } from '../utils/filterUrl';
+import { filterMovies } from '../utils/filterMovies';
+import { buildFilterChips, displayFacetValue, formatMovieCount, isFiltersActive } from '../utils/filterChips';
+import { LIST_FACETS } from '../utils/filterFacets';
+import { DEFAULT_FILTERS, type FilterState, type ListFilterKey, type Movie } from '../types/movie';
 import PageTitle from '../components/PageTitle';
+import { StatsMovieContext } from '../components/StatsTabs/statsMovie';
+import { StatsScopeLabelContext } from '../components/Charts/chartTitle';
+import { useLazyMovieDrawer } from '../hooks/useLazyMovieDrawer';
+import type { ListFacet } from '../utils/filterFacets';
+
+/** "Comedy within Drama or Horror can't be opened as Movies filters. …" (`mergeDrilldown`'s `inexpressible`). */
+function inexpressibleMessage(facet: ListFacet, value: string, scopeValues: string[]): string {
+  const within = scopeValues.map((v) => displayFacetValue(facet, v)).join(' or ');
+  return `${displayFacetValue(facet, value)} within ${within} can't be opened as Movies filters. `
+    + `Narrow the ${facet.label} scope to one value first.`;
+}
 
 const { Text } = Typography;
 
@@ -34,63 +50,106 @@ const Stats: React.FC = () => {
   const { isDark } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
   // Drill-down hand-off (location.state) wins, then ?tab=, then Overview — an unknown key from
   // either source falls through instead of rendering a tab bar with nothing selected.
   const [activeTab, setActiveTab] = useState<TabKey>(() => {
     const fromState = (location.state as { tab?: string } | null)?.tab;
     if (isTabKey(fromState)) return fromState;
-    const fromUrl = searchParams.get('tab');
+    const fromUrl = new URLSearchParams(location.search).get('tab');
     return isTabKey(fromUrl) ? fromUrl : 'overview';
   });
-  const [yearRange, setYearRange] = useState<[number, number] | null>(null);
 
-  // Keep ?tab= in step with the shown tab from the first render (e.g. after a Dashboard link
-  // hand-off or an invalid ?tab=), so the URL is shareable/reloadable without a tab switch first.
-  // Writes to the URL (an external system), not React state, so it's a legitimate effect.
+  // The scope is the address (`stats-scope-in-address`): the Movies filter format, read on every
+  // render rather than copied into state, so Back/Forward and reload need no sync. Edits REPLACE.
+  // Parsed from the address without `tab`, so a tab switch keeps the same scope object (and the
+  // tabs keep the same scoped array instead of recomputing every chart).
+  const scopeSearch = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    params.delete('tab');
+    return params.toString();
+  }, [location.search]);
+  const scope = useMemo(
+    () => filtersFromAddress(scopeSearch, DEFAULT_FILTERS) ?? DEFAULT_FILTERS,
+    [scopeSearch],
+  );
+
+  // Same year bounds as the Movies year slider.
+  const { yearMin, yearMax } = useMemo(() => computeFilterSpans(movies), [movies]);
+
+  // The shown range stays inside the data (no overlap or the full span → none). Only once there is
+  // data: while loading (or with an empty catalogue) the address's range is kept as it is.
+  const hasData = !loading && movies.length > 0;
+  // Memoized: a clamped range is a new array, which would otherwise refilter every render until
+  // the address catches up.
+  const shownYear = useMemo(
+    () => (hasData ? clampRange(scope.yearRange, yearMin, yearMax, true) : scope.yearRange),
+    [hasData, scope.yearRange, yearMin, yearMax],
+  );
+  const shownSpan = shownYear ?? [yearMin, yearMax];
+  const shownScope = useMemo<FilterState>(
+    () => (shownYear === scope.yearRange ? scope : { ...scope, yearRange: shownYear }),
+    [scope, shownYear],
+  );
+  const scoped = isFiltersActive(shownScope);
+  // The scope without its year range: the chips (the range stays on its slider).
+  const otherScope = useMemo<FilterState>(() => ({ ...shownScope, yearRange: null }), [shownScope]);
+
+  // Keep the address equal to the shown tab and scope from the first render (after a Dashboard
+  // hand-off, an invalid ?tab=, or a clamped range), REPLACing the entry. Writes the URL (an external
+  // system), not React state, so it's a legitimate effect.
+  const target = statsSearch(activeTab, shownScope);
   useEffect(() => {
-    if (searchParams.get('tab') === activeTab) return;
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set('tab', activeTab);
-      return next;
-    }, { replace: true });
-  }, [activeTab, searchParams, setSearchParams]);
+    if (canonicalSearch(location.search) === target) return;
+    navigate({ search: `?${target}` }, { replace: true });
+  }, [target, location.search, navigate]);
+
+  const setScope = (next: FilterState) => {
+    navigate({ search: `?${statsSearch(activeTab, next)}` }, { replace: true });
+  };
 
   const handleTabChange = (key: string) => {
     if (isTabKey(key)) setActiveTab(key);
   };
 
-  // Same year bounds as the Movies year slider.
-  const { yearMin, yearMax } = useMemo(() => computeFilterSpans(movies), [movies]);
+  // A drill-down Movies filters can't express (`mergeDrilldown`): explained above the tabs until the
+  // scope changes (it is kept with the scope it was raised in) or the user closes it.
+  const scopeKey = filtersToSearch(shownScope);
+  const [notice, setNotice] = useState<{ text: string; scopeKey: string } | null>(null);
+  // Stable per scope: it is part of the drill-down context every chart reads.
+  const handleInexpressible = useCallback((key: ListFilterKey, value: string) => {
+    const facet = LIST_FACETS.find((f) => f.key === key)!;
+    setNotice({ text: inexpressibleMessage(facet, value, shownScope[key]), scopeKey });
+  }, [shownScope, scopeKey]);
+  // Dropped (not just hidden) when the scope changes, so returning to that scope doesn't bring it back (B287).
+  if (notice && notice.scopeKey !== scopeKey) setNotice(null);
+  const noticeText = notice?.scopeKey === scopeKey ? notice.text : null;
 
-  // When the data's year span changes (a refetch after add/delete or an external edit), keep the
-  // chosen range inside it — render-phase, like App.tsx's breakpoint sync. A range that no longer
-  // overlaps, or now covers the whole span, resets: Stats has no chip to show a stale range.
-  const [prevBounds, setPrevBounds] = useState<[number, number]>([yearMin, yearMax]);
-  if (prevBounds[0] !== yearMin || prevBounds[1] !== yearMax) {
-    setPrevBounds([yearMin, yearMax]);
-    const next = clampRange(yearRange, yearMin, yearMax, true);
-    if (next !== yearRange) setYearRange(next);
-  }
+  const { openMovie, loadErrorAlert, drawer } = useLazyMovieDrawer();
 
-  const scopedMovies = useMemo<Movie[]>(() => {
-    if (!yearRange) return movies;
-    const [lo, hi] = yearRange;
-    return movies.filter((m) => {
-      const y = movieNumbers(m).year;
-      return y !== null && y >= lo && y <= hi;
-    });
-  }, [movies, yearRange]);
+  const scopedMovies = useMemo<Movie[]>(
+    () => (scoped ? filterMovies(movies, shownScope, shownScope.search) : movies),
+    [movies, shownScope, scoped],
+  );
 
-  const tabItems = [
+  // The scope as one line for exported chart images (`stats-chart-data`): the year span, the count,
+  // then the other scope filters as their chips read.
+  const scopeLabel = [
+    shownSpan.join('–'),
+    formatMovieCount(scopedMovies.length),
+    ...buildFilterChips(otherScope, () => {}).map((c) => c.label),
+  ].join(' · ');
+  const countText = formatMovieCount(scopedMovies.length);
+
+  // Memoized on the scoped movies, so the page's own state (drawer, notice) doesn't re-render every
+  // visited tab's charts.
+  const tabItems = useMemo(() => [
     { key: 'overview',   label: <><span aria-hidden="true">📊 </span>Overview</>, children: <OverviewTab   movies={scopedMovies} /> },
     { key: 'people',     label: <><span aria-hidden="true">🎬 </span>People</>, children: <PeopleTab     movies={scopedMovies} /> },
     { key: 'ratings',    label: <><span aria-hidden="true">⭐ </span>Ratings</>, children: <RatingsTab    movies={scopedMovies} /> },
     { key: 'runtime',    label: <><span aria-hidden="true">⏱ </span>Runtime &amp; Geography</>, children: <RuntimeTab    movies={scopedMovies} /> },
     { key: 'boxoffice',  label: <><span aria-hidden="true">💰 </span>Box Office</>, children: <BoxOfficeTab  movies={scopedMovies} /> },
     { key: 'explore',    label: <><span aria-hidden="true">🔭 </span>Explore</>, children: <ExploreTab    movies={scopedMovies} /> },
-  ];
+  ], [scopedMovies]);
 
   return (
     <div style={{ padding: 24 }}>
@@ -110,10 +169,14 @@ const Stats: React.FC = () => {
           </Text>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Text style={{ color: 'var(--text-primary)', fontSize: 12 }}>
-              {(yearRange ?? [yearMin, yearMax]).join(' – ')} · {scopedMovies.length.toLocaleString()} movies
+              {shownSpan.join(' – ')} · {scoped ? (
+                // Opens Movies listing the same movies. Only while scoped: a bare /movies would
+                // restore the session's saved filters instead of listing everything.
+                <Link to={{ pathname: '/movies', search: `?${scopeKey}` }}>{countText}</Link>
+              ) : countText}
             </Text>
-            {yearRange !== null && (
-              <Button size="small" onClick={() => setYearRange(null)}>Reset</Button>
+            {shownYear !== null && (
+              <Button size="small" onClick={() => setScope({ ...shownScope, yearRange: null })}>Reset</Button>
             )}
           </div>
         </div>
@@ -122,17 +185,29 @@ const Stats: React.FC = () => {
           label="Release year"
           min={yearMin}
           max={yearMax}
-          value={yearRange ?? [yearMin, yearMax]}
+          value={shownSpan}
           disabled={yearMin === yearMax}
-          onCommit={([lo, hi]) => setYearRange(lo <= yearMin && hi >= yearMax ? null : [lo, hi])}
+          onCommit={([lo, hi]) => setScope({ ...shownScope, yearRange: lo <= yearMin && hi >= yearMax ? null : [lo, hi] })}
           tooltip={{ formatter: (v) => v }}
         />
       </div>
+      {/* The scope's other filters, as the Movies chips; the year range stays on its slider. */}
+      <ActiveFilters
+        filters={otherScope}
+        onChange={(next) => setScope({ ...next, yearRange: shownScope.yearRange })}
+        onClearAll={() => setScope(DEFAULT_FILTERS)}
+      />
+      {loadErrorAlert}
+      {noticeText && (
+        <Alert type="info" showIcon title={noticeText} closable={{ onClose: () => setNotice(null) }} style={{ marginBottom: 16 }} />
+      )}
       {scopedMovies.length === 0 ? (
-        // activeTab and ?tab= stay as they are, so Reset brings back the same tab.
-        <EmptyState description="No movies released in this range" actionLabel="Reset range" onAction={() => setYearRange(null)} />
+        // activeTab and ?tab= stay as they are, so clearing the scope brings back the same tab.
+        <EmptyState description="No movies match this scope" actionLabel="Clear scope" onAction={() => setScope(DEFAULT_FILTERS)} />
       ) : (
-        <DrilldownScopeProvider yearRange={yearRange}>
+        <StatsMovieContext.Provider value={openMovie}>
+        <StatsScopeLabelContext.Provider value={scopeLabel}>
+        <DrilldownScopeProvider scope={shownScope} onInexpressible={handleInexpressible}>
         <Tabs
           activeKey={activeTab}
           onChange={handleTabChange}
@@ -141,9 +216,14 @@ const Stats: React.FC = () => {
           style={{ color: isDark ? '#fff' : '#1e1e3f' }}
         />
         </DrilldownScopeProvider>
+        </StatsScopeLabelContext.Provider>
+        </StatsMovieContext.Provider>
       )}
       </>
       )}
+      {/* Outside DrilldownScopeProvider: the drawer's tag drill-downs describe the film, not a
+          chart, so they are not limited by the Stats scope. */}
+      {drawer}
       </LoadingError>
     </div>
   );

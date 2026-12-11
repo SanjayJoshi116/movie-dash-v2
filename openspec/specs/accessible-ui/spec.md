@@ -75,11 +75,15 @@ Every user-visible release date SHALL be shown as DD-MM-YYYY.
 - **THEN** each date is formatted DD-MM-YYYY
 
 ### Requirement: Top-rated rankings require meaningful vote counts
-The "highest rated" ranking on the Stats page and the Dashboard's "Top Rated" highlight SHALL include only movies with at least a minimum number of votes, and SHALL apply the same rule. When too few movies meet the minimum for a meaningful ranking, both MAY drop the minimum, and both SHALL drop it under the same condition. Unrated movies SHALL never be picked.
+The "highest rated" and "lowest rated" rankings on the Stats page and the Dashboard's "Top Rated" highlight SHALL include only movies with at least a minimum number of votes, and SHALL apply the same rule. When too few movies meet the minimum for a meaningful ranking, all of them MAY drop the minimum, and all SHALL drop it under the same condition. Unrated movies SHALL never be picked.
 
 #### Scenario: Single-vote outlier
 - **WHEN** a movie has a 10.0 average from one vote
 - **THEN** it does not appear in the highest-rated ranking
+
+#### Scenario: Single-vote low outlier
+- **WHEN** a movie has a 1.0 average from one vote and enough movies have many votes for the minimum to apply
+- **THEN** it does not appear in the lowest-rated ranking
 
 #### Scenario: Dashboard agrees with Stats
 - **WHEN** the catalogue has a 10.0 movie with 1 vote and enough movies with many votes for the minimum to apply
@@ -244,15 +248,19 @@ When a search, import or delete request fails, the user SHALL see an error messa
 - **THEN** the details drawer shows a generic delete error message
 
 ### Requirement: Motion follows the reduced-motion preference
-When the operating system or browser asks for reduced motion, the app SHALL NOT animate: drawers, modals, dropdowns and tooltips SHALL appear and disappear without transition, charts SHALL draw in their final state, summary numbers SHALL show their final values without counting up, and cards SHALL NOT move on hover. The app SHALL follow a change to the preference while it is open, without a reload. Loading indicators that show ongoing activity MAY keep moving. Without the preference, motion SHALL be as before.
+When the operating system or browser asks for reduced motion, the app SHALL NOT animate: drawers, modals, dropdowns and tooltips SHALL appear and disappear without transition, charts SHALL draw in their final state, and cards SHALL NOT move on hover. Summary numbers SHALL show their final values on first paint whether or not reduced motion is requested. The app SHALL follow a change to the preference while it is open, without a reload. Loading indicators that show ongoing activity MAY keep moving. Without the preference, motion SHALL be as before.
 
 #### Scenario: Opening a drawer with reduced motion
 - **WHEN** reduced motion is requested and the user opens a movie's details drawer
 - **THEN** the drawer is fully shown at once, with no running transition
 
 #### Scenario: Stats Overview numbers
-- **WHEN** reduced motion is requested and the user opens Stats Overview
+- **WHEN** the user opens Stats Overview, with or without reduced motion
 - **THEN** each stat card shows its final value on first paint
+
+#### Scenario: Scope change
+- **WHEN** the user narrows the Stats year range
+- **THEN** the Overview numbers change straight to their new values without counting from zero
 
 #### Scenario: Charts
 - **WHEN** reduced motion is requested and a chart is drawn or its data changes
@@ -264,7 +272,7 @@ When the operating system or browser asks for reduced motion, the app SHALL NOT 
 
 #### Scenario: No preference
 - **WHEN** no reduced-motion preference is set
-- **THEN** drawers, charts, the Overview count-up and hover lift animate as before
+- **THEN** drawers, charts and the hover lift animate as before
 
 ### Requirement: Site navigation is a list of links
 The desktop sidebar's section navigation SHALL be a list of links inside the main navigation landmark, not an ARIA menu: no element in it SHALL have the `menu` or `menuitem` role. The link for the section being shown SHALL be marked as the current page and visibly highlighted. When the sidebar is collapsed, each link SHALL keep its section name as its accessible name and SHALL show that name in a tooltip on hover and on keyboard focus.
@@ -338,3 +346,51 @@ The indicator that shows filters are active on the Movies page SHALL have a cont
 #### Scenario: Light theme
 - **WHEN** a filter is active and the light theme is shown
 - **THEN** the indicator dot beside the Filters button has at least 3:1 contrast against the toolbar
+
+### Requirement: Movie name links keep their names and details
+The movie-name control in table rows and grid cards SHALL be a link whose accessible name contains the visible movie name ("View details for <name>"), and in the grid SHALL keep referring to the card's other visible details as its description. Table rows SHALL stay plain rows (no row-level role or tab stop).
+
+#### Scenario: Screen reader on a grid card link
+- **WHEN** a screen reader focuses a movie name in the grid
+- **THEN** it announces a link "View details for <name>" followed by the card's visible details
+
+### Requirement: Add Movie outcomes are announced
+Every input in the Add Movie dialog SHALL have an accessible name that doesn't depend on its placeholder, and an error shown by the dialog SHALL be referenced by its inputs' descriptions. The dialog SHALL announce, through a status region that stays mounted, the number of results after each search ("12 results", "No results") and the title of each film once its import succeeds ("Imported The Matrix").
+
+#### Scenario: Search announced
+- **WHEN** a screen reader user searches and 12 results arrive
+- **THEN** "12 results" is announced without moving focus
+
+#### Scenario: Import announced
+- **WHEN** the user imports "The Matrix"
+- **THEN** "Imported The Matrix" is announced and focus stays in the results list
+
+### Requirement: The Top 10 list reads as a ranking
+The Stats Top 10 list SHALL be an ordered list, so assistive technology announces each entry's position and the list length. Each entry's movie name SHALL be a keyboard-operable control named by the movie, and the entry SHALL show no separator for a missing director or genres.
+
+#### Scenario: Screen reader
+- **WHEN** a screen reader reaches the Top 10 list
+- **THEN** it announces a list with its number of items, and each item's movie name as a control
+
+#### Scenario: Missing director
+- **WHEN** a ranked movie has genres but no director
+- **THEN** its detail line shows only the genres, with no leading separator
+
+### Requirement: Chart figures can be read as a table
+Every chart card on the Stats page SHALL offer a keyboard-operable control that shows and hides the chart's figures as a data table whose caption is the chart's title. The table SHALL have one row per category and one column per series, values formatted as in the chart's tooltips; a scatter chart's table SHALL list one row per plotted film with both axis values; a heatmap's table SHALL list its rows and columns as the chart does. The control SHALL expose whether the table is shown. On a chart whose elements drill down, each row that is a drill-down target SHALL offer a control that performs that drill-down; rows that are not targets (such as "Other" and "Unknown") SHALL NOT.
+
+#### Scenario: Reading a bar chart
+- **WHEN** the user activates "Show data" on "Movies by Language"
+- **THEN** a table captioned "Movies by Language" lists each language bar with its movie count, and the control reports that the table is shown
+
+#### Scenario: Keyboard drill-down
+- **WHEN** the table of a genre chart is shown and the user activates the "Drama" row's control with the keyboard
+- **THEN** the Movies page opens filtered exactly as a click on the Drama bar would
+
+#### Scenario: Aggregate row
+- **WHEN** a chart's table includes an "Other" row
+- **THEN** that row shows its value but offers no drill-down control
+
+#### Scenario: Scatter chart
+- **WHEN** the user shows the data of the vote count vs vote average scatter
+- **THEN** the table lists each plotted film with its vote count and vote average

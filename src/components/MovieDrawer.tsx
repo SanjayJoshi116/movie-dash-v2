@@ -1,39 +1,61 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Drawer, Descriptions, Tag, Typography, Grid, Image, Button, Popconfirm, Alert, notification } from 'antd';
-import { FireOutlined, LikeOutlined, DeleteOutlined, SyncOutlined } from '@ant-design/icons';
+import { FireOutlined, LikeOutlined, DeleteOutlined, SyncOutlined, ExportOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import type { Movie } from '../types/movie';
+import { useDrillDown } from '../contexts/DrilldownContext';
 import { getLanguageName } from '../utils/languages';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
 import { POSTER_FALLBACK } from '../utils/poster';
 import { posterSrc } from '../utils/posterSize';
-import { useTheme } from '../contexts/ThemeContext';
 import { useMovies } from '../hooks/useMovies';
 import { useLatest } from '../hooks/useLatest';
 import { hasStatus, serverErrorMessage } from '../utils/httpError';
 import { voteColor } from '../utils/vote';
-import { splitNames } from '../utils/statsHelpers';
+import { movieDetails, movieLinks } from '../utils/movieDetails';
+import { glassDrawerStyles } from '../utils/glassDrawer';
 import { movieNumbers } from '../utils/movieNumbers';
 
-const { Title } = Typography;
+const { Title, Paragraph } = Typography;
+
+const DRAWER_STYLES = glassDrawerStyles(16);
+/** The drawer's root, so ←/→ act only on keys pressed inside it. */
+const DRAWER_CLASS = 'movie-drawer';
+const LINK_LABELS = [['tmdb', 'TMDB'], ['imdb', 'IMDb'], ['trailer', 'Trailer']] as const;
 
 /** How long the delete notice offers Undo (the server remembers the last 20 deletes until restart). */
 const UNDO_SECONDS = 10;
 
+/** The open movie's place in the list on screen (Movies page only): Previous/Next step through it. */
+export interface DrawerBrowse {
+  /** "2 of 42". */
+  position: string;
+  /** Undefined at that end of the list. */
+  onPrev?: () => void;
+  onNext?: () => void;
+}
+
 interface MovieDrawerProps {
   movie: Movie | null;
   onClose: () => void;
+  /** Omitted (Dashboard) or when the open movie isn't in the list: no Previous/Next. */
+  browse?: DrawerBrowse | null;
 }
 
-const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose }) => {
-  const { isDark } = useTheme();
+/** Keys typed into these are text editing, not "next movie". */
+const isTextField = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose, browse }) => {
   const screens = Grid.useBreakpoint();
   const { movies, refetch } = useMovies();
+  const drillDown = useDrillDown();
   // The catalogue's current copy of the selected row, so a refresh (here or a refetch from
   // anywhere) shows new values without the page re-selecting it. Falls back to the given row once
   // it's gone (a delete closes the drawer anyway).
   const movie = useMemo(
-    () => (selectedMovie ? movies.find((m) => m['Movie ID'] === selectedMovie['Movie ID']) ?? selectedMovie : null),
+    // A row still in the catalogue is itself (two rows may share an id); else the first with its id.
+    () => (!selectedMovie || movies.includes(selectedMovie) ? selectedMovie : movies.find((m) => m['Movie ID'] === selectedMovie['Movie ID']) ?? selectedMovie),
     [selectedMovie, movies],
   );
   const [refreshing, setRefreshing] = useState(false);
@@ -54,6 +76,28 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
   }
   // The id the drawer shows now, read by a delete after its await.
   const currentIdRef = useLatest(currentId);
+
+  // ←/→ step through the list while the drawer is open (not while typing). A window listener, since
+  // focus may be anywhere in the drawer; the latest `browse` is read at key time. Keys aimed at
+  // something outside the drawer (the poster preview, a confirm, a notification) or already handled
+  // are left alone.
+  const browseRef = useLatest(browse);
+  const open = movie !== null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      const b = browseRef.current;
+      if (!b || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isTextField(event.target)) return;
+      const target = event.target;
+      if (target instanceof Element && target !== document.body && !target.closest(`.${DRAWER_CLASS}`)) return;
+      if (event.key === 'ArrowLeft') b.onPrev?.();
+      else if (event.key === 'ArrowRight') b.onNext?.();
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, browseRef]);
 
   const handleUndo = async (id: string, name: string, key: string) => {
     notify.destroy(key);
@@ -127,19 +171,19 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
     else setActionError(error);
   };
 
-  const headerBg = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.85)';
-  const bodyBg = isDark ? 'rgba(13,13,26,0.85)' : 'rgba(245,247,255,0.92)';
   const labelStyle = {
     color: 'var(--text-secondary)',
     width: 140,
     padding: '6px 10px',
-    background: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(129,140,248,0.04)',
+    background: 'var(--drawer-label-bg)',
   };
   const contentStyle = {
     color: 'var(--text-primary)',
     padding: '6px 10px',
-    background: isDark ? 'rgba(255,255,255,0.02)' : 'rgba(255,255,255,0.6)',
+    background: 'var(--drawer-content-bg)',
   };
+  const sections = useMemo(() => (movie ? movieDetails(movie) : []), [movie]);
+  const links = useMemo(() => (movie ? movieLinks(movie) : {}), [movie]);
 
   // null = unknown: unrated (vote ≤ 0) / runtime ≤ 0 or missing.
   const numbers = movie ? movieNumbers(movie) : null;
@@ -156,10 +200,36 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
     {notificationHolder}
     <Drawer
       title={
-        <Title level={5} style={{ margin: 0, color: isDark ? '#fff' : '#1e1e3f' }}>
+        <Title level={5} style={{ margin: 0, color: 'var(--text-primary)' }}>
           <span aria-hidden="true">🎬 </span>{movie?.Name ?? ''}
         </Title>
       }
+      extra={
+        browse && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <Button
+              size="small"
+              icon={<LeftOutlined aria-hidden="true" />}
+              aria-label="Previous movie"
+              title="Previous movie (←)"
+              disabled={!browse.onPrev}
+              onClick={browse.onPrev}
+            />
+            <span style={{ color: 'var(--text-secondary)', fontSize: 12, whiteSpace: 'nowrap' }}>
+              {browse.position}
+            </span>
+            <Button
+              size="small"
+              icon={<RightOutlined aria-hidden="true" />}
+              aria-label="Next movie"
+              title="Next movie (→)"
+              disabled={!browse.onNext}
+              onClick={browse.onNext}
+            />
+          </div>
+        )
+      }
+      rootClassName={DRAWER_CLASS}
       placement="right"
       size={screens.sm ? 480 : '100%'}
       open={movie !== null}
@@ -184,21 +254,7 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
           </div>
         )
       }
-      styles={{
-        header: {
-          background: headerBg,
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-          borderBottom: '1px solid var(--glass-border)',
-        },
-        body: {
-          background: bodyBg,
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-          padding: 16,
-        },
-        mask: { backdropFilter: 'blur(4px)' },
-      }}
+      styles={DRAWER_STYLES}
     >
       {movie && (
         <>
@@ -238,24 +294,30 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
             </div>
           </div>
         </div>
+        {LINK_LABELS.some(([key]) => links[key]) && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 12 }}>
+            {LINK_LABELS.map(([key, label]) => links[key] && (
+              <Button
+                key={key}
+                type="link"
+                size="small"
+                href={links[key]}
+                target="_blank"
+                rel="noopener noreferrer"
+                icon={<ExportOutlined aria-hidden="true" />}
+                aria-label={`${label} (opens in a new tab)`}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        )}
         <Descriptions
           column={1}
           bordered
           size="small"
           styles={{ label: labelStyle, content: contentStyle }}
         >
-          <Descriptions.Item label="Movie ID">{movie['Movie ID']}</Descriptions.Item>
-          <Descriptions.Item label="Genres">
-            {splitNames(movie.Genres).map((g) => (
-              <Tag key={g} color="purple" style={{ marginBottom: 4 }}>
-                {g}
-              </Tag>
-            ))}
-          </Descriptions.Item>
-          <Descriptions.Item label="Director">{movie.Director}</Descriptions.Item>
-          <Descriptions.Item label="Actors/Actresses">{movie['Actors/Actresses']}</Descriptions.Item>
-          <Descriptions.Item label="Production Company">{movie['Production Company']}</Descriptions.Item>
-          <Descriptions.Item label="Country">{movie['Production Country']}</Descriptions.Item>
           <Descriptions.Item label="Vote Average">
             {vote !== null ? (
               <Tag color={voteColor(vote)}>
@@ -280,6 +342,52 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
             </Descriptions.Item>
           )}
         </Descriptions>
+        {sections.map((section) => (
+          <Descriptions
+            key={section.key}
+            title={<span style={{ color: 'var(--text-primary)', fontSize: 14 }}>{section.title}</span>}
+            column={1}
+            bordered
+            size="small"
+            styles={{ label: labelStyle, content: contentStyle }}
+            style={{ marginTop: 16 }}
+          >
+            {section.items.map(({ facet, ...item }) => (
+              <Descriptions.Item key={item.label} label={item.label}>
+                {item.tags ? (
+                  item.tags.map((t) => (
+                    <Tag key={t} color={facet === 'genres' ? 'purple' : undefined} style={{ marginBottom: 4 }}>
+                      {facet ? (
+                        // Opens the Movies list filtered to exactly this value (a new history entry).
+                        <button
+                          type="button"
+                          className="tag-drill-button"
+                          title={`More movies with ${t}`}
+                          onClick={() => drillDown({ [facet]: [t] })}
+                        >
+                          {t}
+                        </button>
+                      ) : (
+                        t
+                      )}
+                    </Tag>
+                  ))
+                ) : item.long ? (
+                  <Paragraph
+                    // Keyed by movie: antd keeps "more" expanded per instance, so each movie starts clamped (B288).
+                    key={currentId}
+                    style={{ margin: 0, color: 'inherit' }}
+                    ellipsis={{ rows: 4, expandable: true, symbol: 'more' }}
+                  >
+                    {item.text}
+                  </Paragraph>
+                ) : (
+                  item.text
+                )}
+              </Descriptions.Item>
+            ))}
+          </Descriptions>
+        ))}
         </>
       )}
     </Drawer>

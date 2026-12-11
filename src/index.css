@@ -31,15 +31,22 @@ code {
   --filters-bg: linear-gradient(135deg, #1e293b 0%, #2d3748 100%);
   --filters-border: rgba(255, 255, 255, 0.1);
   --accent-text: #818cf8; /* selected navigation text; App.tsx's accentText is the same pair */
+  --success-text: #34d399; /* STATUS.success */
   --revenue-text: #fb923c; /* MovieDrawer's revenue value */
   --nav-selected-bg: rgba(129, 140, 248, 0.12); /* Sidebar current link (was antd Menu's darkItemSelectedBg) */
   --nav-hover-bg: rgba(255, 255, 255, 0.06);
   --nav-selected-bar: inset 3px 0 0 #818cf8; /* the old dark Menu's 3px left accent bar; light had none */
+  /* Glass drawers (MovieDrawer, FiltersDrawer: glassDrawer.ts) and the details table cells */
+  --drawer-header-bg: rgba(255, 255, 255, 0.05);
+  --drawer-body-bg: rgba(13, 13, 26, 0.85);
+  --drawer-label-bg: rgba(255, 255, 255, 0.04);
+  --drawer-content-bg: rgba(255, 255, 255, 0.02);
 }
 
 [data-theme="light"] {
   color-scheme: light;
   --accent-text: #4f46e5; /* #818cf8 is about 2.8:1 on the light background (B209) */
+  --success-text: #047857; /* STATUS.success is too light for text on the light theme */
   --bg-gradient: linear-gradient(135deg, #f5f7ff 0%, #eef1ff 50%, #f5f7ff 100%);
   --export-bg: #f5f7ff;
   --glass-bg: rgba(255, 255, 255, 0.92);
@@ -58,6 +65,10 @@ code {
   --filters-border: rgba(129, 140, 248, 0.35);
   --nav-selected-bg: rgba(129, 140, 248, 0.15); /* --accent-text on it over the glass: about 5.4:1 */
   --nav-hover-bg: rgba(129, 140, 248, 0.08);
+  --drawer-header-bg: rgba(255, 255, 255, 0.85);
+  --drawer-body-bg: rgba(245, 247, 255, 0.92);
+  --drawer-label-bg: rgba(129, 140, 248, 0.04);
+  --drawer-content-bg: rgba(255, 255, 255, 0.6);
   --nav-selected-bar: none;
 }
 
@@ -84,6 +95,41 @@ code {
 .movie-name-button:focus-visible {
   outline: 2px solid #818cf8;
   outline-offset: 2px;
+}
+
+/* Stats Overview: a metric value that opens what it names (a film, a year); same reset, keeps the value's look. */
+.metric-value-button {
+  all: unset;
+  display: block;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.metric-value-button:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
+}
+
+.metric-value-button:hover {
+  text-decoration: underline;
+}
+
+/* MovieDrawer: a filterable value (director, genre, actor…) inside its tag drills down to the Movies list. */
+.tag-drill-button {
+  all: unset;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  border-radius: 2px;
+}
+
+.tag-drill-button:hover {
+  text-decoration: underline;
+}
+
+.tag-drill-button:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 1px;
 }
 
 /* PageTitle takes focus after a navigation (so it's announced); it isn't interactive, so no ring. */
@@ -319,6 +365,18 @@ html[data-motion='reduce'] .ant-card.lift-on-hover:hover {
   border-block-end: none;
 }
 
+/* Add Movie: TMDB's overview under a result, two lines at most. */
+.add-movie-overview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* Dashboard Recent Releases: a full-width button inside each list item (same reset as .movie-name-button). */
 .recent-release-button {
   all: unset;
@@ -351,4 +409,58 @@ html[data-motion='reduce'] .ant-card.lift-on-hover:hover {
 
 [data-theme="light"] .ant-tag.ant-tag-green.ant-tag-outlined:not(.ant-tag-disabled) {
   color: #237804;
+}
+
+/* Stats chart cards: the chart's figures as a table ("Show data", `stats-chart-data`). A plain
+   table, not antd Table (which must stay off the Stats route); colours from the theme variables. */
+.chart-data-scroll {
+  max-height: 320px;
+  overflow: auto;
+  margin-top: 16px;
+  border-radius: 8px;
+}
+
+.chart-data-scroll:focus-visible {
+  outline: 2px solid #818cf8;
+  outline-offset: 2px;
+}
+
+.chart-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.chart-data-table caption {
+  text-align: left;
+  padding-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.chart-data-table th,
+.chart-data-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--glass-border);
+  text-align: left;
+}
+
+.chart-data-table thead th {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.chart-data-table td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-data-table tbody th {
+  font-weight: 400;
+}
+
+.chart-data-table .movie-name-button {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

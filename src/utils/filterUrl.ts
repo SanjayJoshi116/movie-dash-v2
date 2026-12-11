@@ -1,6 +1,13 @@
 import type { FilterState, ListFilterKey } from '../types/movie';
 import { LIST_FACETS, MATCH_ALL_PARAM, RANGE_FACETS, isMatchAll } from './filterFacets';
 import { searchTokens } from './searchTokens';
+import { sortFromParam, sortToParam, type SortState } from './sortFields';
+
+/** The Movies address's sort parameter (`movies-sort-model`). */
+const SORT_PARAM = 'sort';
+/** The open movie's id (`movie-drawer-navigation`); the server's id rule: 1–32 characters, no whitespace. */
+const MOVIE_PARAM = 'movie';
+const MOVIE_ID = /^\S{1,32}$/;
 
 // The Movies page's address carries its filters (`filters-in-url`, `movies-filter-facets`):
 //   /movies?q=nolan&lang=en&genre=Drama&genre=Crime&director=…&actor=…&country=…&company=…&keyword=…
@@ -79,3 +86,45 @@ export function filtersFromSearch(search: string): Partial<FilterState> | null {
 export function canonicalSearch(search: string): string {
   return new URLSearchParams(search).toString();
 }
+
+/**
+ * The Movies page's whole query string (without `?`): its filters (`filtersToSearch`), then `sort`
+ * (`movies-sort-model`), then the open movie (`movie-drawer-navigation`). Neither is a filter:
+ * `filtersFromSearch` ignores them, so an address with only those still restores the session's filters.
+ */
+export function moviesSearch(filters: FilterState, search: string, sort: SortState | null, movieId: string | null = null): string {
+  const params = new URLSearchParams(filtersToSearch(filters, search));
+  if (sort) params.append(SORT_PARAM, sortToParam(sort));
+  if (movieId !== null && MOVIE_ID.test(movieId)) params.append(MOVIE_PARAM, movieId);
+  return params.toString();
+}
+
+/**
+ * The Stats page's query string (without `?`, `stats-scope-in-address`): `tab` first, then the scope
+ * in the Movies filter format (`filtersToSearch`, the trimmed `filters.search`). An unscoped page is
+ * exactly `tab=<key>`. Movies-only parameters (`sort`, `movie`) are never written.
+ */
+export function statsSearch(tab: string, filters: FilterState): string {
+  const scope = filtersToSearch(filters);
+  const tabParam = `tab=${encodeURIComponent(tab)}`;
+  return scope === '' ? tabParam : `${tabParam}&${scope}`;
+}
+
+/** Whether `id` can name the open movie in an address (other ids open without one). */
+export function isAddressableMovieId(id: string): boolean {
+  return MOVIE_ID.test(id);
+}
+
+/** The open movie's id an address names, or `null` (none, or not a possible id). */
+export function movieIdFromSearch(search: string): string | null {
+  const id = new URLSearchParams(search).get(MOVIE_PARAM);
+  return id !== null && MOVIE_ID.test(id) ? id : null;
+}
+
+/** The sort an address names (`sort=vote-desc`), or `null` when it has none or an invalid one. */
+export function sortFromSearch(search: string): SortState | null {
+  return sortFromParam(new URLSearchParams(search).get(SORT_PARAM));
+}
+
+/** Whether an address names a sort at all (valid or not): then the session's sort doesn't apply. */
+export const hasSortParam = (search: string): boolean => new URLSearchParams(search).has(SORT_PARAM);

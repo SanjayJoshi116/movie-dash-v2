@@ -7,6 +7,7 @@ import { getLanguageName } from '../utils/languages';
 import { POSTER_FALLBACK, showPosterFallback } from '../utils/poster';
 import { posterSrc } from '../utils/posterSize';
 import { hasStatus, serverErrorMessage } from '../utils/httpError';
+import { parseTmdbLink, type TmdbLink } from '../utils/tmdbLink';
 
 const { Text } = Typography;
 
@@ -16,6 +17,10 @@ interface TmdbSearchResult {
   year: string;
   language: string;
   posterUrl: string;
+  /** What tells same-name films apart (`tmdb-search-results`); each only when TMDB has it. */
+  overview?: string;
+  voteAverage?: number;
+  originalTitle?: string;
 }
 
 interface PersonCandidate {
@@ -31,23 +36,33 @@ interface TmdbSearchResponse {
   /** Person searches only: up to 5 matching people, and whose films `results` are. */
   people?: PersonCandidate[];
   personId?: number;
+  /** Set when the search was a lookup by a pasted TMDB/IMDb link. */
+  lookup?: 'tmdb' | 'imdb';
 }
 
 type Role = 'cast' | 'director';
 
 /** What a search was run with, so picking another person re-runs exactly that search. */
-interface SearchParams { query: string; person: string; role: Role; year: string }
+interface SearchParams { query: string; person: string; role: Role; year: string; link?: TmdbLink }
 
 interface AddMovieModalProps {
   open: boolean;
   onClose: () => void;
+  /** Opens an added film's details (the Movies page puts it in the address). */
+  onViewMovie: (movieId: string) => void;
 }
 
 const requestError = (err: unknown) => serverErrorMessage(err) ?? 'Request failed';
+const ERROR_ID = 'add-movie-error';
+const countText = (n: number) => (n === 0 ? 'No results' : n === 1 ? '1 result' : `${n} results`);
 
-const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
+const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose, onViewMovie }) => {
   const { movies, refetch } = useMovies();
   const [query, setQuery] = useState('');
+  // The latest outcome for screen readers ("12 results", "Imported X"), in the status region below.
+  const [announcement, setAnnouncement] = useState('');
+  // The last search was a lookup by link: whether it found the film.
+  const [linkLookup, setLinkLookup] = useState<'found' | 'none' | null>(null);
   const [person, setPerson] = useState('');
   const [role, setRole] = useState<Role>('cast');
   // The last person search's matches; null after a title-only search.
@@ -79,6 +94,12 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
   const markImported = (id: number) => setJustImported((prev) => new Set(prev).add(id));
 
   const handleSearch = () => {
+    // A pasted TMDB/IMDb link looks up exactly that film; person and year don't apply to it.
+    const link = parseTmdbLink(query);
+    if (link) {
+      void runSearch({ query: query.trim(), person: '', role, year: '', link });
+      return;
+    }
     if (!query.trim() && !person.trim()) {
       setError(`Enter a movie name or ${role === 'director' ? 'director' : 'actor'} name`);
       return;
@@ -100,28 +121,34 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
     setError(null);
     try {
       const res = await axios.get<TmdbSearchResponse>('/api/tmdb/search', {
-        params: {
-          query: params.query,
-          year: params.year,
-          ...(params.person ? { person: params.person, role: params.role } : {}),
-          ...(personId !== undefined ? { personId } : {}),
-        },
+        params: params.link
+          ? params.link
+          : {
+              query: params.query,
+              year: params.year,
+              ...(params.person ? { person: params.person, role: params.role } : {}),
+              ...(personId !== undefined ? { personId } : {}),
+            },
         signal: controller.signal,
       });
       if (searchId !== searchIdRef.current) return;
       setResults(res.data.results);
       setPersonSearch(res.data.people ? { params, people: res.data.people, personId: res.data.personId } : null);
+      setLinkLookup(params.link ? (res.data.results.length > 0 ? 'found' : 'none') : null);
+      setAnnouncement(countText(res.data.results.length));
     } catch (err) {
       if (searchId !== searchIdRef.current || axios.isCancel(err)) return;
       setError(requestError(err));
       setResults([]);
       setPersonSearch(null);
+      setLinkLookup(null);
+      setAnnouncement('');
     } finally {
       if (searchId === searchIdRef.current) setSearching(false);
     }
   };
 
-  const handleImport = async (movieId: number) => {
+  const handleImport = async (movieId: number, title: string) => {
     // Doesn't clear `error`: an earlier failure stays visible until dismissed or a new search.
     setImportingIds((prev) => new Set(prev).add(movieId));
     try {
@@ -130,6 +157,7 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
         if (!hasStatus(err, 409)) throw err;
       });
       markImported(movieId);
+      setAnnouncement(`Imported ${title}`);
       refetch();
     } catch (err) {
       setError(requestError(err));
@@ -152,6 +180,13 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
   const handleClose = () => {
     onClose();
   };
+
+  // "View" on an added film: close the dialog and let the page open its details.
+  const handleView = (movieId: number) => {
+    onClose();
+    onViewMovie(String(movieId));
+  };
+  const describedBy = error ? ERROR_ID : undefined;
 
   return (
     <Modal
@@ -184,7 +219,9 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
     >
       <Space.Compact style={{ width: '100%', marginBottom: 8 }}>
         <Input
-          placeholder="Movie name"
+          placeholder="Movie name or TMDB/IMDb link"
+          aria-label="Movie name or TMDB/IMDb link"
+          aria-describedby={describedBy}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onPressEnter={handleSearch}
@@ -193,6 +230,7 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
         <Input
           placeholder={role === 'director' ? 'Director (optional)' : 'Actor (optional)'}
           aria-label={role === 'director' ? 'Director (optional)' : 'Actor (optional)'}
+          aria-describedby={describedBy}
           value={person}
           onChange={(e) => setPerson(e.target.value)}
           onPressEnter={handleSearch}
@@ -209,6 +247,7 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
           status={yearInvalid ? 'error' : undefined}
           aria-label="Release year (optional, 4 digits)"
           aria-invalid={yearInvalid}
+          aria-describedby={describedBy}
           style={{ maxWidth: 120 }}
         />
         <Button type="primary" icon={<SearchOutlined />} onClick={handleSearch} loading={searching}>
@@ -226,8 +265,15 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
         />
       </div>
 
-      {/* Stays mounted so screen readers announce each change of person. */}
-      <div role="status" style={{ marginBottom: personSearch ? 12 : 0 }}>
+      {/* Stays mounted so screen readers announce each change of person, each result count and each
+          import (the hidden outcome line). */}
+      <div role="status" style={{ marginBottom: personSearch || linkLookup ? 12 : 0 }}>
+        <span className="visually-hidden">{announcement}</span>
+        {linkLookup && (
+          <Text style={{ color: 'var(--text-primary)' }}>
+            {linkLookup === 'found' ? 'Looked up by link' : 'No film matches that link'}
+          </Text>
+        )}
         {personSearch && (
           <>
             <Text style={{ color: 'var(--text-primary)' }}>
@@ -254,7 +300,7 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
         )}
       </div>
 
-      {error && <Alert type="error" title={error} showIcon closable={{ onClose: () => setError(null) }} style={{ marginBottom: 12 }} />}
+      {error && <Alert id={ERROR_ID} type="error" title={error} showIcon closable={{ onClose: () => setError(null) }} style={{ marginBottom: 12 }} />}
 
       {/* A plain list (antd List is deprecated in v6, B49), laid out like List.Item + Meta. */}
       <Spin spinning={searching}>
@@ -279,17 +325,28 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose }) => {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{item.title}</div>
                   <Text style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-                    {item.year || 'Unknown year'} · {getLanguageName(item.language) || 'Unknown language'}
+                    {[
+                      item.year || 'Unknown year',
+                      getLanguageName(item.language) || 'Unknown language',
+                      item.voteAverage !== undefined && `⭐ ${item.voteAverage.toFixed(1)}`,
+                      item.originalTitle,
+                    ].filter(Boolean).join(' · ')}
                   </Text>
+                  {item.overview && <div className="add-movie-overview">{item.overview}</div>}
                 </div>
                 {isAdded(item.id) ? (
-                  <Tag icon={<CheckOutlined />} color="success" style={{ marginInlineEnd: 0 }}>Added</Tag>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                    <Tag icon={<CheckOutlined />} color="success" style={{ marginInlineEnd: 0, color: 'var(--success-text)' }}>Added</Tag>
+                    <Button size="small" aria-label={`View ${item.title}`} onClick={() => handleView(item.id)}>
+                      View
+                    </Button>
+                  </span>
                 ) : (
                   <Button
                     size="small"
                     icon={<PlusOutlined />}
                     loading={importingIds.has(item.id)}
-                    onClick={() => handleImport(item.id)}
+                    onClick={() => handleImport(item.id, item.title)}
                   >
                     Import
                   </Button>

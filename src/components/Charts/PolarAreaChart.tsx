@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { PolarArea } from 'react-chartjs-2';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { useClickHandlers, type ClickProps } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
-import { useChartA11yProps } from './chartTitle';
+import { useChartA11yProps, useReportChartTable } from './chartTitle';
+import { tableFromChartData } from './chartTable';
 
 interface PolarAreaChartProps extends ClickProps {
   data: ChartData<'polarArea'>;
@@ -12,6 +13,8 @@ interface PolarAreaChartProps extends ClickProps {
 
 const PolarAreaChart: React.FC<PolarAreaChartProps> = ({ data, isDark = true, onElementClick, isClickable }) => {
   const a11y = useChartA11yProps();
+  // The figures for the card's "Show data" table and CSV; a row drills down like its element.
+  useReportChartTable(useCallback(() => tableFromChartData(data), [data]), { onElementClick, isClickable });
   const click = useClickHandlers({ onElementClick, isClickable });
   const options: ChartOptions<'polarArea'> = useMemo(() => {
     const { text: textColor, gridStrong: gridColor, tickMuted: tickColor } = chartInk(isDark);

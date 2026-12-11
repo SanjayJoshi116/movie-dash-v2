@@ -430,3 +430,133 @@ The Movies page SHALL remember, in this browser, the view (table or grid) and ea
 #### Scenario: Storage blocked
 - **WHEN** browser storage is blocked and the user switches to Grid
 - **THEN** the grid is shown and no error appears
+
+### Requirement: Movie details show every stored field
+The details drawer SHALL show each non-blank stored value of the movie: besides the fields it already shows, Box Office Revenue, Budget, Tagline, Overview, Original Title (only when it differs from the name), Collection, Writer, Music Director, Certification, Spoken Languages, Keywords (one tag each) and Streaming (IN), and the day the movie was added (Date Added). Any other non-blank column of the catalogue file that no view reads SHALL be listed under "Other fields" with its column name as the label. A blank value SHALL be left out rather than shown as an empty row. The drawer SHALL NOT show a computed profit or return figure.
+
+#### Scenario: Imported movie with extended columns
+- **WHEN** the user opens the details of a movie whose row has an overview, a writer, keywords "heist, time travel" and a certification "UA (IN)"
+- **THEN** the drawer shows the overview, the writer, two keyword tags and the certification
+
+#### Scenario: Original title equal to the name
+- **WHEN** a movie's Original Title equals its Name
+- **THEN** the drawer doesn't show an Original Title row
+
+#### Scenario: Hand-added column
+- **WHEN** the catalogue file has an extra "Notes" column and a movie's Notes value is "Watched twice"
+- **THEN** the drawer lists "Notes: Watched twice" under "Other fields"
+
+#### Scenario: Older row without extended columns
+- **WHEN** a movie's row has none of the extended columns
+- **THEN** the drawer shows the fields it has and no empty rows or "Other fields" section
+
+### Requirement: A single movie's money values distinguish unknown from zero
+The drawer SHALL show Box Office Revenue and Budget formatted as money when greater than 0, and as "Unknown" when 0, negative or not a number.
+
+#### Scenario: Revenue unknown
+- **WHEN** a movie's Box Office Revenue is 0 and its Budget is 63000000
+- **THEN** the drawer shows revenue "Unknown" and the budget as an amount of money, not "$0" or "Unknown"
+
+### Requirement: Outbound movie links are validated
+The drawer SHALL offer links to the movie's TMDB page (when the Movie ID is a positive whole number), its IMDb page (only when the IMDb ID is `tt` followed by digits) and its trailer (only when the Trailer URL is a `https://www.youtube.com/watch?v=` address). Each link SHALL open in a new tab without giving the new page access to the app (`noopener noreferrer`). A value that doesn't match its pattern SHALL produce no link, so a hand-edited cell can never become a script or arbitrary-site link.
+
+#### Scenario: Links for an imported movie
+- **WHEN** a movie has Movie ID 603, IMDb ID tt0133093 and a YouTube trailer URL
+- **THEN** the drawer links to `https://www.themoviedb.org/movie/603`, `https://www.imdb.com/title/tt0133093/` and the trailer, each opening a new tab
+
+#### Scenario: Hand-edited trailer value
+- **WHEN** a movie's Trailer URL is `javascript:alert(1)` or `https://example.com/x`
+- **THEN** the drawer shows no trailer link
+
+### Requirement: Unknown values sort last
+When the movie list is sorted by a field, movies whose value for that field is unknown or blank SHALL come after every movie with a known value, whether the sort is ascending or descending. Unknown follows the catalogue's rules: a vote of 0 or less, a runtime of 0 or less, a missing or unparseable year, ID or release date, and a blank text field. Movies with equal or unknown values SHALL keep their catalogue order relative to each other.
+
+#### Scenario: Ascending rating
+- **WHEN** the catalogue has unrated movies and the user sorts by rating, lowest first
+- **THEN** the first movie shown has the lowest known rating and every unrated movie comes after the last rated one
+
+#### Scenario: Descending release date
+- **WHEN** some movies have no release date and the user sorts by release date, newest first
+- **THEN** the undated movies come last
+
+#### Scenario: Blank director
+- **WHEN** a movie has no director and the user sorts by director in either direction
+- **THEN** that movie comes after every movie with a director
+
+### Requirement: Text sorts compare numbers inside names naturally
+Sorting by a text field SHALL compare runs of digits by their numeric value and SHALL ignore case and accents, so "Part 2" comes before "Part 10" and "Élite" sorts among the E's. Leading articles SHALL NOT be skipped.
+
+#### Scenario: Numbered sequels
+- **WHEN** the catalogue has "Saw 10" and "Saw 2" and the user sorts by name ascending
+- **THEN** "Saw 2" comes before "Saw 10"
+
+### Requirement: Table and grid share one remembered sort
+The table and the grid SHALL offer the same sort fields and SHALL show the same sort: a sort chosen in one view SHALL apply when the user switches to the other. The sort SHALL be part of the Movies page's address (a `sort` parameter naming the field and direction), changing it SHALL NOT add a browser history entry, and it SHALL be saved for the session with the filters: opening the Movies page without parameters SHALL restore the session's sort. An invalid `sort` value SHALL be ignored (default order). Export SHALL follow the shared sort.
+
+#### Scenario: Switch views
+- **WHEN** the user sorts the table by Vote Avg descending and switches to the grid
+- **THEN** the grid's sort control shows rating, descending, and the cards are in that order
+
+#### Scenario: Leave and come back
+- **WHEN** the user sorts the grid by runtime, goes to Stats and returns to Movies with the navigation link
+- **THEN** the list is still sorted by runtime
+
+#### Scenario: Reload and bookmark
+- **WHEN** the user sorts by year ascending with a genre filter and reloads the page
+- **THEN** the address contains the sort and the genre, and both are applied after the reload
+
+#### Scenario: Invalid sort value
+- **WHEN** the user opens `/movies?sort=banana&genre=Drama`
+- **THEN** Drama films are shown in the default order
+
+#### Scenario: Sorting adds no history
+- **WHEN** the user arrives on Movies from the Dashboard, changes the sort twice and presses Back once
+- **THEN** the browser returns to the Dashboard
+
+### Requirement: An open movie has its own address
+On the Movies page, opening a movie's details SHALL add a `movie` parameter with its Movie ID to the address, next to the filters and sort, as a new browser history entry. Opening an address with a `movie` parameter SHALL open that movie's details once the catalogue is loaded, with the address's filters and sort applied behind it. Closing the details SHALL remove the parameter: Back SHALL close details opened on this page, and closing details that came with the address SHALL replace the entry without the parameter. A `movie` value not in the catalogue SHALL show a "Movie not found" notice and the parameter SHALL be removed. The `movie` parameter SHALL NOT count as a filter.
+
+#### Scenario: Back closes the drawer
+- **WHEN** the user opens a movie from the table and presses Back
+- **THEN** the drawer closes and the Movies page stays with its filters
+
+#### Scenario: Reload with an open movie
+- **WHEN** the user opens a movie, filtered by genre Drama, and reloads the page
+- **THEN** the Drama filter is applied and the same movie's details are open
+
+#### Scenario: Unknown movie id
+- **WHEN** the user opens `/movies?movie=999999999` and no movie has that id
+- **THEN** a "Movie not found" notice is shown and the address has no `movie` parameter
+
+#### Scenario: Movie parameter alone restores session filters
+- **WHEN** the session has a saved genre filter and the user opens `/movies?movie=<id>`
+- **THEN** the saved filter is applied and the movie's details are open
+
+### Requirement: Movie names open in a new tab on request
+The movie name in each table row and grid card SHALL be a link to that movie's address. A plain click SHALL open the details on the page; a middle-click or a modifier click SHALL leave the browser's default (open in a new tab or window) and SHALL NOT open the details on the current page.
+
+#### Scenario: Ctrl-click a name
+- **WHEN** the user Ctrl-clicks a movie name in the table
+- **THEN** the browser opens the movie's address in a new tab and the current page's drawer stays closed
+
+### Requirement: Drawer details drill down
+The details drawer SHALL present the director, each genre, each actor, the production company, each production country and each keyword as controls that open the Movies page filtered to exactly that value, as a new history entry, from both the Movies page and the Dashboard. Blank values SHALL produce no control.
+
+#### Scenario: More by this director
+- **WHEN** the user opens a movie directed by Christopher Nolan and activates "Christopher Nolan" in the drawer
+- **THEN** the Movies page shows only Christopher Nolan's films, with a Director chip, and the drawer is closed
+
+#### Scenario: From the Dashboard
+- **WHEN** the user opens a recent release on the Dashboard and activates one of its genres
+- **THEN** the Movies page opens filtered to that genre, and Back returns to the Dashboard
+
+### Requirement: Step through movies in the drawer
+On the Movies page the details drawer SHALL offer Previous and Next controls, also bound to the ←/→ keys while focus is not in a text field, that open the neighbouring movie in the list's on-screen order (search, filters and sort applied, across pages), and SHALL show the movie's position ("12 of 42"). Stepping SHALL replace the address's `movie` value without adding a history entry. Previous SHALL be disabled on the first movie and Next on the last. When the open movie isn't in the current list, the controls and the position SHALL be hidden.
+
+#### Scenario: Next in a sorted list
+- **WHEN** the list is sorted by rating descending and the user opens the first movie and presses Next
+- **THEN** the drawer shows the second-highest-rated movie, the header reads "2 of N", and one Back closes the drawer
+
+#### Scenario: Keyboard
+- **WHEN** focus is in the drawer and the user presses →
+- **THEN** the next movie opens

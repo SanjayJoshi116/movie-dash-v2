@@ -24,7 +24,11 @@ export function moviesToCsv(movies: Movie[]): string {
 /** Downloads `movies` as CSV (see `moviesToCsv`), in the order the active view shows them. */
 export function exportMoviesToCsv(movies: Movie[], filename = 'movies.csv'): void {
   if (movies.length === 0) return;
-  const csv = moviesToCsv(movies);
+  downloadCsvText(moviesToCsv(movies), filename);
+}
+
+/** Downloads CSV `text` as `filename` (also the Stats chart data, `stats-chart-data`). */
+export function downloadCsvText(csv: string, filename: string): void {
   // UTF-8 BOM so Excel reads accented text correctly. Built from the code point, never a
   // literal or escape (editing tools mangle those — see CLAUDE.md "Known gotchas").
   const bom = String.fromCharCode(0xfeff);

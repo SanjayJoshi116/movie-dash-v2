@@ -1,136 +1,120 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Table, Empty, Grid } from 'antd';
-import type { ColumnsType, ColumnType, SortOrder } from 'antd/es/table/interface';
+import type { ColumnsType } from 'antd/es/table/interface';
 import type { Movie } from '../types/movie';
 import { getLanguageName } from '../utils/languages';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
-import { compareByNumber } from '../utils/movieNumbers';
+import { MOVIE_SORTS, isSortField, type SortField, type SortState } from '../utils/movieSorts';
 import { PREF_KEYS } from '../utils/preferences';
 import { usePageSizePref } from '../hooks/usePageSizePref';
+import { handleNameLinkClick } from '../utils/nameLink';
 
 interface MovieTableProps {
   movies: Movie[];
   onRowClick: (movie: Movie) => void;
   /** Changes whenever search/filters change — resets to page 1 (a data refresh alone doesn't). */
   filtersKey?: string;
-  /** Receives the rows in the order currently shown (for Export CSV). */
-  onDisplayedChange?: (rows: Movie[]) => void;
   /** Checked rows' `Movie ID`s (bulk refresh/delete). The checkbox column shows only with onSelectionChange. */
   selectedIds?: readonly string[];
   onSelectionChange?: (ids: string[]) => void;
+  /** The page's shared sort (`movies-sort-model`); `movies` arrive already in its order. */
+  sort: SortState | null;
+  onSortChange: (sort: SortState | null) => void;
+  /** The address that opens a movie (`?movie=<id>`): its name links there, for opening in a new tab. */
+  movieHref: (movie: Movie) => string;
 }
 
-interface SortState {
-  columnKey: React.Key | undefined;
-  order: SortOrder;
-}
+/** A column the shared sort orders: `key` is the sort field; antd only shows the arrows (`sorter: true`). */
+const sortable = (field: SortField) => ({
+  key: field,
+  sorter: true,
+  ...(MOVIE_SORTS[field].hiddenBelow ? { responsive: [MOVIE_SORTS[field].hiddenBelow] } : {}),
+});
 
 const columns: ColumnsType<Movie> = [
   {
     title: 'ID',
     dataIndex: 'Movie ID',
-    key: 'Movie ID',
+    ...sortable('id'),
     width: 80,
-    sorter: compareByNumber('id'),
   },
   {
     title: 'Name',
     dataIndex: 'Name',
-    key: 'Name',
+    ...sortable('name'),
     width: 200,
-    sorter: (a, b) => a.Name.localeCompare(b.Name),
-    // The keyboard/screen-reader entry point for a row: Enter/Space on a native button fire a click,
-    // which bubbles to the row's onClick — so no handler here, and rows keep their table semantics.
-    render: (name: string, record) => (
-      <button type="button" className="movie-name-button" aria-label={`View details for ${record.Name}`}>{name}</button>
-    ),
+    // The name cell's link is rendered in the component (it needs `movieHref`).
   },
   {
     title: 'Language',
     dataIndex: 'Language',
-    key: 'Language',
+    ...sortable('language'),
     width: 110,
-    // Sort by the name shown, not the ISO code (de/el/en → English, German, Greek).
-    sorter: (a, b) => getLanguageName(a.Language).localeCompare(getLanguageName(b.Language)),
     render: (code: string) => getLanguageName(code),
   },
   {
     title: 'Runtime (mins)',
     dataIndex: 'Runtime',
-    key: 'Runtime',
+    ...sortable('runtime'),
     width: 120,
-    sorter: compareByNumber('runtime'),
   },
   {
     title: 'Year',
     dataIndex: 'Release Year',
-    key: 'Release Year',
+    ...sortable('year'),
     width: 80,
-    sorter: compareByNumber('year'),
   },
   {
     title: 'Genres',
     dataIndex: 'Genres',
-    key: 'Genres',
+    ...sortable('genres'),
     width: 150,
-    sorter: (a, b) => a.Genres.localeCompare(b.Genres),
-    responsive: ['md'],
   },
   {
     title: 'Director',
     dataIndex: 'Director',
-    key: 'Director',
+    ...sortable('director'),
     width: 150,
-    sorter: (a, b) => a.Director.localeCompare(b.Director),
   },
   {
     title: 'Actors/Actresses',
     dataIndex: 'Actors/Actresses',
-    key: 'Actors/Actresses',
+    ...sortable('actors'),
     width: 180,
-    sorter: (a, b) => a['Actors/Actresses'].localeCompare(b['Actors/Actresses']),
-    responsive: ['lg'],
   },
   {
     title: 'Production Company',
     dataIndex: 'Production Company',
-    key: 'Production Company',
+    ...sortable('company'),
     width: 180,
-    sorter: (a, b) => a['Production Company'].localeCompare(b['Production Company']),
-    responsive: ['lg'],
   },
   {
     title: 'Country',
     dataIndex: 'Production Country',
-    key: 'Production Country',
+    ...sortable('country'),
     width: 100,
-    sorter: (a, b) => a['Production Country'].localeCompare(b['Production Country']),
-    responsive: ['md'],
   },
   {
     title: 'Vote Avg',
     dataIndex: 'Vote Average',
-    key: 'Vote Average',
+    ...sortable('vote'),
     width: 90,
-    sorter: compareByNumber('vote'),
   },
   {
     title: 'Release Date',
     dataIndex: 'Release Date',
-    key: 'Release Date',
+    ...sortable('released'),
     width: 120,
-    sorter: (a, b) => a['Release Date'].localeCompare(b['Release Date']),
     render: (date: string) => formatDateDDMMYYYY(date),
   },
 ];
 
 const PAGE_SIZE_OPTIONS = ['5', '10', '20', '50'] as const;
 
-const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey, onDisplayedChange, selectedIds, onSelectionChange }) => {
+const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey, selectedIds, onSelectionChange, sort, onSortChange, movieHref }) => {
   const screens = Grid.useBreakpoint();
-  // Sort and pagination are controlled (not Ant-internal) so they survive a catalogue refresh,
-  // the page can reset on filter change, and the sorted order can be reported for export.
-  const [sort, setSort] = useState<SortState>({ columnKey: undefined, order: null });
+  // Pagination is controlled (not Ant-internal) so it survives a catalogue refresh and can reset on a
+  // filter change. The sort is the page's (shared with the grid); antd only draws the arrows.
   const [page, setPage] = useState(1);
   // The last page size chosen in this browser (`PREF_KEYS.tablePageSize`), else 10.
   const [pageSize, setPageSize] = usePageSizePref(PREF_KEYS.tablePageSize, PAGE_SIZE_OPTIONS, 10);
@@ -141,31 +125,30 @@ const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey,
     setPage(1);
   }
 
-  // A sort on a column hidden at this width would keep ordering the rows (and the export)
-  // unseen — clear it. Render-phase, so it stays cleared when the window widens again.
-  const sortedColumn = columns.find((c) => c.key === sort.columnKey);
-  if (sort.order && sortedColumn?.responsive?.every((bp) => screens[bp] === false)) {
-    setSort({ columnKey: undefined, order: null });
-  }
-
   const controlledColumns = useMemo<ColumnsType<Movie>>(
-    () => columns.map((col) => ({ ...col, sortOrder: col.key === sort.columnKey ? sort.order : null })),
-    [sort]
+    () => columns.map((col) => ({
+      ...col,
+      sortOrder: sort && col.key === sort.field ? (sort.dir === 'asc' ? 'ascend' : 'descend') : null,
+      // The keyboard/screen-reader entry point for a row: a link to the movie's address. A plain click
+      // (or Enter) bubbles to the row's onClick, which opens the drawer; a modifier/middle click opens a
+      // new tab. No row role or tab stop, so rows keep their table semantics.
+      ...(col.key === 'name'
+        ? {
+            render: (name: string, record: Movie) => (
+              <a
+                className="movie-name-button"
+                href={movieHref(record)}
+                aria-label={`View details for ${record.Name}`}
+                onClick={handleNameLinkClick}
+              >
+                {name}
+              </a>
+            ),
+          }
+        : {}),
+    })),
+    [sort, movieHref]
   );
-
-  // Same comparator and direction Ant applies to dataSource (descend = negated compare, stable),
-  // so this matches the on-screen order exactly.
-  const sortedMovies = useMemo(() => {
-    const col = columns.find((c) => c.key === sort.columnKey) as ColumnType<Movie> | undefined;
-    const sorter = col?.sorter;
-    if (!sort.order || typeof sorter !== 'function') return movies;
-    const dir = sort.order === 'descend' ? -1 : 1;
-    return [...movies].sort((a, b) => dir * sorter(a, b, sort.order));
-  }, [movies, sort]);
-
-  useEffect(() => {
-    onDisplayedChange?.(sortedMovies);
-  }, [sortedMovies, onDisplayedChange]);
 
   const pageCount = Math.max(1, Math.ceil(movies.length / pageSize));
   const safePage = Math.min(page, pageCount);
@@ -178,7 +161,9 @@ const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey,
         onChange={(pagination, _filters, sorter) => {
           // One handler for both: Ant resets to page 1 itself when the sort changes.
           const s = Array.isArray(sorter) ? sorter[0] : sorter;
-          setSort({ columnKey: s?.order ? s.columnKey : undefined, order: s?.order ?? null });
+          const field = s?.order && typeof s.columnKey === 'string' && isSortField(s.columnKey) ? s.columnKey : null;
+          const next = field ? { field, dir: s?.order === 'ascend' ? 'asc' as const : 'desc' as const } : null;
+          if (next?.field !== sort?.field || next?.dir !== sort?.dir) onSortChange(next);
           setPage(pagination.current ?? 1);
           setPageSize(pagination.pageSize ?? pageSize);
         }}

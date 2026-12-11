@@ -1,17 +1,19 @@
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Button, Segmented, Input, Badge, Typography, Grid, Tooltip, Popconfirm, Alert } from 'antd';
 import axios from 'axios';
 import { useLocation, useNavigate } from 'react-router';
-import { DownloadOutlined, SearchOutlined, FilterOutlined, PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined } from '@ant-design/icons';
+import { BarChartOutlined, DownloadOutlined, SearchOutlined, FilterOutlined, PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined } from '@ant-design/icons';
 import { useMovies } from '../hooks/useMovies';
 import { useDebounce } from '../hooks/useDebounce';
 import { usePersistedFilters, filtersFromAddress } from '../hooks/usePersistedFilters';
-import { canonicalSearch, filtersToSearch } from '../utils/filterUrl';
+import { canonicalSearch, hasSortParam, isAddressableMovieId, movieIdFromSearch, moviesSearch, sortFromSearch, statsSearch } from '../utils/filterUrl';
+import { usePersistedSort } from '../hooks/usePersistedSort';
+import { isSortColumnHidden, sortMoviesBy } from '../utils/movieSorts';
 import FiltersDrawer from '../components/FiltersDrawer';
 import ActiveFilters from '../components/ActiveFilters';
 import MovieTable from '../components/MovieTable';
 import MovieCardGrid from '../components/MovieCardGrid';
-import MovieDrawer from '../components/MovieDrawer';
+import MovieDrawer, { type DrawerBrowse } from '../components/MovieDrawer';
 import AddMovieModal from '../components/AddMovieModal';
 import LoadingError from '../components/LoadingError';
 import { formatMovieCount, isFiltersActive } from '../utils/filterChips';
@@ -24,6 +26,9 @@ import { useTheme } from '../contexts/ThemeContext';
 import { THEME } from '../theme/tokens';
 import { PREF_KEYS, readPref, writePref } from '../utils/preferences';
 import { serverErrorMessage } from '../utils/httpError';
+
+/** Marks a history entry the drawer was opened on, so closing it can go back. */
+const MOVIE_OPENED = 'movieOpened';
 
 const { Text } = Typography;
 
@@ -49,7 +54,7 @@ interface BulkResult { type: 'success' | 'warning' | 'error'; message: string }
 const CATALOGUE_FILE_HINT = 'Downloads src/movies.csv exactly as stored, every row and column — a full backup copy.';
 
 const Movies: React.FC = () => {
-  const { movies, loading, error, refetch } = useMovies();
+  const { movies, loading, refreshing, error, refetch } = useMovies();
   const screens = Grid.useBreakpoint();
   const { isDark } = useTheme();
   const location = useLocation();
@@ -59,7 +64,8 @@ const Movies: React.FC = () => {
   // applies to them too. Without filter parameters the session's saved filters are restored.
   const [initialAddressFilters] = useState(() => filtersFromAddress(location.search, DEFAULT_FILTERS));
   const [filters, setFilters] = usePersistedFilters(DEFAULT_FILTERS, initialAddressFilters);
-  const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
+  // One sort for table and grid (`movies-sort-model`), from the address or the session like the filters.
+  const [sort, setSort] = usePersistedSort(location.search);
   // The view chosen last in this browser; until the user picks one, phones get the grid (below).
   const [savedView] = useState(() => readPref(PREF_KEYS.moviesView, VIEWS));
   const [view, setView] = useState<View>(savedView ?? 'table');
@@ -70,9 +76,6 @@ const Movies: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState<'refresh' | 'delete' | null>(null);
   const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
-  // Rows in the order the active view shows them (it reports them) — what Export CSV writes.
-  const displayedRef = useRef<Movie[]>([]);
-  const handleDisplayedChange = useCallback((rows: Movie[]) => { displayedRef.current = rows; }, []);
 
   // Once the catalogue has loaded, clamp ranges restored from sessionStorage (or a drill-down preset) to the current data
   // span (it may have changed since they were saved). Render-phase, once per mount — not an effect.
@@ -103,26 +106,61 @@ const Movies: React.FC = () => {
   const resultsFiltered = isFiltersActive(appliedFilters);
   const filtersActive = isFiltersActive(filters);
 
-  // The address always shows the filters (`filters-in-url`), with the debounced search, so it can be
-  // bookmarked or reloaded. Address → state: an address this page didn't write (Back/Forward between
-  // two Movies entries, a link to /movies?… while here) applies its filters; a bare /movies keeps them.
-  const filtersSearch = filtersToSearch(filters, searchTerm);
+  // The address always shows the filters (`filters-in-url`), with the debounced search, and the sort,
+  // so it can be bookmarked or reloaded. Address → state: an address this page didn't write
+  // (Back/Forward between two Movies entries, a link to /movies?… while here) applies its filters and
+  // sort; a bare /movies keeps them.
+  // The open movie lives in the address (`movie-drawer-navigation`): opening pushes `movie=<id>`, so
+  // Back closes the drawer and a reload or bookmark reopens it. Once the catalogue has loaded, an id it
+  // doesn't hold is dropped from the address (by the sync below) with a notice.
+  // The first row with an id wins, as on the server (`store.get(id)`).
+  const movieById = useMemo(() => {
+    const byId = new Map<string, Movie>();
+    for (const m of movies) if (!byId.has(m['Movie ID'])) byId.set(m['Movie ID'], m);
+    return byId;
+  }, [movies]);
+  const addressMovieId = movieIdFromSearch(location.search);
+  // Settled = loaded and no refresh in flight: a film just imported (Add Movie's "View") may not be in
+  // `movies` until its refresh lands, so it isn't "not found" before then.
+  const catalogueSettled = !loading && !error && !refreshing;
+  const addressMovie = addressMovieId ? movieById.get(addressMovieId) ?? null : null;
+  const movieId = addressMovieId && (addressMovie || !catalogueSettled) ? addressMovieId : null;
+  const [notFoundId, setNotFoundId] = useState<string | null>(null);
+  if (catalogueSettled && addressMovieId && !addressMovie && notFoundId !== addressMovieId) setNotFoundId(addressMovieId);
+  // A row its id can't name in the address (blank, a space, over 32 characters, or a duplicate id of
+  // an earlier row) opens from here instead: no `movie=`, so Back doesn't close it.
+  const [localMovie, setLocalMovie] = useState<Movie | null>(null);
+  const openMovie = addressMovie ?? localMovie;
+  const filtersSearch = moviesSearch(filters, searchTerm, sort, movieId);
   const [prevAddress, setPrevAddress] = useState(location.search);
   if (location.search !== prevAddress) {
     setPrevAddress(location.search);
     const fromAddress = canonicalSearch(location.search) !== filtersSearch ? filtersFromAddress(location.search, DEFAULT_FILTERS) : null;
     if (fromAddress) {
+      // New filters from the address (a drill-down from the drawer's tags, Back/Forward): a drawer
+      // opened from local state belonged to the old list, so it closes (B284).
+      setLocalMovie(null);
       setAddressSearch(fromAddress.search);
       setFilters(movies.length > 0 ? clampFiltersToSpans(fromAddress, computeFilterSpans(movies)) : fromAddress);
     }
+    if ((fromAddress || hasSortParam(location.search)) && canonicalSearch(location.search) !== filtersSearch) {
+      setSort(sortFromSearch(location.search));
+    }
   }
+  // A sort on a table column hidden at this width would keep ordering the rows (and the export)
+  // unseen: clear it. Render-phase, so it stays cleared when the window widens again.
+  // On the first render a phone without a saved view still reads 'table' (the grid default is applied
+  // above, render-phase), so check the view that will actually show.
+  const shownView: View = !viewDefaulted && screens.sm === false ? 'grid' : view;
+  if (shownView === 'table' && sort && isSortColumnHidden(sort.field, screens)) setSort(null);
   // State → address: replace, so filter edits add no history entries (syncing the URL is
   // external-system work, hence an effect — like Stats' ?tab=).
   useEffect(() => {
     if (canonicalSearch(location.search) === filtersSearch) return;
     // The '?' is ours to add: React Router keeps an object's `search` as given (a bare one broke the URL).
-    navigate({ search: filtersSearch ? `?${filtersSearch}` : '' }, { replace: true });
-  }, [filtersSearch, location.search, navigate]);
+    // Keeps the entry's state: it marks a drawer-opening entry, which closing goes back from.
+    navigate({ search: filtersSearch ? `?${filtersSearch}` : '' }, { replace: true, state: location.state });
+  }, [filtersSearch, location.search, location.state, navigate]);
 
   // A new search/filter clears the selection: ticked rows could otherwise be acted on unseen.
   const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
@@ -130,10 +168,42 @@ const Movies: React.FC = () => {
     setPrevFiltersKey(filtersKey);
     if (selectedIds.length > 0) setSelectedIds([]);
   }
-  const namesById = useMemo(() => new Map(movies.map((m) => [m['Movie ID'], m.Name])), [movies]);
   // Rows removed meanwhile (another tab, the drawer) drop out of the selection.
-  const selected = useMemo(() => selectedIds.filter((id) => namesById.has(id)), [selectedIds, namesById]);
-  const nameList = (ids: string[]) => ids.map((id) => namesById.get(id) ?? id).join(', ');
+  const selected = useMemo(() => selectedIds.filter((id) => movieById.has(id)), [selectedIds, movieById]);
+  const nameList = (ids: string[]) => ids.map((id) => movieById.get(id)?.Name ?? id).join(', ');
+
+  // Opening adds a history entry (marked, so closing can go back to it); stepping and closing an
+  // address-opened movie replace the entry.
+  // Stable while the address inputs are, so the table's columns memo isn't rebuilt on every render.
+  const movieAddress = useCallback((id: string | null) => {
+    const search = moviesSearch(filters, searchTerm, sort, id);
+    return search ? `?${search}` : '';
+  }, [filters, searchTerm, sort]);
+  const movieHref = useCallback((movie: Movie) => `/movies${movieAddress(movie['Movie ID'])}`, [movieAddress]);
+  // Rows, cards and Add Movie's "View" all open a movie here.
+  const openMovieById = (id: string) => {
+    setLocalMovie(null);
+    // Opening a movie answers a stale "Movie not found" notice (B286).
+    setNotFoundId(null);
+    navigate({ search: movieAddress(id) }, { state: { [MOVIE_OPENED]: true } });
+  };
+  /** Whether `movie` can be opened by its address (its id names it, and names no earlier row). */
+  const addressable = (movie: Movie) => isAddressableMovieId(movie['Movie ID']) && movieById.get(movie['Movie ID']) === movie;
+  const handleOpenMovie = (movie: Movie) => {
+    if (addressable(movie)) openMovieById(movie['Movie ID']);
+    else {
+      setNotFoundId(null);
+      setLocalMovie(movie);
+    }
+  };
+  const handleCloseMovie = () => {
+    setLocalMovie(null);
+    if (!addressMovieId) return;
+    // Back only while this entry still names the movie it was pushed for: the flag survives the sync
+    // REPLACE, so an entry whose `movie=` was dropped (deleted elsewhere) must not go back (B285).
+    if ((location.state as Record<string, unknown> | null)?.[MOVIE_OPENED]) navigate(-1);
+    else navigate({ search: movieAddress(null) }, { replace: true });
+  };
 
   const finishBulk = (result: BulkResult) => {
     setBulkResult(result);
@@ -188,6 +258,23 @@ const Movies: React.FC = () => {
     () => filterMovies(movies, appliedFilters, appliedFilters.search),
     [movies, appliedFilters],
   );
+  // Both views show (and export) the list in the shared sort's order; unknown values last.
+  const sortedMovies = useMemo(() => sortMoviesBy(filteredMovies, sort), [filteredMovies, sort]);
+
+  // Previous/Next in the drawer step through that same order (every page); stepping replaces the
+  // entry, so one Back still closes the drawer. Hidden when the open movie isn't in the list.
+  const openIndex = openMovie ? sortedMovies.indexOf(openMovie) : -1;
+  const stepTo = (index: number) => {
+    const next = sortedMovies[index];
+    if (!next) return undefined;
+    return () => {
+      setLocalMovie(addressable(next) ? null : next);
+      navigate({ search: movieAddress(addressable(next) ? next['Movie ID'] : null) }, { replace: true, state: location.state });
+    };
+  };
+  const browse: DrawerBrowse | null = openIndex >= 0
+    ? { position: `${(openIndex + 1).toLocaleString('en-US')} of ${sortedMovies.length.toLocaleString('en-US')}`, onPrev: stepTo(openIndex - 1), onNext: stepTo(openIndex + 1) }
+    : null;
 
   // "42 of 1,989 movies" while a search/filter applies (the debounced search, like the rows and the
   // export filename), else "1,989 movies".
@@ -274,7 +361,7 @@ const Movies: React.FC = () => {
               disabled={filteredMovies.length === 0}
               aria-describedby="export-csv-hint"
               onClick={() => {
-                const rows = displayedRef.current;
+                const rows = sortedMovies;
                 // Sorting alone isn't filtering: without a search/filter the rows are the full set.
                 // Use the debounced search, like the rows, so the name can't run ahead of them.
                 exportMoviesToCsv(rows, `${resultsFiltered ? 'movies-filtered' : 'movies'}-${rows.length}.csv`);
@@ -284,6 +371,16 @@ const Movies: React.FC = () => {
             </Button>
           </Tooltip>
           <span id="export-csv-hint" className="visually-hidden">{EXPORT_HINT}</span>
+          {/* Charts exactly this list (`stats-scope-in-address`): the applied filters with the debounced
+              search, as a snapshot. A push, so Back returns here. */}
+          {resultsFiltered && (
+            <Button
+              icon={<BarChartOutlined />}
+              onClick={() => navigate({ pathname: '/stats', search: `?${statsSearch('overview', appliedFilters)}` })}
+            >
+              Stats for these {formatMovieCount(filteredMovies.length)}
+            </Button>
+          )}
           <Tooltip title={CATALOGUE_FILE_HINT}>
             <Button icon={<SaveOutlined />} href="/api/catalogue/file" download aria-describedby="catalogue-file-hint">
               Download catalogue file
@@ -295,6 +392,17 @@ const Movies: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {notFoundId && (
+        <Alert
+          type="warning"
+          title="Movie not found"
+          description="The movie in this link isn't in the catalogue (it may have been deleted)."
+          showIcon
+          closable={{ onClose: () => setNotFoundId(null) }}
+          style={{ marginBottom: 16 }}
+        />
+      )}
 
       {bulkResult && (
         <Alert
@@ -325,20 +433,29 @@ const Movies: React.FC = () => {
 
       {view === 'table' ? (
         <MovieTable
-          movies={filteredMovies}
-          onRowClick={setSelectedMovie}
+          movies={sortedMovies}
+          onRowClick={handleOpenMovie}
+          movieHref={movieHref}
           filtersKey={filtersKey}
-          onDisplayedChange={handleDisplayedChange}
           selectedIds={selected}
           onSelectionChange={setSelectedIds}
+          sort={sort}
+          onSortChange={setSort}
         />
       ) : (
-        <MovieCardGrid movies={filteredMovies} onRowClick={setSelectedMovie} filtersKey={filtersKey} onDisplayedChange={handleDisplayedChange} />
+        <MovieCardGrid
+          movies={sortedMovies}
+          onRowClick={handleOpenMovie}
+          movieHref={movieHref}
+          filtersKey={filtersKey}
+          sort={sort}
+          onSortChange={setSort}
+        />
       )}
 
-      <MovieDrawer movie={selectedMovie} onClose={() => setSelectedMovie(null)} />
+      <MovieDrawer movie={openMovie} onClose={handleCloseMovie} browse={browse} />
 
-      <AddMovieModal open={addMovieOpen} onClose={() => setAddMovieOpen(false)} />
+      <AddMovieModal open={addMovieOpen} onClose={() => setAddMovieOpen(false)} onViewMovie={openMovieById} />
       </LoadingError>
     </div>
   );

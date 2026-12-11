@@ -8,7 +8,7 @@ import { LIST_FACETS, facetValues, isMatchAll, withListValues, withMatchAll, typ
 import { countFacetOptions } from '../utils/filterMovies';
 import { displayFacetValue, formatMovieCount } from '../utils/filterChips';
 import RangeSlider from './RangeSlider';
-import { useTheme } from '../contexts/ThemeContext';
+import { glassDrawerStyles } from '../utils/glassDrawer';
 
 const { Text } = Typography;
 
@@ -48,6 +48,7 @@ const FieldLabel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const CATEGORY_FACETS = LIST_FACETS.filter((f) => f.section !== 'quality');
 const QUALITY_FACETS = LIST_FACETS.filter((f) => f.section === 'quality');
 const collator = new Intl.Collator();
+const DRAWER_STYLES = glassDrawerStyles(24);
 const NO_OPTIONS = {} as Record<ListFilterKey, FacetOption[]>;
 
 interface FacetOption {
@@ -59,7 +60,6 @@ interface FacetOption {
 }
 
 const FiltersDrawer: React.FC<FiltersDrawerProps> = ({ movies, filters, searchTerm, resultCount, onChange, open, onClose }) => {
-  const { isDark } = useTheme();
   const screens = Grid.useBreakpoint();
 
   // The option lists are only built once the drawer has been opened (antd renders nothing before).
@@ -160,9 +160,6 @@ const FiltersDrawer: React.FC<FiltersDrawerProps> = ({ movies, filters, searchTe
   const commitRange = (key: RangeFilterKey, min: number, max: number) => (range: [number, number]) =>
     onChange({ ...filters, [key]: clampRange(range, min, max) });
 
-  const headerBg = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.85)';
-  const bodyBg = isDark ? 'rgba(13,13,26,0.85)' : 'rgba(245,247,255,0.92)';
-
   return (
     <Drawer
       title={<span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>Filters</span>}
@@ -170,21 +167,7 @@ const FiltersDrawer: React.FC<FiltersDrawerProps> = ({ movies, filters, searchTe
       size={screens.sm ? 400 : '100%'}
       open={open}
       onClose={onClose}
-      styles={{
-        header: {
-          background: headerBg,
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-          borderBottom: '1px solid var(--glass-border)',
-        },
-        body: {
-          background: bodyBg,
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-          padding: 24,
-        },
-        mask: { backdropFilter: 'blur(4px)' },
-      }}
+      styles={DRAWER_STYLES}
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button type="primary" onClick={onClose}>

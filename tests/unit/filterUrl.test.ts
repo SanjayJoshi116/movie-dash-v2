@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalSearch, filtersFromSearch, filtersToSearch } from '../../src/utils/filterUrl';
+import { canonicalSearch, filtersFromSearch, filtersToSearch, hasSortParam, movieIdFromSearch, moviesSearch, sortFromSearch, statsSearch } from '../../src/utils/filterUrl';
 import { filtersFromAddress } from '../../src/hooks/usePersistedFilters';
 import { DEFAULT_FILTERS, type FilterState } from '../../src/types/movie';
 
@@ -119,4 +119,70 @@ test('old addresses keep their canonical form', () => {
 test('a search with no words (only quotes or spaces) writes no q', () => {
   assert.equal(filtersToSearch({ ...DEFAULT_FILTERS, search: '""' }), '');
   assert.equal(filtersToSearch({ ...DEFAULT_FILTERS, search: ' " ' }), '');
+});
+
+// ── The sort in the address (`movies-sort-model`) ──────────────────────────
+
+test('moviesSearch: the filters, then sort', () => {
+  const filters = state({ genres: ['Drama'], yearRange: [2010, 2015] });
+  assert.equal(moviesSearch(filters, '', { field: 'vote', dir: 'desc' }), 'genre=Drama&year=2010-2015&sort=vote-desc');
+  assert.equal(moviesSearch(filters, '', null), filtersToSearch(filters, ''));
+  assert.equal(moviesSearch(DEFAULT_FILTERS, '', { field: 'name', dir: 'asc' }), 'sort=name-asc');
+  assert.equal(moviesSearch(DEFAULT_FILTERS, '', null), '');
+});
+
+test('sort round-trips through the address; an invalid one reads as none', () => {
+  const search = moviesSearch(state({ search: 'nolan' }), 'nolan', { field: 'released', dir: 'asc' });
+  assert.deepEqual(sortFromSearch(search), { field: 'released', dir: 'asc' });
+  assert.equal(canonicalSearch(`?${search}`), search);
+  assert.equal(sortFromSearch('?sort=banana&genre=Drama'), null);
+  assert.equal(sortFromSearch('?genre=Drama'), null);
+  assert.equal(hasSortParam('?sort=banana'), true);
+  assert.equal(hasSortParam('?genre=Drama'), false);
+});
+
+test('sort is not a filter: an address with only a sort carries no filters', () => {
+  assert.equal(filtersFromSearch('?sort=vote-desc'), null);
+  assert.equal(fromAddress('?sort=vote-desc'), null);
+  assert.deepEqual(filtersFromSearch('?sort=vote-desc&genre=Drama'), { genres: ['Drama'] });
+});
+
+// ── The open movie in the address (`movie-drawer-navigation`) ──────────────
+
+test('moviesSearch: movie comes last; an impossible id is dropped', () => {
+  const filters = state({ genres: ['Drama'] });
+  assert.equal(moviesSearch(filters, '', { field: 'vote', dir: 'desc' }, '603'), 'genre=Drama&sort=vote-desc&movie=603');
+  assert.equal(moviesSearch(DEFAULT_FILTERS, '', null, '603'), 'movie=603');
+  assert.equal(moviesSearch(DEFAULT_FILTERS, '', null, 'a b'), '');
+  assert.equal(moviesSearch(DEFAULT_FILTERS, '', null, 'x'.repeat(33)), '');
+});
+
+test('movieIdFromSearch reads a valid id only, and movie is not a filter', () => {
+  assert.equal(movieIdFromSearch('?movie=603&genre=Drama'), '603');
+  assert.equal(movieIdFromSearch('?genre=Drama'), null);
+  assert.equal(movieIdFromSearch('?movie='), null);
+  assert.equal(movieIdFromSearch(`?movie=${'1'.repeat(33)}`), null);
+  assert.equal(filtersFromSearch('?movie=603'), null);
+  assert.equal(fromAddress('?movie=603&sort=name-asc'), null);
+});
+
+// ── The Stats scope in the address (`stats-scope-in-address`) ───────────────
+
+test('statsSearch: an unscoped page is only the tab', () => {
+  assert.equal(statsSearch('ratings', DEFAULT_FILTERS), 'tab=ratings');
+  assert.equal(statsSearch('overview', state({ search: '  ' })), 'tab=overview');
+});
+
+test('statsSearch: tab first, then the filter parameters in their fixed order', () => {
+  const filters = state({ yearRange: [1990, 1999], genres: ['Drama', 'Comedy'], matchAll: ['genres'], search: ' nolan ' });
+  assert.equal(statsSearch('people', filters), 'tab=people&q=nolan&genre=Drama&genre=Comedy&all=genre&year=1990-1999');
+  assert.deepEqual(fromAddress(`?${statsSearch('people', filters)}`), { ...filters, search: 'nolan' });
+});
+
+test('statsSearch: Movies-only parameters (sort, movie) are never written', () => {
+  const s = statsSearch('overview', state({ genres: ['Drama'] }));
+  assert.equal(new URLSearchParams(s).has('sort'), false);
+  assert.equal(new URLSearchParams(s).has('movie'), false);
+  // And a Stats address that has them reads the same filters as one without.
+  assert.deepEqual(fromAddress('?tab=overview&genre=Drama&sort=vote-desc&movie=603'), state({ genres: ['Drama'] }));
 });

@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Line } from 'react-chartjs-2';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { useClickHandlers, type ClickProps } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
-import { useChartA11yProps } from './chartTitle';
+import { useChartA11yProps, useReportChartTable } from './chartTitle';
+import { tableFromChartData } from './chartTable';
 
 interface LineChartProps extends ClickProps {
   data: ChartData<'line'>;
@@ -12,6 +13,8 @@ interface LineChartProps extends ClickProps {
 
 const LineChart: React.FC<LineChartProps> = ({ data, isDark = true, onElementClick, isClickable }) => {
   const a11y = useChartA11yProps();
+  // The figures for the card's "Show data" table and CSV; a row drills down like its element.
+  useReportChartTable(useCallback(() => tableFromChartData(data), [data]), { onElementClick, isClickable });
   const click = useClickHandlers({ onElementClick, isClickable });
   // A legend with one entry only lets the user hide all the data (B142).
   const multiSeries = data.datasets.length > 1;

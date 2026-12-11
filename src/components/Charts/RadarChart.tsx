@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Radar } from 'react-chartjs-2';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { chartInk } from '../../utils/chartTheme';
-import { useChartA11yProps } from './chartTitle';
+import { useChartA11yProps, useReportChartTable } from './chartTitle';
+import { tableFromChartData } from './chartTable';
 
 interface RadarChartProps {
   data: ChartData<'radar'>;
@@ -11,6 +12,8 @@ interface RadarChartProps {
 
 const RadarChart: React.FC<RadarChartProps> = ({ data, isDark = true }) => {
   const a11y = useChartA11yProps();
+  // The figures for the card's "Show data" table and CSV (not a drill-down chart).
+  useReportChartTable(useCallback(() => tableFromChartData(data), [data]));
   const options: ChartOptions<'radar'> = useMemo(() => {
     const { text: textColor, gridStrong: gridColor, angle: angleColor, tickMuted: tickColor } = chartInk(isDark);
 

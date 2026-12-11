@@ -1,4 +1,4 @@
-import type { Movie } from '../types/movie';
+import { DATE_ADDED_COLUMN, movieField, type Movie } from '../types/movie';
 import { movieNumbers, releaseCutoff } from './movieNumbers';
 import { groupByField, topNWithOther, countIntoBuckets, ratingPool, continuousYears } from './statsHelpers';
 import { RATING_BUCKETS } from './chartBuckets';
@@ -121,8 +121,7 @@ const ADDED_DAY = /^(\d{4}-\d{2}-\d{2})(?:\s|$)/;
  * the column, and normalizeMovie keeps extra keys as they came. No Date.parse: only the day is shown.
  */
 export function addedDate(movie: Movie): string | null {
-  const raw = (movie as unknown as Record<string, unknown>)['Date Added'];
-  const day = typeof raw === 'string' ? ADDED_DAY.exec(raw.trim())?.[1] : undefined;
+  const day = ADDED_DAY.exec(movieField(movie, DATE_ADDED_COLUMN))?.[1];
   return day ? formatDateDDMMYYYY(day) : null;
 }
 

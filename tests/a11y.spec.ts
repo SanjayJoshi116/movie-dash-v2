@@ -6,6 +6,7 @@ import {
   makeMovie,
   mockMovies,
   movieCards,
+  movieNameLink,
   openFiltersDrawer,
   waitForStats,
   waitForTable,
@@ -19,7 +20,12 @@ import {
 // so scans are independent and run in parallel like the rest of the suite (B237).
 
 const ROWS = [
-  makeMovie(1, { Genres: 'Drama, Comedy', Language: 'en' }),
+  // Every drawer section (the movie-drawer scan opens this row): extended columns, links, an extra column.
+  makeMovie(1, {
+    Genres: 'Drama, Comedy', Language: 'en', 'Movie ID': '603', Overview: 'A hacker learns the truth.', Tagline: 'Free your mind.',
+    Writer: 'Lana Wachowski', 'Music Director': 'Don Davis', 'Keywords/Tags': 'simulation, hacker', Certification: 'A (IN)',
+    'Original Title': 'Matrix', 'IMDb ID': 'tt0133093', 'Trailer URL': 'https://www.youtube.com/watch?v=vKQi3bBA1y8', Notes: 'Rewatch',
+  }),
   makeMovie(2, { Genres: 'Action', Language: 'fr', 'Production Country': 'France' }),
   makeMovie(3, { Genres: 'Comedy', Language: 'hi', 'Production Country': 'India' }),
   makeMovie(4, { Genres: 'Thriller, Action', Language: 'ja', 'Production Country': 'Japan' }),
@@ -70,9 +76,11 @@ const VIEWS: { label: string; open: (page: Page) => Promise<void> }[] = [
     label: 'movie-drawer',
     open: async (page) => {
       await openMovies(page);
-      await page.getByRole('button', { name: `View details for ${ROWS[0].Name}` }).click();
+      await movieNameLink(page, ROWS[0].Name).click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await expect(page.getByRole('dialog').getByRole('button', { name: 'Delete' })).toBeVisible();
+      // Scanned with its Previous/Next controls and drill-down buttons.
+      await expect(page.getByRole('dialog').getByRole('button', { name: 'Next movie' })).toBeVisible();
     },
   },
   {
@@ -86,9 +94,17 @@ const VIEWS: { label: string; open: (page: Page) => Promise<void> }[] = [
     label: 'add-movie-dialog',
     open: async (page) => {
       await openMovies(page);
-      // The dialog is only opened: no search runs, so nothing reaches /api/tmdb.
+      // A mocked search, so the scan covers results (overview, vote, original title) and an Added + View row.
+      await page.route(/\/api\/tmdb\/search(\?|$)/, (route) => route.fulfill({ json: { results: [
+        { id: 603, title: ROWS[0].Name, year: '1999', language: 'en', posterUrl: '', alreadyImported: true, overview: 'A hacker learns the truth.', voteAverage: 8.2 },
+        { id: 194, title: 'Amélie', year: '2001', language: 'fr', posterUrl: '', alreadyImported: false, originalTitle: "Le Fabuleux Destin d'Amélie Poulain" },
+      ] } }));
       await page.getByRole('button', { name: 'Add Movie' }).click();
-      await expect(page.getByRole('dialog', { name: 'Add Movie from TMDB' })).toBeVisible();
+      const modal = page.getByRole('dialog', { name: 'Add Movie from TMDB' });
+      await expect(modal).toBeVisible();
+      await modal.getByPlaceholder('Movie name').fill('Amélie');
+      await modal.getByRole('button', { name: 'Search' }).click();
+      await expect(modal.getByRole('status')).toContainText('2 results');
     },
   },
   ...STATS_TABS.map(({ key, name }) => ({
@@ -99,6 +115,35 @@ const VIEWS: { label: string; open: (page: Page) => Promise<void> }[] = [
       await expect(page.getByRole('tab', { name, selected: true })).toBeVisible();
     },
   })),
+  {
+    // A scoped Stats page (`stats-scope-in-address`): scope chips, the count link.
+    label: 'stats-scoped',
+    open: async (page: Page) => {
+      await page.goto('/stats?tab=overview&genre=Drama&lang=en&year=2001-2010');
+      await waitForStats(page);
+      await expect(page.getByRole('list', { name: 'Active filters' })).toBeVisible();
+    },
+  },
+  {
+    // A chart's figures shown as a table, with drill-down row buttons (`stats-chart-data`).
+    label: 'stats-data-table',
+    open: async (page: Page) => {
+      await page.goto('/stats?tab=overview');
+      await waitForStats(page);
+      await page.getByRole('button', { name: 'Show data' }).first().click();
+      await expect(page.getByRole('table').first()).toBeVisible();
+    },
+  },
+  {
+    // The Stats drawer host (`stats-explore-tab`), opened from the Top 10 list.
+    label: 'stats-drawer',
+    open: async (page: Page) => {
+      await page.goto('/stats?tab=explore');
+      await waitForStats(page);
+      await page.getByRole('list', { name: /^Top 10: / }).getByRole('button').first().click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+    },
+  },
 ];
 
 for (const theme of ['dark', 'light'] as const) {

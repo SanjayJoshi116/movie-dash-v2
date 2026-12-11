@@ -5,6 +5,65 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-11
+
+IDEAS.md Batch I1 (reviewed 2026-12-11): the OpenSpec changes `stats-scope-in-address`, `stats-explore-tab`, `stats-overview-honest` and `stats-chart-data`.
+- Implemented and reviewed: `/simplify`, `/code-review` high (B283–B291, six of them in 0.20.0's code), `/security-review` (no findings).
+- Tested with narrowed runs, which found B292 (tests only).
+- All four archived 2026-12-11, with their delta specs synced into `analytics-drilldown` and `accessible-ui`.
+
+### Added
+- Stats scope in the address (`stats-scope-in-address`): `/stats?tab=ratings&year=1990-1999&genre=Drama` — the Release Year Range and any Movies filter, in the Movies address format. Back, reload and shared links keep the scope; edits replace the history entry.
+- Movies: "Stats for these N movies" opens Stats scoped to the current filters and search.
+- Stats shows the non-year scope as removable chips (with Clear all); the movie count beside the range opens Movies with the same scope.
+- Stats hosts a movie details drawer (`stats-explore-tab`): a Top 10 name opens it; its tag drill-downs ignore the Stats scope.
+- Top 10: Lowest Rated, Most Voted and Shortest Runtime; the chosen ranking is kept for the session.
+- Stats chart cards (`stats-chart-data`): "Show data" shows the chart's figures as a table whose drillable rows are buttons (keyboard drill-downs), and "Download data as CSV" saves them; PNG exports carry the chart title and the Stats scope.
+- The Decade × Genre heatmap shows counts, % of the decade or % of the genre, and a cell with movies drills down to that genre and decade.
+
+### Changed
+- Stats drill-downs carry the whole scope (`mergeDrilldown`); a click Movies filters can't express (a value outside a two-or-more-value "any" scope) shows an alert instead of navigating.
+- The Stats empty state covers any scope: "No movies match this scope" with "Clear scope".
+- Top 10 is an ordered list with formatted values ("7.3 / 10", "142 min", "36,110 votes"); Most Recent leaves out future-dated films; a blank director or genres leaves no stray separator.
+- Stats Overview (`stats-overview-honest`): no count-up — the numbers show their final values at once; "Watch Time" is "Total runtime" (Minutes / Hours / Days / Years); unknown runtimes show "—", not 0; Longest/Shortest Runtime open their film (or Movies on a tie), Earliest/Latest Release open Movies for that year within the scope.
+
+- The Dashboard and Stats share one lazy details drawer (`useLazyMovieDrawer()`), one CSV download (`downloadCsvText()`) and one preference reader (`readPref`/`writePref`, now also for the session). Chart data tables are built only when shown or downloaded.
+
+### Removed
+- Top 10 "Most Popular" (popularity is recorded at import and isn't comparable); a saved choice falls back to Highest Rated.
+
+### Fixed
+- Drawer tags list a repeated name once. A cast listing the same actor in two roles no longer clashes (B283).
+- A drawer opened without an address closes when one of its tags filters the list (B284). Closing a drawer no longer goes Back from an entry that no longer names a movie (B285). The "Movie not found" notice clears when another movie opens (B286). An expanded overview no longer stays expanded on the next movie (B288).
+- The Stats "can't be opened as Movies filters" notice is dropped, not just hidden, when the scope changes (B287).
+- An IMDb lookup no longer offers an untitled result (B289).
+- Top 10 "Most Recent" leaves out undated films with a future release year (B290).
+- The horizontal bar chart reads its formatter at build time, per the chart wrapper rule (B291).
+
+### Tests
+- Unit 283 (new: `drilldownScope`, `topNMetrics`, `heatmap`, `overviewFigures`, `chartTable`).
+- e2e 254 in `app.spec.ts`, 22 suites. New suites: Stats scope, Stats Explore tab, Stats Overview, Stats chart data.
+- a11y 30 (15 views; new: scoped Stats, the Stats drawer, a chart data table).
+- Narrowed runs 2026-12-11: unit 115/115, server routes 32/32, lint, type-check, build and `check:bundle` OK (landing 332.20 kB gzip, Stats first visit 50.60 kB), e2e 196 Chromium. The failures were B292 test bugs (fixed) or load flakes that passed alone.
+
+## [0.20.0] - 2026-12-11
+
+IDEAS.md Batch H (reviewed 2026-12-10): OpenSpec changes `movie-drawer-details`, `movies-sort-model`, `movie-drawer-navigation` and `tmdb-search-results`, implemented, reviewed (`/simplify`, `/code-review` high: B274–B279, `/security-review`: no findings) and tested (narrowed runs found B280–B282); all four were archived 2026-12-11, their delta specs synced into `movie-browsing`, `accessible-ui` and `movie-import-search`.
+
+### Added
+- **The details drawer shows everything the catalogue knows** (`movie-drawer-details`): tagline, overview (a long one folds behind "more"), original title when it differs, collection, writer, music, keywords as tags, certification, spoken languages, streaming, the day it was added, and box office and budget ("Unknown" when the catalogue has none, never "$0"), grouped into Story, People, Facts and Numbers. A column you added to the file yourself (say "Notes") is listed under "Other fields". Links to the movie on TMDB, IMDb and its trailer open in a new tab; each is built only from a value of the expected form, so a hand-edited cell can't become a script or a link to another site.
+- **Each open movie has its own address** (`movie-drawer-navigation`): opening a movie on the Movies page adds `movie=<id>`, so Back closes the drawer, a reload or bookmark reopens it with the same filters and sort, and Ctrl-click or middle-click on a movie name opens it in a new tab. A link to a movie no longer in the catalogue says "Movie not found".
+- **Browse and explore from the details drawer** (`movie-drawer-navigation`): Previous / Next (or ← / →) step through the list in its on-screen order with "2 of 42" in the header; the director, cast, genres, keywords, company and country are buttons that open the Movies list filtered to that value, from the Movies page and the Dashboard alike.
+- **Add Movie tells same-name films apart** (`tmdb-search-results`): each result shows a short overview, its TMDB rating (when it has votes) and its original title when that differs. Pasting a TMDB or IMDb link (or an IMDb id like `tt0133093`) looks up exactly that film; a plain number such as "1917" is still a title search. Result counts and imports are announced to screen readers, and an added film offers "View", which opens its details on the Movies page.
+
+### Changed
+- **Sorting puts unknown values last** (`movies-sort-model`): "Rating (Low–High)" no longer opens with every unrated film, and blank runtimes, years, release dates or names come after the known ones whichever way you sort. Names sort numbers by value ("Part 2" before "Part 10"), ignoring case and accents.
+- **One sort for the table and the grid** (`movies-sort-model`): the grid's "Sort by" offers the same fields as the table's columns, with a direction button; switching views keeps the sort, and it is in the address (`sort=vote-desc`) and kept for the session like the filters, so leaving Movies, reloading or bookmarking keeps it.
+- Both side drawers share one glass style (`src/utils/glassDrawer.ts`, colours as `--drawer-*` theme variables); the details title uses the theme's text colour. The import's extra column names (`EXTRA_COLUMNS`, `KEYWORDS_COLUMN`, `DATE_ADDED_COLUMN`) moved to `src/types/movie.ts` with a `movieField()` reader; `server/tmdbRow.ts` re-exports them.
+
+### Fixed
+- Add Movie's "View" button and the light theme's green "Added" tag now meet 4.5:1 text contrast (B280, B281).
+
 ## [0.19.0] - 2026-12-10
 
 IDEAS.md Batch G (reviewed 2026-12-10): OpenSpec changes `movies-filter-facets`, `movies-search-feedback` and `movies-revenue-and-view`, implemented, reviewed (`/simplify`, `/code-review` high: B266–B272, `/security-review`: no findings) and tested; all three were archived 2026-12-10, their delta specs synced into `movie-browsing` and `accessible-ui`.

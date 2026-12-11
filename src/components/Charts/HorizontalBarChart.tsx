@@ -1,10 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Bar } from 'react-chartjs-2';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { useLatest } from '../../hooks/useLatest';
 import { formatNumber, useClickHandlers, type ClickProps } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
-import { useChartA11yProps } from './chartTitle';
+import { useChartA11yProps, useReportChartTable } from './chartTitle';
+import { tableFromChartData } from './chartTable';
 
 interface HorizontalBarChartProps extends ClickProps {
   data: ChartData<'bar'>;
@@ -19,6 +20,12 @@ const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({ data, height = 
   // Read at event time, so the options memo doesn't depend on the caller's function identity (B13).
   const latest = useLatest({ formatValue });
   const hasFormat = formatValue !== undefined;
+  // The figures for the card's "Show data" table and CSV, shown with the chart's formatter — read at
+  // build time too, so an inline formatter doesn't re-report the table every render (B291).
+  useReportChartTable(useCallback(
+    () => tableFromChartData(data, (v) => (latest.current.formatValue ?? formatNumber)(v)),
+    [data, latest],
+  ), { onElementClick, isClickable });
   const options: ChartOptions<'bar'> = useMemo(() => {
     const { grid: gridColor, tick: tickColor, text: labelColor } = chartInk(isDark);
 

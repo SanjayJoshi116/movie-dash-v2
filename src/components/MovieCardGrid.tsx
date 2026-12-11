@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Row, Col, Card, Tag, Empty, Pagination, Grid, Select } from 'antd';
-import { ClockCircleOutlined } from '@ant-design/icons';
+import React, { useState } from 'react';
+import { Row, Col, Card, Tag, Empty, Pagination, Grid, Select, Button } from 'antd';
+import { ClockCircleOutlined, SortAscendingOutlined, SortDescendingOutlined } from '@ant-design/icons';
 import type { Movie } from '../types/movie';
 import { getLanguageName } from '../utils/languages';
 import { getCardStyle } from '../utils/chartTheme';
@@ -9,53 +9,30 @@ import { posterSrc } from '../utils/posterSize';
 import { voteColor } from '../utils/vote';
 import { useTheme } from '../contexts/ThemeContext';
 import { splitNames } from '../utils/statsHelpers';
-import { movieNumbers, compareByNumber } from '../utils/movieNumbers';
+import { movieNumbers } from '../utils/movieNumbers';
+import { MOVIE_SORTS, SORT_FIELDS, isSortField, type SortState } from '../utils/movieSorts';
 import { PREF_KEYS } from '../utils/preferences';
 import { usePageSizePref } from '../hooks/usePageSizePref';
+import { handleNameLinkClick } from '../utils/nameLink';
 
 interface MovieCardGridProps {
   movies: Movie[];
   onRowClick: (movie: Movie) => void;
   /** Changes whenever search/filters change — resets to page 1 (a data refresh alone doesn't). */
   filtersKey?: string;
-  /** Receives the rows in the order currently shown (for Export CSV). */
-  onDisplayedChange?: (rows: Movie[]) => void;
+  /** The page's shared sort (`movies-sort-model`); `movies` arrive already in its order. */
+  sort: SortState | null;
+  onSortChange: (sort: SortState | null) => void;
+  /** The address that opens a movie (`?movie=<id>`): its name links there, for opening in a new tab. */
+  movieHref: (movie: Movie) => string;
 }
 
-type SortKey = 'default' | 'name-asc' | 'name-desc' | 'year-desc' | 'year-asc' | 'vote-desc' | 'vote-asc' | 'runtime-desc' | 'runtime-asc';
-
-const SORT_OPTIONS: { value: SortKey; label: string }[] = [
-  { value: 'default', label: 'Default order' },
-  { value: 'name-asc', label: 'Name (A–Z)' },
-  { value: 'name-desc', label: 'Name (Z–A)' },
-  { value: 'year-desc', label: 'Year (Newest)' },
-  { value: 'year-asc', label: 'Year (Oldest)' },
-  { value: 'vote-desc', label: 'Rating (High–Low)' },
-  { value: 'vote-asc', label: 'Rating (Low–High)' },
-  { value: 'runtime-desc', label: 'Runtime (Long–Short)' },
-  { value: 'runtime-asc', label: 'Runtime (Short–Long)' },
+/** "Sort by" options: the shared sort fields (`MOVIE_SORTS`), plus the catalogue's own order. */
+const DEFAULT_SORT = 'default';
+const SORT_OPTIONS = [
+  { value: DEFAULT_SORT, label: 'Default order' },
+  ...SORT_FIELDS.map((field) => ({ value: field, label: MOVIE_SORTS[field].label })),
 ];
-
-const byNumber = (field: 'year' | 'vote' | 'runtime', dir: 1 | -1) => {
-  const compare = compareByNumber(field);
-  return (a: Movie, b: Movie) => dir * compare(a, b);
-};
-
-const sortMovies = (movies: Movie[], sortKey: SortKey): Movie[] => {
-  if (sortKey === 'default') return movies;
-  const sorted = [...movies];
-  switch (sortKey) {
-    case 'name-asc': return sorted.sort((a, b) => a.Name.localeCompare(b.Name));
-    case 'name-desc': return sorted.sort((a, b) => b.Name.localeCompare(a.Name));
-    case 'year-desc': return sorted.sort(byNumber('year', -1));
-    case 'year-asc': return sorted.sort(byNumber('year', 1));
-    case 'vote-desc': return sorted.sort(byNumber('vote', -1));
-    case 'vote-asc': return sorted.sort(byNumber('vote', 1));
-    case 'runtime-desc': return sorted.sort(byNumber('runtime', -1));
-    case 'runtime-asc': return sorted.sort(byNumber('runtime', 1));
-    default: return sorted;
-  }
-};
 
 /**
  * Roughly how wide a card's cover renders at the widest point of each breakpoint, given the Col
@@ -72,25 +49,24 @@ function cardWidth(screens: Partial<Record<'sm' | 'md' | 'lg' | 'xl', boolean>>)
 
 const PAGE_SIZE_OPTIONS = ['12', '24', '48', '96'] as const;
 
-const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filtersKey, onDisplayedChange }) => {
+const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filtersKey, sort, onSortChange, movieHref }) => {
   const { isDark } = useTheme();
   const screens = Grid.useBreakpoint();
   const [page, setPage] = useState(1);
   // The last page size chosen in this browser (`PREF_KEYS.gridPageSize`), else 12.
   const [pageSize, setPageSize] = usePageSizePref(PREF_KEYS.gridPageSize, PAGE_SIZE_OPTIONS, 12);
-  const [sortKey, setSortKey] = useState<SortKey>('default');
 
   const [prevFiltersKey, setPrevFiltersKey] = useState(filtersKey);
   if (filtersKey !== prevFiltersKey) {
     setPrevFiltersKey(filtersKey);
     setPage(1);
   }
-
-  const sortedMovies = useMemo(() => sortMovies(movies, sortKey), [movies, sortKey]);
-
-  useEffect(() => {
-    onDisplayedChange?.(sortedMovies);
-  }, [sortedMovies, onDisplayedChange]);
+  // A new sort starts at page 1, as in the table (antd does that there).
+  const [prevSort, setPrevSort] = useState(sort);
+  if (sort !== prevSort) {
+    setPrevSort(sort);
+    setPage(1);
+  }
 
   if (movies.length === 0) {
     return (
@@ -100,20 +76,28 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
     );
   }
 
-  const totalPages = Math.max(1, Math.ceil(sortedMovies.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(movies.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pageMovies = sortedMovies.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pageMovies = movies.slice((safePage - 1) * pageSize, safePage * pageSize);
   const coverWidth = cardWidth(screens);
+  const desc = sort?.dir === 'desc';
 
   return (
     <>
-    <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
-      <Select<SortKey>
-        value={sortKey}
-        onChange={(val) => { setSortKey(val); setPage(1); }}
+    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 16 }}>
+      <Select<string>
+        value={sort?.field ?? DEFAULT_SORT}
+        onChange={(val) => onSortChange(isSortField(val) ? { field: val, dir: MOVIE_SORTS[val].firstDir } : null)}
         options={SORT_OPTIONS}
         style={{ width: 200 }}
-        aria-label="Sort"
+        aria-label="Sort by"
+      />
+      <Button
+        icon={desc ? <SortDescendingOutlined aria-hidden="true" /> : <SortAscendingOutlined aria-hidden="true" />}
+        disabled={!sort}
+        onClick={() => sort && onSortChange({ ...sort, dir: sort.dir === 'asc' ? 'desc' : 'asc' })}
+        aria-label={desc ? 'Descending. Sort ascending' : 'Ascending. Sort descending'}
+        title={desc ? 'Descending' : 'Ascending'}
       />
     </div>
     <Row gutter={[16, 16]}>
@@ -154,15 +138,16 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
-                  <button
-                    type="button"
+                  <a
                     className="movie-name-button"
+                    href={movieHref(movie)}
                     aria-label={`View details for ${movie.Name}`}
                     aria-describedby={describedBy}
+                    onClick={handleNameLinkClick}
                     style={{ color: 'var(--text-primary)', fontWeight: 700, fontSize: 14, lineHeight: 1.3 }}
                   >
                     {movie.Name}
-                  </button>
+                  </a>
                   {vote !== null && (
                     <Tag id={`${detailsId}-vote`} color={voteColor(vote)} style={{ flexShrink: 0, margin: 0 }}>
                       ⭐ {vote.toFixed(1)}

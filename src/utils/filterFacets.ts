@@ -1,4 +1,4 @@
-import type { FilterState, ListFilterKey, Movie } from '../types/movie';
+import { KEYWORDS_COLUMN, movieField, type FilterState, type ListFilterKey, type Movie } from '../types/movie';
 import { splitNames } from './statsHelpers';
 import { movieNumbers, type MovieNumbers } from './movieNumbers';
 
@@ -39,12 +39,7 @@ export interface RangeFacet {
 }
 
 /** `Keywords/Tags` isn't a `Movie` field (the export's column set stays as it is): read it untyped. */
-const KEYWORDS_COLUMN = 'Keywords/Tags';
-
-function keywordsOf(movie: Movie): string {
-  const raw = (movie as unknown as Record<string, unknown>)[KEYWORDS_COLUMN];
-  return typeof raw === 'string' ? raw : '';
-}
+const keywordsOf = (movie: Movie): string => movieField(movie, KEYWORDS_COLUMN);
 
 // `normalizeMovie` makes every catalogue column a string, so no `?? ''` guards below.
 const single = (raw: string): string[] => {

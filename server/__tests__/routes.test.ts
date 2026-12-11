@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { serverPool, request, readCsvRows, deferred, stubTmdb, tmdbError } from './helpers';
 import { TmdbRequestError } from '../tmdb';
+import { OVERVIEW_MAX } from '../routes/tmdb';
 
 const start = serverPool();
 
@@ -224,5 +225,78 @@ describe('security', () => {
     const statuses: number[] = [];
     for (let i = 0; i < 4; i++) statuses.push((await request(s.baseUrl, '/api/health')).status);
     assert.deepEqual(statuses, [200, 200, 200, 429]);
+  });
+});
+
+describe('TMDB search results and lookup by link (tmdb-search-results)', () => {
+  type Result = { id: number; title: string; overview?: string; voteAverage?: number; originalTitle?: string; alreadyImported: boolean };
+
+  it('adds overview, vote average (only with votes) and a differing original title', async () => {
+    const long = `${'word '.repeat(80)}end`;
+    const tmdb = stubTmdb({ '/search/movie': { results: [
+      { id: 11, title: 'Amélie', overview: 'A shy\nwaitress.', vote_average: 7.9, vote_count: 12000, original_title: "Le Fabuleux Destin d'Amélie Poulain" },
+      { id: 12, title: 'Heat', overview: long, vote_average: 0, vote_count: 0, original_title: 'Heat' },
+      { id: 13, title: 'Bare' },
+    ] } });
+    const s = await start({ tmdbApiKey: 'k', tmdb });
+    const res = await request<{ results: Result[] }>(s.baseUrl, '/api/tmdb/search?query=x');
+    const [amelie, heat, bare] = res.body.results;
+    assert.equal(amelie.overview, 'A shy waitress.');
+    assert.equal(amelie.voteAverage, 7.9);
+    assert.equal(amelie.originalTitle, "Le Fabuleux Destin d'Amélie Poulain");
+    assert.ok(heat.overview && heat.overview.length <= OVERVIEW_MAX && heat.overview.endsWith('…'), heat.overview);
+    assert.match(heat.overview ?? '', / word…$/, 'cut at a word boundary');
+    assert.equal('voteAverage' in heat, false);
+    assert.equal('originalTitle' in heat, false);
+    assert.deepEqual(Object.keys(bare).sort(), ['alreadyImported', 'id', 'language', 'posterUrl', 'title', 'year']);
+  });
+
+  it('looks a film up by TMDB id, ignoring person and year', async () => {
+    const tmdb = stubTmdb();
+    const s = await start({ tmdbApiKey: 'k', tmdb });
+    const res = await request<{ lookup: string; results: Result[] }>(s.baseUrl, '/api/tmdb/search?tmdbId=603&person=someone&year=1999&role=bogus');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.lookup, 'tmdb');
+    assert.deepEqual(res.body.results.map((r) => [r.id, r.title]), [[603, 'Movie 603']]);
+    assert.deepEqual(tmdb.calls.map((c) => c.path), ['/movie/603']);
+  });
+
+  it('looks a film up by IMDb id through /find', async () => {
+    const tmdb = stubTmdb({ '/find/tt0133093': { movie_results: [{ id: 603, title: 'The Matrix', release_date: '1999-03-31' }], tv_results: [] } });
+    const s = await start({ tmdbApiKey: 'k', tmdb });
+    const res = await request<{ lookup: string; results: Result[] }>(s.baseUrl, '/api/tmdb/search?imdbId=tt0133093');
+    assert.equal(res.body.lookup, 'imdb');
+    assert.deepEqual(res.body.results.map((r) => r.title), ['The Matrix']);
+    assert.equal(tmdb.calls[0].params.external_source, 'imdb_id');
+  });
+
+  it('an unknown film is an empty result, not an error', async () => {
+    const tmdb = stubTmdb({ '/movie/999': tmdbError(404), '/find/tt9999999': { movie_results: [] } });
+    const s = await start({ tmdbApiKey: 'k', tmdb });
+    assert.deepEqual((await request<{ results: Result[] }>(s.baseUrl, '/api/tmdb/search?tmdbId=999')).body.results, []);
+    assert.deepEqual((await request<{ results: Result[] }>(s.baseUrl, '/api/tmdb/search?imdbId=tt9999999')).body.results, []);
+  });
+
+  it('a malformed /find reply is no match, not a crash', async () => {
+    const tmdb = stubTmdb({ '/find/tt0133093': { movie_results: [null, 'x', { title: 'No id' }, { id: 603, title: 'The Matrix', release_date: 1999 }] } });
+    const s = await start({ tmdbApiKey: 'k', tmdb });
+    const res = await request<{ results: Result[] }>(s.baseUrl, '/api/tmdb/search?imdbId=tt0133093');
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.results.map((r) => r.id), [603]);
+  });
+
+  it('rejects malformed ids with 400 before calling TMDB', async () => {
+    const tmdb = stubTmdb();
+    const s = await start({ tmdbApiKey: 'k', tmdb });
+    for (const q of ['tmdbId=0', 'tmdbId=abc', 'tmdbId=1.5', 'imdbId=0133093', 'imdbId=tt12', 'imdbId=tt0133093x']) {
+      assert.equal((await request(s.baseUrl, `/api/tmdb/search?${q}`)).status, 400, q);
+    }
+    assert.equal(tmdb.calls.length, 0);
+  });
+
+  it('a TMDB failure on lookup is a 502', async () => {
+    const tmdb = stubTmdb({ '/movie/5': tmdbError(500) });
+    const s = await start({ tmdbApiKey: 'k', tmdb });
+    assert.equal((await request(s.baseUrl, '/api/tmdb/search?tmdbId=5')).status, 502);
   });
 });

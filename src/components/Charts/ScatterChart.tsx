@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Scatter } from 'react-chartjs-2';
 import type { ChartData, ChartOptions, TooltipItem } from 'chart.js';
 import { formatNumber } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
-import { useChartA11yProps } from './chartTitle';
+import { useChartA11yProps, useReportChartTable } from './chartTitle';
+import { tableFromScatter } from './chartTable';
 
 interface ScatterChartProps {
   data: ChartData<'scatter'>;
@@ -16,6 +17,8 @@ interface ScatterChartProps {
 
 const ScatterChart: React.FC<ScatterChartProps> = ({ data, isDark = true, xLabel, yLabel, pointLabels }) => {
   const a11y = useChartA11yProps();
+  // One row per plotted film, for the card's "Show data" table and CSV.
+  useReportChartTable(useCallback(() => tableFromScatter(data, pointLabels, xLabel, yLabel), [data, pointLabels, xLabel, yLabel]));
   const options: ChartOptions<'scatter'> = useMemo(() => {
     const { grid: gridColor, tick: tickColor } = chartInk(isDark);
 

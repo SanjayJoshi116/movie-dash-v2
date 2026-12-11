@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { Row, Col } from 'antd';
 import type { ChartData } from 'chart.js';
 import BarChart from '../Charts/BarChart';
@@ -10,8 +10,9 @@ import { movieNumbers } from '../../utils/movieNumbers';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { getLanguageName } from '../../utils/languages';
 import { useTheme } from '../../contexts/ThemeContext';
-import { useReducedMotion } from '../../hooks/useReducedMotion';
-import type { Movie, StatsCounters } from '../../types/movie';
+import type { Movie } from '../../types/movie';
+import { overviewFigures } from '../../utils/overviewFigures';
+import { useOpenMovie } from './statsMovie';
 
 interface OverviewTabProps { movies: Movie[] }
 
@@ -24,6 +25,8 @@ interface GroupMetric {
   /** The value's accent; on light its text uses the readable shade (`STAT_ACCENTS`). */
   color: StatAccent;
   noGrouping?: boolean;
+  /** Opens what the value names (a film, a year); the value becomes a button. Not for a `null` value. */
+  action?: () => void;
 }
 
 const MetricGroupCard: React.FC<{ title: string; accentColor: StatAccent; metrics: GroupMetric[]; isDark: boolean; colSpan?: number }> = ({
@@ -32,34 +35,47 @@ const MetricGroupCard: React.FC<{ title: string; accentColor: StatAccent; metric
   <div style={{ ...getCardStyle(isDark), padding: 16, height: '100%', borderTop: `3px solid ${accentColor}` }}>
     <div style={{ color: 'var(--text-secondary)', fontSize: 12, marginBottom: 12 }}>{title}</div>
     <Row gutter={[12, 14]}>
-      {metrics.map(({ key, label, value, suffix, color, noGrouping }) => (
-        <Col span={colSpan} key={key}>
-          <div style={{ color: statValueColor(color, isDark), fontWeight: 700, fontSize: 20, lineHeight: 1.2 }}>
-            {value === null ? '—' : noGrouping ? value : value.toLocaleString()}
-            {value !== null && suffix && <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 4 }}>{suffix}</span>}
-          </div>
-          <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{label}</div>
-        </Col>
-      ))}
+      {metrics.map(({ key, label, value, suffix, color, noGrouping, action }) => {
+        const text = value === null ? '—' : noGrouping ? String(value) : value.toLocaleString();
+        const content = (
+          <>
+            {text}
+            {/* A real space (not only a margin), so the visible text matches the button's name. */}
+            {value !== null && suffix && <>{' '}<span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{suffix}</span></>}
+          </>
+        );
+        const valueStyle = { color: statValueColor(color, isDark), fontWeight: 700, fontSize: 20, lineHeight: 1.2 };
+        return (
+          <Col span={colSpan} key={key}>
+            {action && value !== null ? (
+              // Named by the label and the value it shows ("Longest Runtime, 238 mins").
+              <button
+                type="button"
+                className="metric-value-button"
+                aria-label={`${label}, ${text}${suffix ? ` ${suffix}` : ''}`}
+                onClick={action}
+                style={valueStyle}
+              >
+                {content}
+              </button>
+            ) : (
+              <div style={valueStyle}>{content}</div>
+            )}
+            <div style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{label}</div>
+          </Col>
+        );
+      })}
     </Row>
   </div>
 );
 
 const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
   const { isDark } = useTheme();
-  const reducedMotion = useReducedMotion();
-  const [counts, setCounts] = useState<StatsCounters>({
-    totalMovies: 0, avgRuntime: 0, longestRuntime: 0, shortestRuntime: 0, totalTimeSpent: 0,
-  });
-  const intervalsRef = useRef<Record<string, ReturnType<typeof setInterval>>>({});
-  const prevTargetsRef = useRef<StatsCounters | null>(null);
-
-  const validRuntimes   = useMemo(() => movies.map(m => movieNumbers(m).runtime).filter((r): r is number => r !== null), [movies]);
-  const totalMovies     = useMemo(() => movies.length, [movies]);
-  const avgRuntime      = useMemo(() => validRuntimes.length ? validRuntimes.reduce((a, b) => a + b, 0) / validRuntimes.length : 0, [validRuntimes]);
-  const longestRuntime  = useMemo(() => validRuntimes.reduce((a, b) => Math.max(a, b), 0), [validRuntimes]);
-  const shortestRuntime = useMemo(() => validRuntimes.length ? validRuntimes.reduce((a, b) => Math.min(a, b), Infinity) : 0, [validRuntimes]);
-  const totalTimeSpent  = useMemo(() => validRuntimes.reduce((a, b) => a + b, 0), [validRuntimes]);
+  const openMovie = useOpenMovie();
+  // Final values at once (`stats-overview-honest`): no count-up, so a scope change shows the new
+  // values directly and a screen reader never reads a number mid-count.
+  const figures = useMemo(() => overviewFigures(movies), [movies]);
+  const { earliest, latest, totalRuntime } = figures;
 
   const catalogueCounts = useMemo(() => {
     const languages = new Set<string>();
@@ -73,63 +89,26 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
     return { languages: languages.size, genres: genres.size, directors: directors.size };
   }, [movies]);
 
-  // One pass for the per-year counts and the span, no spread into Math.min/max (that throws RangeError
-  // on a very large catalogue). Span is `null` when no movie in scope has a year, so the cards show "—".
-  const { byYear, earliest, latest } = useMemo(() => {
-    const byYear = new Map<number, number>();
-    let earliest: number | null = null;
-    let latest: number | null = null;
+  // Per-year counts (no spread into Math.min/max, which throws RangeError on a very large catalogue).
+  const byYear = useMemo(() => {
+    const counts = new Map<number, number>();
     for (const m of movies) {
       const y = movieNumbers(m).year;
-      if (y === null) continue;
-      byYear.set(y, (byYear.get(y) ?? 0) + 1);
-      if (earliest === null || y < earliest) earliest = y;
-      if (latest === null || y > latest) latest = y;
+      if (y !== null) counts.set(y, (counts.get(y) ?? 0) + 1);
     }
-    return { byYear, earliest, latest };
+    return counts;
   }, [movies]);
 
-  // Reduced motion: no count-up, the values the count-up ends on from the first paint (avgRuntime and
-  // totalTimeSpent rounded, as the animation's end values are).
-  const shown: StatsCounters = reducedMotion
-    ? { totalMovies, avgRuntime: Math.round(avgRuntime), longestRuntime, shortestRuntime, totalTimeSpent: Math.round(totalTimeSpent) }
-    : counts;
-
-  useEffect(() => {
-    // No intervals under reduced motion. The previous run's cleanup has already cleared them and reset
-    // prevTargetsRef, so turning the preference off animates again.
-    if (reducedMotion) return;
-    const intervals = intervalsRef.current;
-    const targets: StatsCounters = { totalMovies, avgRuntime, longestRuntime, shortestRuntime, totalTimeSpent };
-    const prev = prevTargetsRef.current;
-    const unchanged = prev !== null && (Object.keys(targets) as (keyof StatsCounters)[])
-      .every(key => prev[key] === targets[key]);
-    if (unchanged) return;
-    prevTargetsRef.current = targets;
-
-    const animate = (key: keyof StatsCounters, value: number, speed = 10) => {
-      const step = Math.ceil(value / 100);
-      intervals[key] = setInterval(() => {
-        setCounts(prev => {
-          if (prev[key] >= value) { clearInterval(intervals[key]); return { ...prev, [key]: value }; }
-          return { ...prev, [key]: Math.min(prev[key] + step, value) };
-        });
-      }, speed);
-    };
-    setCounts({ totalMovies: 0, avgRuntime: 0, longestRuntime: 0, shortestRuntime: 0, totalTimeSpent: 0 });
-    Object.values(intervals).forEach(clearInterval);
-    if (totalMovies     > 0) animate('totalMovies', totalMovies);
-    if (avgRuntime      > 0) animate('avgRuntime', Math.round(avgRuntime), 20);
-    if (longestRuntime  > 0) animate('longestRuntime', longestRuntime);
-    if (shortestRuntime > 0) animate('shortestRuntime', shortestRuntime);
-    if (totalTimeSpent  > 0) animate('totalTimeSpent', Math.round(totalTimeSpent));
-    return () => {
-      Object.values(intervals).forEach(clearInterval);
-      prevTargetsRef.current = null;
-    };
-  }, [totalMovies, avgRuntime, longestRuntime, shortestRuntime, totalTimeSpent, reducedMotion]);
-
   const drillDown = useDrillDown();
+
+  // One film → its drawer; several sharing the runtime → the Movies list of them (runtime is whole
+  // minutes, so the inclusive range is exact). Drill-downs stay inside the Stats scope.
+  const runtimeAction = (films: Movie[], minutes: number | null) => {
+    if (minutes === null) return undefined;
+    return films.length === 1 ? () => openMovie(films[0]) : () => drillDown({ runtimeRange: [minutes, minutes] });
+  };
+  const yearAction = (year: number | null) => (year === null ? undefined : () => drillDown({ yearRange: [year, year] }));
+  const round1 = (v: number | null, per: number) => (v === null ? null : Math.round((v / per) * 10) / 10);
 
   const { languageBarData, languageCodes } = useMemo(() => {
     const g = topNWithOther(groupByField(movies, 'Language'));
@@ -182,9 +161,9 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
             isDark={isDark}
             colSpan={24}
             metrics={[
-              { key: 'total', label: 'Total Movies', value: shown.totalMovies, color: '#818cf8' },
-              { key: 'earliest', label: 'Earliest Release', value: earliest, color: '#34d399', noGrouping: true },
-              { key: 'latest', label: 'Latest Release', value: latest, color: '#f472b6', noGrouping: true },
+              { key: 'total', label: 'Total Movies', value: movies.length, color: '#818cf8' },
+              { key: 'earliest', label: 'Earliest Release', value: earliest, color: '#34d399', noGrouping: true, action: yearAction(earliest) },
+              { key: 'latest', label: 'Latest Release', value: latest, color: '#f472b6', noGrouping: true, action: yearAction(latest) },
             ]}
           />
         </Col>
@@ -195,22 +174,29 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
             isDark={isDark}
             colSpan={24}
             metrics={[
-              { key: 'avg', label: 'Average Runtime', value: Math.round(shown.avgRuntime), suffix: 'mins', color: '#a78bfa' },
-              { key: 'longest', label: 'Longest Runtime', value: shown.longestRuntime, suffix: 'mins', color: '#34d399' },
-              { key: 'shortest', label: 'Shortest Runtime', value: shown.shortestRuntime, suffix: 'mins', color: '#f472b6' },
+              { key: 'avg', label: 'Average Runtime', value: figures.avgRuntime === null ? null : Math.round(figures.avgRuntime), suffix: 'mins', color: '#a78bfa' },
+              {
+                key: 'longest', label: 'Longest Runtime', value: figures.longest, suffix: 'mins', color: '#34d399',
+                action: runtimeAction(figures.longestFilms, figures.longest),
+              },
+              {
+                key: 'shortest', label: 'Shortest Runtime', value: figures.shortest, suffix: 'mins', color: '#f472b6',
+                action: runtimeAction(figures.shortestFilms, figures.shortest),
+              },
             ]}
           />
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <MetricGroupCard
-            title="Watch Time"
+            title="Total runtime"
             accentColor="#fb923c"
             isDark={isDark}
             metrics={[
-              { key: 'mins', label: 'Total Time Spent', value: Math.round(shown.totalTimeSpent), suffix: 'mins', color: '#fb923c' },
-              { key: 'hrs', label: 'Hours Watched', value: Math.round((shown.totalTimeSpent / 60) * 10) / 10, suffix: 'hrs', color: '#38bdf8' },
-              { key: 'days', label: 'Days Watched', value: Math.round((shown.totalTimeSpent / 1440) * 10) / 10, suffix: 'days', color: '#fbbf24' },
-              { key: 'yrs', label: 'Years Watched', value: Math.round((shown.totalTimeSpent / 525600) * 10) / 10, suffix: 'yrs', color: '#e879f9' },
+              // The sum of the scope's runtimes: a catalogue figure, not time watched.
+              { key: 'mins', label: 'Minutes', value: totalRuntime === null ? null : Math.round(totalRuntime), suffix: 'mins', color: '#fb923c' },
+              { key: 'hrs', label: 'Hours', value: round1(totalRuntime, 60), suffix: 'hrs', color: '#38bdf8' },
+              { key: 'days', label: 'Days', value: round1(totalRuntime, 1440), suffix: 'days', color: '#fbbf24' },
+              { key: 'yrs', label: 'Years', value: round1(totalRuntime, 525600), suffix: 'yrs', color: '#e879f9' },
             ]}
           />
         </Col>
