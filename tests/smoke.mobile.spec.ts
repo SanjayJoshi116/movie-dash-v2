@@ -11,7 +11,10 @@ import {
   searchBox,
   selectInDrawer,
   activeTabPane,
+  chartElementPoint,
 } from './helpers';
+import { RATING_BUCKETS } from '../src/utils/chartBuckets';
+import { countIntoBuckets, parseVote } from '../src/utils/statsHelpers';
 
 // Core flows on a phone-sized WebKit (the `webkit-mobile` project, iPhone 13; the Chromium project
 // ignores this file). A smoke test for engine-level breakage, not device fidelity: mocked rows,
@@ -27,6 +30,8 @@ const ROWS = [
 ];
 
 test('core flows work on mobile WebKit', async ({ page }) => {
+  // Eight flows in one test: ~30 s of WebKit work, over the default 30 s budget when Chromium runs beside it.
+  test.slow();
   await mockMovies(page, ROWS);
   const cards = movieCards(page);
   const nav = page.getByRole('navigation');
@@ -88,5 +93,27 @@ test('core flows work on mobile WebKit', async ({ page }) => {
     await page.locator('button[title*="light mode"]').tap();
     await expect(html).toHaveAttribute('data-theme', 'light');
     await expect(page.locator('button[title*="dark mode"]')).toBeVisible();
+  });
+
+  await test.step('a Dashboard rating bar takes two taps', async () => {
+    // `dashboard-chart-access`: the first tap shows the bar's value, the second drills down. Last, since
+    // the drill-down's vote filter stays saved for a bare /movies.
+    await nav.getByRole('link', { name: 'Dashboard', exact: true }).tap();
+    const title = 'Rating Distribution';
+    const ratingCard = page.locator('div').filter({ has: page.getByRole('img', { name: title, exact: true }) })
+      .filter({ has: page.getByRole('button', { name: 'Show data' }) }).last();
+    await expect(ratingCard).toContainText('Tap a bar twice to see those movies');
+    const canvas = page.getByRole('img', { name: title, exact: true });
+    await canvas.scrollIntoViewIfNeeded();
+    // The bar with the most films (makeMovie votes 5.0–7.0 fill "4–6" and "6–8").
+    const buckets = countIntoBuckets(ROWS.map((m) => parseVote(m['Vote Average'])).filter((v): v is number => v !== null), RATING_BUCKETS);
+    const index = buckets.indexOf(Math.max(...buckets));
+    const point = await chartElementPoint(page, title, index);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await page.touchscreen.tap(point.x, point.y);
+    await expectMoviesPage(page);
+    await expect(cards).toHaveCount(buckets[index]);
   });
 });

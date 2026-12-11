@@ -20,43 +20,90 @@ export const CHART_NEGATIVE = CHART_PALETTE[2];
 
 /**
  * Text and grid colours of the chart wrappers (`src/components/Charts/*`), one set per theme, so no
- * wrapper hardcodes its own (B40). `tickMuted`/`gridStrong`/`angle` are the radial charts' (and the
- * vertical BarChart's grid) slightly different values, kept so nothing changes visually.
+ * wrapper hardcodes its own (B40). `gridStrong` is the vertical BarChart's (and the scatter band's)
+ * slightly stronger grid value.
  */
 export interface ChartInk {
   /** Axis titles, legend labels. */
   text: string;
   /** Cartesian axis tick labels. */
   tick: string;
-  /** Radial (radar / polar area) tick labels. */
-  tickMuted: string;
   grid: string;
   gridStrong: string;
-  /** Radar spokes. */
-  angle: string;
 }
 
 const CHART_INK_DARK: ChartInk = {
   text: 'rgba(255,255,255,0.8)',
   tick: 'rgba(255,255,255,0.7)',
-  tickMuted: 'rgba(255,255,255,0.5)',
   grid: 'rgba(255,255,255,0.07)',
   gridStrong: 'rgba(255,255,255,0.1)',
-  angle: 'rgba(255,255,255,0.15)',
 };
 
 const CHART_INK_LIGHT: ChartInk = {
   text: 'rgba(30,30,63,0.85)',
   tick: 'rgba(30,30,63,0.75)',
-  tickMuted: 'rgba(30,30,63,0.7)',
   grid: 'rgba(0,0,0,0.14)',
   gridStrong: 'rgba(0,0,0,0.14)',
-  angle: 'rgba(0,0,0,0.18)',
 };
 
 export const chartInk = (isDark: boolean): ChartInk => (isDark ? CHART_INK_DARK : CHART_INK_LIGHT);
 
+/**
+ * The one sequential ramp (`chart-readability`): 7 solid steps of the primary indigo per theme, from
+ * close to the page background (low values) to the most contrast against it (high values). Lightness
+ * moves one way; the first step is still 1.3:1+ against the background and the last 3:1+
+ * (`tests/unit/chartTheme.test.ts`). Solid colours, never transparency over the background.
+ */
+export const SEQUENTIAL_RAMP: Record<'dark' | 'light', readonly string[]> = {
+  light: ['#c7d2fe', '#a5b4fc', '#818cf8', '#6366f1', '#4f46e5', '#4338ca', '#312e81'],
+  dark: ['#312e81', '#3730a3', '#4338ca', '#4f46e5', '#6366f1', '#818cf8', '#a5b4fc'],
+};
+
+/** The ramp step for `t` ∈ [0, 1] (clamped; NaN → the first step), rounded to the nearest step. */
+export const rampColor = (t: number, isDark: boolean): string => {
+  const steps = SEQUENTIAL_RAMP[isDark ? 'dark' : 'light'];
+  const clamped = Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : 0;
+  return steps[Math.round(clamped * (steps.length - 1))];
+};
+
+/** Where `value` sits between the lowest and highest values shown (both > 0); all equal → the top. */
+export const rampPosition = (value: number, min: number, max: number): number =>
+  (max > min ? (value - min) / (max - min) : 1);
+
+/** Dark text for light fills: black, since the light theme's #1e1e3f has only 3.6:1 on the middle step. */
+const DARK_INK = '#000000';
+
 const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/** `#RGB` / `#RRGGBB` → `[r, g, b]`; throws a TypeError for any other format. */
+function hexToRgb(hex: string): [number, number, number] {
+  const match = HEX_COLOR.exec(hex);
+  if (!match) throw new TypeError('withAlpha expects #RGB or #RRGGBB');
+  const digits = match[1].length === 3 ? match[1].replace(/./g, (c) => c + c) : match[1];
+  const n = parseInt(digits, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  const channel = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+const DARK_INK_LUMINANCE = luminance(DARK_INK);
+// Called for every heatmap cell on every redraw, with only the ramp's few colours: cache per colour.
+const inkCache = new Map<string, string>();
+
+/** White or dark text, whichever has more contrast on the solid fill `hex` (heatmap cell values). */
+export const inkOn = (hex: string): string => {
+  let ink = inkCache.get(hex);
+  if (ink === undefined) {
+    const l = luminance(hex);
+    ink = (1.05 / (l + 0.05)) >= ((l + 0.05) / (DARK_INK_LUMINANCE + 0.05)) ? '#ffffff' : DARK_INK;
+    inkCache.set(hex, ink);
+  }
+  return ink;
+};
 
 /**
  * `#RGB` / `#RRGGBB` → `rgba(r, g, b, alpha)`, for fills/heatmaps derived from a palette colour.
@@ -64,11 +111,8 @@ const HEX_COLOR = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
  * silently rendering the wrong one.
  */
 export const withAlpha = (hex: string, alpha: number): string => {
-  const match = HEX_COLOR.exec(hex);
-  if (!match) throw new TypeError('withAlpha expects #RGB or #RRGGBB');
-  const digits = match[1].length === 3 ? match[1].replace(/./g, (c) => c + c) : match[1];
-  const n = parseInt(digits, 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 };
 
 /**

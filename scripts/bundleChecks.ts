@@ -177,6 +177,21 @@ export function missingChunks(chunks: ChunkMap): string[] {
   return REQUIRED_CHUNKS.filter((n) => !present.has(n));
 }
 
+/**
+ * Dev-only code that must never reach a production build (`chart-test-registry`): the chart
+ * registry is behind `import.meta.env.DEV`, so its global's name in a built asset means the flag
+ * stopped working.
+ */
+export const FORBIDDEN_IN_BUILD: readonly string[] = ['__charts'];
+
+/** Each built asset (file → text) containing a forbidden string, with the string. */
+export function findForbiddenStrings(
+  assets: Record<string, string>, needles: readonly string[] = FORBIDDEN_IN_BUILD,
+): { file: string; needle: string }[] {
+  return Object.entries(assets).flatMap(([file, text]) =>
+    needles.filter((needle) => text.includes(needle)).map((needle) => ({ file, needle })));
+}
+
 /** A chunk by its name (e.g. `vendor-antd-shell`) or by a prefix of its file name. */
 export function findChunk(chunks: ChunkMap, query: string): [string, ChunkInfo] | undefined {
   const entries = Object.entries(chunks);

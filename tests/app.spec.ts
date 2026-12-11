@@ -17,7 +17,11 @@ import {
   openDropdown,
   confirmDrawerDelete,
   chartCanvas,
+  statsChartCard,
+  chartDataTable,
   dashboardChartCanvas,
+  chartElementPoint,
+  clickChartElement,
   codesByLanguageName,
   FILTERS_STORAGE_KEY,
   selectInDrawer,
@@ -537,6 +541,75 @@ test.describe('Dashboard', () => {
     const drawer = page.getByRole('dialog');
     await expect(drawer).toBeVisible();
     await expect(drawer.getByText(newest.Name).first()).toBeVisible();
+  });
+});
+
+// ── Dashboard chart data and hints (`dashboard-chart-access`) ───────────────
+
+test.describe('Dashboard chart data', () => {
+  // Years 2001 (2), 2003, 2004, 2006: the trend has zero years. Genres Drama 3, Comedy 1, Action 1.
+  // Rating buckets (RATING_BUCKETS): 0–2 none, 2–4 three, 4–6 one, 6–8 one, 8–10 none.
+  const ROWS = [
+    makeMovie(1, { Genres: 'Drama', 'Vote Average': '2.5', 'Release Year': '2001', 'Release Date': '2001-01-15' }),
+    makeMovie(2, { Genres: 'Comedy', 'Vote Average': '3.0', 'Release Year': '2001', 'Release Date': '2001-03-15' }),
+    makeMovie(3, { Genres: 'Drama', 'Vote Average': '3.5', 'Release Year': '2003', 'Release Date': '2003-01-15' }),
+    makeMovie(4, { Genres: 'Action', 'Vote Average': '4.0', 'Release Year': '2004', 'Release Date': '2004-01-15' }),
+    makeMovie(5, { Genres: 'Drama', 'Vote Average': '7.0', 'Release Year': '2006', 'Release Date': '2006-01-15' }),
+  ];
+  const YEARS = 'Movies Released — 1997–2006';
+  const GENRES = 'Genre Breakdown (Top 7)';
+  const RATINGS = 'Rating Distribution';
+  // The innermost div holding the chart (named by its card title) and its own "Show data" toggle.
+  const card = (page: Page, title: string) =>
+    page.locator('div').filter({ has: page.getByRole('img', { name: title, exact: true }) })
+      .filter({ has: page.getByRole('button', { name: /^(Show|Hide) data$/ }) }).last();
+
+  test.beforeEach(async ({ page }) => {
+    await mockMovies(page, ROWS);
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+  });
+
+  test('every chart card shows its figures as a captioned table', async ({ page }) => {
+    for (const [title, rows] of [[YEARS, 10], [GENRES, 3], [RATINGS, 5]] as const) {
+      const toggle = card(page, title).getByRole('button', { name: 'Show data' });
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await toggle.click();
+      await expect(card(page, title).getByRole('button', { name: 'Hide data' })).toHaveAttribute('aria-expanded', 'true');
+      const table = page.getByRole('table', { name: title });
+      await expect(table).toBeVisible();
+      await expect(table.getByRole('row')).toHaveCount(rows + 1);
+    }
+    const ratings = page.getByRole('table', { name: RATINGS });
+    await expect(ratings.getByRole('row').filter({ has: page.getByRole('rowheader', { name: '2–4', exact: true }) })).toContainText('3');
+  });
+
+  test('a genre row drills down from the keyboard with the genre\'s total', async ({ page }) => {
+    await card(page, GENRES).getByRole('button', { name: 'Show data' }).click();
+    await page.getByRole('table', { name: GENRES }).getByRole('button', { name: 'Drama', exact: true }).press('Enter');
+    await expectMoviesPage(page);
+    await expect(filterChip(page, 'Drama')).toBeVisible();
+    await waitForTable(page);
+    await expectTotal(page, 3);
+  });
+
+  test('a zero year and an empty rating bucket are plain rows, not buttons', async ({ page }) => {
+    await card(page, YEARS).getByRole('button', { name: 'Show data' }).click();
+    const years = page.getByRole('table', { name: YEARS });
+    await expect(years.getByRole('button', { name: '2001', exact: true })).toBeVisible();
+    await expect(years.getByRole('rowheader', { name: '2002', exact: true })).toBeVisible();
+    await expect(years.getByRole('button', { name: '2002', exact: true })).toHaveCount(0);
+
+    await card(page, RATINGS).getByRole('button', { name: 'Show data' }).click();
+    const ratings = page.getByRole('table', { name: RATINGS });
+    await expect(ratings.getByRole('button', { name: '2–4', exact: true })).toBeVisible();
+    await expect(ratings.getByRole('button', { name: '0–2', exact: true })).toHaveCount(0);
+  });
+
+  test('each chart card says what a click does', async ({ page }) => {
+    await expect(card(page, RATINGS)).toContainText('Click a bar to see those movies');
+    await expect(card(page, GENRES)).toContainText('Click a segment to see those movies');
+    await expect(card(page, YEARS)).toContainText('Click a point to see those movies');
   });
 });
 
@@ -2486,6 +2559,7 @@ test.describe('Stats Page', () => {
     await expect(pane.getByText('Total Movies')).toBeVisible();
     await expect(pane.getByText('Average Runtime')).toBeVisible();
     await expect(pane.getByText('Longest Runtime')).toBeVisible();
+    await expect(pane.getByRole('heading', { name: 'Movies by Country', exact: true })).toBeVisible();
     await expect(pane.locator('canvas').first()).toBeVisible();
   });
 
@@ -2507,7 +2581,7 @@ test.describe('Stats Page', () => {
   test('Runtime tab loads charts', async ({ page }) => {
     await page.getByRole('tab', { name: /Runtime/ }).click();
     const pane = activeTabPane(page);
-    await expect(pane.getByText('Movies by Country')).toBeVisible();
+    await expect(pane.getByText('Runtime Distribution')).toBeVisible();
     await expect(pane.getByText('Top 50 Longest Films')).toBeVisible();
   });
 
@@ -2779,7 +2853,7 @@ test.describe('Stats Page', () => {
     await expectTotal(page, 2);
   });
 
-  test('language radar has no Unknown or unrated-only spoke', async ({ page }) => {
+  test('language averages are a ranked bar with no Unknown or unrated-only bar; a bar drills down', async ({ page }) => {
     await mockMovies(page, [
       makeMovie(1, { Language: 'en', 'Vote Average': '7.0' }),
       makeMovie(2, { Language: 'en', 'Vote Average': '6.0' }),
@@ -2791,13 +2865,20 @@ test.describe('Stats Page', () => {
     await recordCanvasText(page);
     await page.goto('/stats?tab=ratings');
     await waitForStats(page);
-    const radar = chartCanvas(page, 'Average Vote by Language (Top 8)');
-    await expect(radar).toBeVisible();
-    await expect.poll(() => canvasTexts(radar)).toContain('Japanese');
-    const texts = await canvasTexts(radar);
-    expect(texts).toContain('English');
+    const bar = chartCanvas(page, 'Average Vote by Language');
+    await expect(bar).toBeVisible();
+    await bar.scrollIntoViewIfNeeded();
+    await expect.poll(() => canvasTexts(bar)).toContain('Japanese');
+    const texts = await canvasTexts(bar);
+    // Highest average first: Japanese (8.0) above English (6.5).
+    expect(texts.indexOf('Japanese')).toBeLessThan(texts.indexOf('English'));
     expect(texts).not.toContain('Unknown');
     expect(texts).not.toContain('French');
+
+    await clickChartElement(page, 'Average Vote by Language', 0);
+    await expectMoviesPage(page);
+    await expect(filterChip(page, 'Japanese')).toBeVisible();
+    await expectTotal(page, 1);
   });
 
   test('average vote by year covers gap years, and a point drills down to its year', async ({ page }) => {
@@ -2824,19 +2905,19 @@ test.describe('Stats Page', () => {
     await expectTotal(page, 1);
   });
 
-  test('a co-production counts toward each of its countries', async ({ page }) => {
+  test('a co-production counts toward each of its countries (Overview)', async ({ page }) => {
     await mockMovies(page, [
       makeMovie(1, { 'Production Country': 'United Kingdom, United States of America' }),
       makeMovie(2, { 'Production Country': 'France' }),
     ]);
     await recordCanvasText(page);
-    await page.goto('/stats?tab=runtime');
+    await page.goto('/stats?tab=overview');
     await waitForStats(page);
-    const polar = chartCanvas(page, 'Movies by Country');
-    await expect(polar).toBeVisible();
-    await polar.scrollIntoViewIfNeeded();
-    await expect.poll(() => canvasTexts(polar)).toContain('United Kingdom');
-    const texts = await canvasTexts(polar);
+    const bar = chartCanvas(page, 'Movies by Country');
+    await expect(bar).toBeVisible();
+    await bar.scrollIntoViewIfNeeded();
+    await expect.poll(() => canvasTexts(bar)).toContain('United Kingdom');
+    const texts = await canvasTexts(bar);
     expect(texts).toContain('United States of America');
     expect(texts).toContain('France');
     expect(texts).not.toContain('United Kingdom, United States of America');
@@ -2860,20 +2941,17 @@ test.describe('Stats Page', () => {
 // ── Stats chart data (`stats-chart-data`) ─────────────────────────────────
 
 test.describe('Stats chart data', () => {
-  const card = (page: Page, title: string) =>
-    activeTabPane(page).locator('div').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).last();
-  const dataTable = (page: Page, title: string) => activeTabPane(page).getByRole('table', { name: title });
 
   test('Show data lists every Movies by Language bar with its count; a row drills down like the bar', async ({ page }) => {
     const movies = await fetchMovies(page);
     const counts = topNWithOther(groupByField(movies as unknown as Movie[], 'Language'));
     await page.goto('/stats?tab=overview');
     await waitForStats(page);
-    const toggle = card(page, 'Movies by Language').getByRole('button', { name: 'Show data' });
+    const toggle = statsChartCard(page, 'Movies by Language').getByRole('button', { name: 'Show data' });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await toggle.click();
-    await expect(card(page, 'Movies by Language').getByRole('button', { name: 'Hide data' })).toHaveAttribute('aria-expanded', 'true');
-    const table = dataTable(page, 'Movies by Language');
+    await expect(statsChartCard(page, 'Movies by Language').getByRole('button', { name: 'Hide data' })).toHaveAttribute('aria-expanded', 'true');
+    const table = chartDataTable(page, 'Movies by Language');
     await expect(table.getByRole('row')).toHaveCount(Object.keys(counts).length + 1);
     for (const [code, n] of Object.entries(counts)) {
       const label = isDrillableLabel(code) ? getLanguageName(code) : code;
@@ -2894,11 +2972,11 @@ test.describe('Stats chart data', () => {
     await mockMovies(page, [...langs.map((l, i) => makeMovie(i + 1, { Language: l })), makeMovie(10, { Language: 'en' })]);
     await page.goto('/stats?tab=overview');
     await waitForStats(page);
-    await card(page, 'Movies by Language').getByRole('button', { name: 'Show data' }).click();
-    const other = dataTable(page, 'Movies by Language').getByRole('rowheader', { name: 'Other', exact: true });
+    await statsChartCard(page, 'Movies by Language').getByRole('button', { name: 'Show data' }).click();
+    const other = chartDataTable(page, 'Movies by Language').getByRole('rowheader', { name: 'Other', exact: true });
     await expect(other).toBeVisible();
     await expect(other.getByRole('button')).toHaveCount(0);
-    await expect(dataTable(page, 'Movies by Language').getByRole('rowheader', { name: 'English' }).getByRole('button')).toHaveCount(1);
+    await expect(chartDataTable(page, 'Movies by Language').getByRole('rowheader', { name: 'English' }).getByRole('button')).toHaveCount(1);
   });
 
   test('the scatter table lists each plotted film with both values', async ({ page }) => {
@@ -2909,8 +2987,8 @@ test.describe('Stats chart data', () => {
     await page.goto('/stats?tab=ratings');
     await waitForStats(page);
     const title = 'Vote Count vs Vote Average (outlier check)';
-    await card(page, title).getByRole('button', { name: 'Show data' }).click();
-    const table = dataTable(page, title);
+    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
+    const table = chartDataTable(page, title);
     await expect(table.getByRole('columnheader')).toHaveText(['Movie', 'Vote Count', 'Vote Average']);
     await expect(table.getByRole('row').filter({ hasText: 'Big Hit' })).toContainText('36,110');
     await expect(table.getByRole('row').filter({ hasText: 'Big Hit' })).toContainText('8.3');
@@ -2922,7 +3000,7 @@ test.describe('Stats chart data', () => {
     await page.goto('/stats?tab=overview');
     await waitForStats(page);
     const download = page.waitForEvent('download');
-    await card(page, 'Movies by Language').getByRole('button', { name: 'Download Movies by Language data as CSV' }).click();
+    await statsChartCard(page, 'Movies by Language').getByRole('button', { name: 'Download Movies by Language data as CSV' }).click();
     const dl = await download;
     expect(dl.suggestedFilename()).toBe('movies-by-language.csv');
     const text = readFileSync((await dl.path())!, 'utf-8');
@@ -2936,12 +3014,405 @@ test.describe('Stats chart data', () => {
     await page.goto('/stats?tab=overview&year=2002-2004&genre=Drama');
     await waitForStats(page);
     const download = page.waitForEvent('download');
-    await card(page, 'Movies by Language').getByRole('button', { name: 'Download Movies by Language as PNG' }).click();
+    await statsChartCard(page, 'Movies by Language').getByRole('button', { name: 'Download Movies by Language as PNG' }).click();
     expect((await download).suggestedFilename()).toBe('movies-by-language.png');
     const exported = await page.evaluate(() => (window as unknown as CanvasTextWindow).__canvasTexts
       .filter((e) => !e.c.isConnected).map((e) => e.t));
     expect(exported).toContain('Movies by Language');
     expect(exported).toContain('2002–2004 · 2 movies · Genre: Drama');
+  });
+});
+
+// ── Stats coverage and sample sizes (`stats-honest-averages`) ─────────────
+
+test.describe('Stats coverage and averages', () => {
+  const heading = (page: Page, title: string) => page.getByRole('heading', { name: title, exact: true });
+  // The innermost element holding both the title and a coverage line: the chart's card.
+  const coverageLine = (page: Page, title: string) =>
+    activeTabPane(page).locator('div').filter({ has: heading(page, title) }).filter({ has: page.locator('p') }).last().locator('p');
+
+  test('a Box Office chart says how many movies have a known revenue', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1), makeMovie(2), makeMovie(3), makeMovie(4, { 'Box Office Revenue': '0' })]);
+    await page.goto('/stats?tab=boxoffice');
+    await waitForStats(page);
+    await expect(coverageLine(page, 'Top 20 Highest Grossing Films')).toHaveText('Based on 3 of 4 movies with known revenue');
+    // Every budget is known: the budget chart has no line.
+    await expect(activeTabPane(page).getByText('with known budget', { exact: false })).toHaveCount(0);
+  });
+
+  test('no coverage line when every figure is known', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1), makeMovie(2), makeMovie(3)]);
+    await page.goto('/stats?tab=boxoffice');
+    await waitForStats(page);
+    await expect(heading(page, 'Top 20 Highest Grossing Films')).toBeVisible();
+    await expect(activeTabPane(page).getByText(/^Based on /)).toHaveCount(0);
+  });
+
+  test('the coverage line follows a narrowed scope', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1), makeMovie(2, { 'Box Office Revenue': '0' }), makeMovie(3)]);
+    await page.goto('/stats?tab=boxoffice&year=2001-2002');
+    await waitForStats(page);
+    await expect(coverageLine(page, 'Top 20 Highest Grossing Films')).toHaveText('Based on 1 of 2 movies with known revenue');
+  });
+
+  test('"Average Vote by Genre" shows the films behind each average in its data table', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Genres: 'Drama', 'Vote Average': '6.0' }),
+      makeMovie(2, { Genres: 'Drama', 'Vote Average': '8.0' }),
+      makeMovie(3, { Genres: 'Comedy', 'Vote Average': '7.0' }),
+    ]);
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    const title = 'Average Vote by Genre (Top 15)';
+    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
+    const table = chartDataTable(page, title);
+    await expect(table.getByRole('columnheader')).toHaveText(['Category', 'Avg Vote', 'Films']);
+    await expect(table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Drama', exact: true }) })).toHaveText(/Drama\s*7\s*2/);
+  });
+
+  test('a director whose films have one vote each is not ranked once 10+ films have 50+ votes', async ({ page }) => {
+    // Ten well-voted films (makeMovie's vote count is 100 × i), two per director.
+    const rows = Array.from({ length: 10 }, (_, i) => makeMovie(i + 1, { Director: `Pair ${Math.floor(i / 2) + 1}` }));
+    rows.push(
+      makeMovie(11, { Director: 'One Vote', 'Vote Average': '10.0', 'Vote Count': '1' }),
+      makeMovie(12, { Director: 'One Vote', 'Vote Average': '10.0', 'Vote Count': '1' }),
+    );
+    await mockMovies(page, rows);
+    await page.goto('/stats?tab=people');
+    await waitForStats(page);
+    const title = 'Highest Rated Directors (2+ films)';
+    await expect(coverageLine(page, title)).toHaveText('Based on 10 of 12 movies rated, with 50+ votes');
+    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
+    const table = chartDataTable(page, title);
+    await expect(table.getByRole('rowheader', { name: 'Pair 1', exact: true })).toBeVisible();
+    await expect(table.getByRole('rowheader', { name: 'One Vote', exact: true })).toHaveCount(0);
+    await expect(table.getByRole('columnheader')).toHaveText(['Category', 'Avg Vote', 'Films']);
+  });
+});
+
+// ── Stats film clicks (`stats-film-clicks`) ───────────────────────────────
+
+test.describe('Stats film clicks', () => {
+
+  test('the first Top 50 Longest bar opens the longest film', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Short One', Runtime: '95' }),
+      makeMovie(2, { Name: 'Epic Length', Runtime: '230' }),
+      makeMovie(3, { Name: 'Middle One', Runtime: '140' }),
+    ]);
+    await page.goto('/stats?tab=runtime');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, 'Top 50 Longest Films');
+    await expect(canvas).toBeVisible();
+    // Longest first: bar 0 is Epic Length.
+    await clickChartElement(page, 'Top 50 Longest Films', 0);
+    await expect(page.getByRole('dialog')).toContainText('Epic Length');
+    await expect(page).toHaveURL(/\/stats\?tab=runtime/);
+  });
+
+  test('a Top 20 Gross bar opens its own film when two films share the name', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Hamlet', Director: 'Small Director', 'Box Office Revenue': '1000000' }),
+      makeMovie(2, { Name: 'Hamlet', Director: 'Big Director', 'Box Office Revenue': '90000000' }),
+    ]);
+    await page.goto('/stats?tab=boxoffice');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, 'Top 20 Highest Grossing Films');
+    await expect(canvas).toBeVisible();
+    await clickChartElement(page, 'Top 20 Highest Grossing Films', 0);
+    const drawer = page.getByRole('dialog');
+    await expect(drawer).toContainText('Big Director');
+    await expect(drawer).not.toContainText('Small Director');
+  });
+
+  test('a Top 50 Longest data-table row opens its film from the keyboard', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1, { Name: 'Short One', Runtime: '95' }), makeMovie(2, { Name: 'Epic Length', Runtime: '230' })]);
+    await page.goto('/stats?tab=runtime');
+    await waitForStats(page);
+    const title = 'Top 50 Longest Films';
+    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
+    await chartDataTable(page, title).getByRole('button', { name: 'Epic Length', exact: true }).press('Enter');
+    await expect(page.getByRole('dialog')).toContainText('Epic Length');
+  });
+
+  test('a scatter data-table row opens the film behind the point', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Big Hit', 'Vote Count': '36110', 'Vote Average': '8.3' }),
+      makeMovie(2, { Name: 'Quiet One', 'Vote Count': '12', 'Vote Average': '6.1' }),
+    ]);
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    const title = 'Vote Count vs Vote Average (outlier check)';
+    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
+    await chartDataTable(page, title).getByRole('button', { name: 'Quiet One', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('Quiet One');
+  });
+
+  test('a vote-scatter point opens its film', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Big Hit', 'Vote Count': '36110', 'Vote Average': '8.3' }),
+      makeMovie(2, { Name: 'Quiet One', 'Vote Count': '12', 'Vote Average': '6.1' }),
+    ]);
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    await expect(chartCanvas(page, 'Vote Count vs Vote Average (outlier check)')).toBeVisible();
+    await clickChartElement(page, 'Vote Count vs Vote Average (outlier check)', 1);
+    await expect(page.getByRole('dialog')).toContainText('Quiet One');
+  });
+
+  test('an actor bar opens Movies filtered by that actor, with the bar\'s count', async ({ page }) => {
+    await mockMovies(page, Array.from({ length: 10 }, (_, i) =>
+      makeMovie(i + 1, { 'Actors/Actresses': i < 6 ? `Star One, Extra ${i + 1}` : `Extra ${i + 1}` })));
+    await page.goto('/stats?tab=people');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, 'Top 15 Actors & Actresses');
+    await expect(canvas).toBeVisible();
+    await clickChartElement(page, 'Top 15 Actors & Actresses', 0);
+    await expectMoviesPage(page);
+    await expect(filterChip(page, 'Star One')).toBeVisible();
+    await expectTotal(page, 6);
+  });
+
+  test('a company segment drills down within the year scope; "Other" is not a target', async ({ page }) => {
+    const companies = ['Big Studio', 'Big Studio', 'Big Studio', 'A Co', 'B Co', 'C Co', 'D Co', 'E Co', 'F Co', 'G Co', 'H Co'];
+    await mockMovies(page, companies.map((c, i) => makeMovie(i + 1, { 'Production Company': c })));
+    await page.goto('/stats?tab=people');
+    await waitForStats(page);
+    const title = 'Movies by Production Company';
+    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
+    const other = chartDataTable(page, title).getByRole('rowheader', { name: 'Other', exact: true });
+    await expect(other).toBeVisible();
+    await expect(other.getByRole('button')).toHaveCount(0);
+
+    // Within 2001–2003 every film is Big Studio's: the doughnut is one full ring.
+    await page.goto('/stats?tab=people&year=2001-2003');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, title);
+    await expect(canvas).toBeVisible();
+    await clickChartElement(page, title, 0);
+    await expectMoviesPage(page);
+    await expect(filterChip(page, 'Big Studio')).toBeVisible();
+    await expect(filterChip(page, 'Year: 2001–2003')).toBeVisible();
+    await expectTotal(page, 3);
+  });
+
+  test('the vote scatter has a log axis and shades "Fewer than 50 votes" only while that rule applies', async ({ page }) => {
+    // makeMovie's vote count is 100 × i: twelve films with 50+ votes, one with a single vote.
+    await mockMovies(page, [...Array.from({ length: 12 }, (_, i) => makeMovie(i + 1)), makeMovie(13, { 'Vote Count': '1' })]);
+    await recordCanvasText(page);
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    const title = 'Vote Count vs Vote Average (outlier check)';
+    const canvas = chartCanvas(page, title);
+    await expect(canvas).toBeVisible();
+    await canvas.scrollIntoViewIfNeeded();
+    await expect.poll(() => canvasTexts(canvas)).toContain('Fewer than 50 votes');
+    const texts = await canvasTexts(canvas);
+    for (const tick of ['1', '10', '100', '1,000']) expect(texts, tick).toContain(tick);
+    expect(texts).not.toContain('500');
+  });
+
+  test('no vote band in a small catalogue', async ({ page }) => {
+    await mockMovies(page, Array.from({ length: 5 }, (_, i) => makeMovie(i + 1)));
+    await recordCanvasText(page);
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, 'Vote Count vs Vote Average (outlier check)');
+    await expect(canvas).toBeVisible();
+    await canvas.scrollIntoViewIfNeeded();
+    await expect.poll(() => canvasTexts(canvas)).toContain('100');
+    expect(await canvasTexts(canvas)).not.toContain('Fewer than 50 votes');
+  });
+});
+
+// ── Stats regrouped tabs (`stats-tabs-regroup`) ───────────────────────────
+
+test.describe('Stats regrouped tabs', () => {
+
+  test('a Runtime Distribution bar opens Movies with exactly the films it counts', async ({ page }) => {
+    // 90–120 min holds 95, 100 and 119; 120 is the next bucket's (half-open buckets).
+    await mockMovies(page, [95, 100, 119, 120, 200, 0].map((r, i) => makeMovie(i + 1, { Runtime: String(r) })));
+    await page.goto('/stats?tab=runtime');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, 'Runtime Distribution');
+    await expect(canvas).toBeVisible();
+    await clickChartElement(page, 'Runtime Distribution', 2);
+    await expectMoviesPage(page);
+    await expectTotal(page, 3);
+  });
+
+  test('a Movies by Country bar on Overview drills down by country', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { 'Production Country': 'United States of America' }),
+      makeMovie(2, { 'Production Country': 'United Kingdom, United States of America' }),
+      makeMovie(3, { 'Production Country': 'United States of America' }),
+      makeMovie(4, { 'Production Country': 'France' }),
+    ]);
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, 'Movies by Country');
+    await expect(canvas).toBeVisible();
+    await clickChartElement(page, 'Movies by Country', 0);
+    await expectMoviesPage(page);
+    await expect(filterChip(page, 'United States of America')).toBeVisible();
+    await expectTotal(page, 3);
+  });
+
+  test('the first Biggest Flops bar opens the largest loss; no loss shows a sentence instead', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Small Loss', 'Box Office Revenue': '900000', Budget: '1000000' }),
+      makeMovie(2, { Name: 'Huge Loss', 'Box Office Revenue': '1000000', Budget: '90000000' }),
+      makeMovie(3, { Name: 'Hit', 'Box Office Revenue': '9000000', Budget: '1000000' }),
+    ]);
+    await page.goto('/stats?tab=boxoffice');
+    await waitForStats(page);
+    const title = 'Biggest Flops (Revenue − Budget)';
+    const canvas = chartCanvas(page, title);
+    await expect(canvas).toBeVisible();
+    // Largest loss first: bar 0 is Huge Loss.
+    await clickChartElement(page, title, 0);
+    await expect(page.getByRole('dialog')).toContainText('Huge Loss');
+  });
+
+  test('Biggest Flops says so when nothing lost money', async ({ page }) => {
+    await mockMovies(page, [makeMovie(1), makeMovie(2)]);
+    await page.goto('/stats?tab=boxoffice');
+    await waitForStats(page);
+    await expect(statsChartCard(page, 'Biggest Flops (Revenue − Budget)')).toBeVisible();
+    await expect(activeTabPane(page).getByText('No movie in scope lost money.')).toBeVisible();
+    await expect(chartCanvas(page, 'Biggest Flops (Revenue − Budget)')).toHaveCount(0);
+  });
+
+  test('Budget vs Revenue draws its guide lines, and a row opens its film', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Name: 'Cheap Hit', Budget: '1000000', 'Box Office Revenue': '50000000' }),
+      makeMovie(2, { Name: 'Costly Flop', Budget: '80000000', 'Box Office Revenue': '2000000' }),
+    ]);
+    await recordCanvasText(page);
+    await page.goto('/stats?tab=boxoffice');
+    await waitForStats(page);
+    const title = 'Budget vs Revenue';
+    const canvas = chartCanvas(page, title);
+    await expect(canvas).toBeVisible();
+    await canvas.scrollIntoViewIfNeeded();
+    await expect.poll(() => canvasTexts(canvas)).toContain('Break-even');
+    expect(await canvasTexts(canvas)).toContain('2.5× budget');
+    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
+    await chartDataTable(page, title).getByRole('button', { name: 'Costly Flop', exact: true }).click();
+    await expect(page.getByRole('dialog')).toContainText('Costly Flop');
+  });
+
+  test('median revenue by genre lists the mean and the films beside the median', async ({ page }) => {
+    await mockMovies(page, [10, 20, 30, 2000].map((m, i) => makeMovie(i + 1, { Genres: 'Drama', 'Box Office Revenue': String(m * 1_000_000) })));
+    await page.goto('/stats?tab=boxoffice');
+    await waitForStats(page);
+    const title = 'Median Box Office Revenue by Genre (Top 15)';
+    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
+    const table = chartDataTable(page, title);
+    await expect(table.getByRole('columnheader')).toHaveText(['Category', 'Median Box Office Revenue', 'Mean', 'Films']);
+    await expect(table.getByRole('row').filter({ hasText: 'Drama' })).toContainText('$25.0M');
+    await expect(table.getByRole('row').filter({ hasText: 'Drama' })).toContainText('$515.0M');
+  });
+
+  test('a director × actor pair opens the films they made together', async ({ page }) => {
+    await mockMovies(page, [
+      makeMovie(1, { Director: 'Rohit Shetty', 'Actors/Actresses': 'Ajay Devgn, Kajol' }),
+      makeMovie(2, { Director: 'Rohit Shetty', 'Actors/Actresses': 'Ajay Devgn' }),
+      makeMovie(3, { Director: 'Rohit Shetty', 'Actors/Actresses': 'Someone Else' }),
+      makeMovie(4, { Director: 'Other Director', 'Actors/Actresses': 'Ajay Devgn' }),
+    ]);
+    await page.goto('/stats?tab=people');
+    await waitForStats(page);
+    const canvas = chartCanvas(page, 'Frequent Director × Actor Pairs');
+    await expect(canvas).toBeVisible();
+    await clickChartElement(page, 'Frequent Director × Actor Pairs', 0);
+    await expectMoviesPage(page);
+    await expect(filterChip(page, 'Rohit Shetty')).toBeVisible();
+    await expect(filterChip(page, 'Ajay Devgn')).toBeVisible();
+    await expectTotal(page, 2);
+  });
+});
+
+// ── Chart readability (`chart-readability`) ─────────────────────────────────
+
+test.describe('Chart readability', () => {
+  test('Top 50 Longest Films names every film; a long name is shortened on the axis and whole in the tooltip', async ({ page }) => {
+    const LONG = 'The Remarkably Long Title of a Small Film'.slice(0, 40);
+    const shortened = `${Array.from(LONG).slice(0, 27).join('').trimEnd()}…`;
+    // Runtimes 101…150: the long-named film is the longest, so it is bar 0.
+    await mockMovies(page, Array.from({ length: 50 }, (_, k) => makeMovie(k + 1, {
+      Name: k === 49 ? LONG : `Film ${k + 1}`, Runtime: String(101 + k),
+    })));
+    await recordCanvasText(page);
+    await page.goto('/stats?tab=runtime');
+    await waitForStats(page);
+    const title = 'Top 50 Longest Films';
+    const canvas = chartCanvas(page, title);
+    await canvas.scrollIntoViewIfNeeded();
+    await expect.poll(async () => {
+      const texts = await canvasTexts(canvas);
+      return Array.from({ length: 49 }, (_, k) => `Film ${k + 1}`).every((n) => texts.includes(n)) && texts.includes(shortened);
+    }).toBe(true);
+    expect(await canvasTexts(canvas)).not.toContain(LONG);
+
+    // The card is taller than the viewport: bring its top (bar 0) below the sticky header.
+    await canvas.evaluate((c) => { c.scrollIntoView({ block: 'start' }); window.scrollBy(0, -160); });
+    const point = await chartElementPoint(page, title, 0);
+    await page.mouse.move(point.x, point.y);
+    await expect.poll(() => canvasTexts(canvas)).toContain(LONG);
+  });
+
+  test('a doughnut tooltip and its data table give each segment\'s share', async ({ page }) => {
+    // Drama 3 of 5 (60%), Comedy and Action 1 each (20%).
+    await mockMovies(page, [
+      makeMovie(1, { Genres: 'Drama' }), makeMovie(2, { Genres: 'Drama' }), makeMovie(3, { Genres: 'Drama' }),
+      makeMovie(4, { Genres: 'Comedy' }), makeMovie(5, { Genres: 'Action' }),
+    ]);
+    await recordCanvasText(page);
+    await page.goto('/');
+    const title = 'Genre Breakdown (Top 7)';
+    const canvas = page.getByRole('img', { name: title, exact: true });
+    await canvas.scrollIntoViewIfNeeded();
+    const point = await chartElementPoint(page, title, 0);
+    await page.mouse.move(point.x, point.y);
+    await expect.poll(() => canvasTexts(canvas)).toContain('Drama: 3 (60%)');
+
+    const cardWithToggle = page.locator('div').filter({ has: canvas })
+      .filter({ has: page.getByRole('button', { name: 'Show data' }) }).last();
+    await cardWithToggle.getByRole('button', { name: 'Show data' }).click();
+    const table = page.getByRole('table', { name: title });
+    await expect(table.getByRole('columnheader', { name: 'Share' })).toBeVisible();
+    await expect(table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'Drama', exact: true }) })).toContainText('60%');
+  });
+
+  test('heatmap: an empty cell has no fill, and the key follows the mode', async ({ page }) => {
+    // 1990s: Drama 3, Comedy 1; 2000s: Comedy 1. Points are decade-major, genres by count (Drama, Comedy).
+    const at = (i: number, genre: string, year: number) =>
+      makeMovie(i, { Genres: genre, 'Release Year': String(year), 'Release Date': `${year}-01-15` });
+    await mockMovies(page, [at(1, 'Drama', 1991), at(2, 'Drama', 1992), at(3, 'Drama', 1993), at(4, 'Comedy', 1994), at(5, 'Comedy', 2001)]);
+    await page.goto('/stats?tab=explore');
+    await waitForStats(page);
+    await expect(chartCanvas(page, 'Decade × Genre')).toBeVisible();
+    const fills = () => page.evaluate(() => {
+      const chart = (window as unknown as { __charts?: Record<string, Array<{ getDatasetMeta(i: number): { data: Array<{ options: { backgroundColor: unknown } }> } }>> })
+        .__charts?.['Decade × Genre']?.[0];
+      return chart ? chart.getDatasetMeta(0).data.map((e) => String(e.options.backgroundColor)) : [];
+    });
+    await expect.poll(fills).toHaveLength(4);
+    const [drama90s, comedy90s, drama00s, comedy00s] = await fills();
+    expect(drama90s).not.toBe('transparent');
+    expect(comedy00s).not.toBe('transparent');
+    expect(comedy90s).not.toBe('transparent');
+    expect(drama00s).toBe('transparent');
+
+    const key = activeTabPane(page).locator('.heatmap-key');
+    await expect(key).toContainText('1 movie');
+    await expect(key).toContainText('3 movies');
+    await expect(key).toContainText('Empty: no movies');
+    await activeTabPane(page).getByText('% of decade', { exact: true }).click();
+    await expect(key).toContainText('25%');
+    await expect(key).toContainText('100%');
+    await expect(key).not.toContainText('3 movies');
   });
 });
 
@@ -4295,9 +4766,7 @@ test.describe('Drill-down consistency', () => {
       makeMovie(5, { 'Vote Average': '7.0' }),
     ]);
     await page.goto('/');
-    const canvas = dashboardChartCanvas(page, 'Rating Distribution');
-    await expect(canvas).toBeVisible();
-    await clickVerticalBar(page, canvas, 1, 5); // "2–4"
+    await clickChartElement(page, 'Rating Distribution', 1); // "2–4"
     await expectMoviesPage(page);
     await waitForTable(page);
     await expectTotal(page, 3);
@@ -4311,6 +4780,30 @@ test.describe('Drill-down consistency', () => {
     await expect(filterChip(page, 'Vote:')).toContainText('Vote: 2.1–3.999');
     await expectTotal(page, 3);
     await expect(page.locator('.ant-table-row', { hasText: 'Rated Four' })).toHaveCount(0);
+  });
+
+  test('chart registry: the pointer shows exactly on a bar, and its click drills down with its count', async ({ page }) => {
+    // RATING_BUCKETS: "2–4" holds 3 films, "4–6" one, so bar 2 is a third of bar 1's height.
+    await mockMovies(page, [
+      makeMovie(1, { 'Vote Average': '2.5' }),
+      makeMovie(2, { 'Vote Average': '3.0' }),
+      makeMovie(3, { 'Vote Average': '3.5' }),
+      makeMovie(4, { 'Vote Average': '4.0' }),
+      makeMovie(5, { 'Vote Average': '7.0' }),
+    ]);
+    await page.goto('/');
+    const canvas = dashboardChartCanvas(page, 'Rating Distribution');
+    await expect(canvas).toBeVisible();
+    await canvas.scrollIntoViewIfNeeded();
+    const tall = await chartElementPoint(page, 'Rating Distribution', 1);
+    const short = await chartElementPoint(page, 'Rating Distribution', 2);
+    expect(await isPointerAt(page, canvas, short.x, short.y)).toBe(true);
+    // Above the short bar (at the tall bar's mid-height): inside the plot, outside every bar.
+    expect(await isPointerAt(page, canvas, short.x, tall.y)).toBe(false);
+    await clickChartElement(page, 'Rating Distribution', 2); // "4–6"
+    await expectMoviesPage(page);
+    await waitForTable(page);
+    await expectTotal(page, 1);
   });
 
   test('Stats drill-down carries the Release Year Range scope', async ({ page }) => {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { COUNT_BADGE, THEME, type ShellTheme } from '../../src/theme/tokens';
+import { COUNT_BADGE, FONT_STACK, THEME, type ShellTheme } from '../../src/theme/tokens';
 import { composite, contrast, parseColour, type Rgba } from './contrast';
 
 // The shell's colours are defined once in src/theme/tokens.ts. index.css and index.html can't import it,
@@ -92,3 +92,9 @@ for (const { name, cssSelector } of THEMES) {
     }
   });
 }
+
+test('FONT_STACK is index.css body font-family (charts, antd and the page use one font)', () => {
+  // Quotes normalised too: CSS may quote with either kind.
+  const q = (v: string) => norm(v).replace(/"/g, "'");
+  assert.equal(q(declaration(ruleBody(css, 'body', 'index.css'), 'font-family', 'index.css body')), q(FONT_STACK));
+});

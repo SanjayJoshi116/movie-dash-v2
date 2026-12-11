@@ -1,461 +1,3 @@
-# IDEAS — Batch I1 · Stats page, TopNExplorer, ChartBlock, Overview/Explore tabs
-
-Scope: `BUG_BACKLOG.md` §6 Batch I1. Rows 25 (`pages/Stats.tsx`), 36 (`TopNExplorer.tsx`),
-37 (`StatsTabs/ChartBlock.tsx`), 38 (`StatsTabs/OverviewTab.tsx`), 43 (`StatsTabs/ExploreTab.tsx`);
-708 lines. All are CR/SR/Fix ☑ (B131–B135 + B4/B13/B24/B25/B34, `fix-stats-review`). Explored
-2026-12-03, reviewed 2026-12-11 (table below); nothing implemented. **(verify)** = from reading
-the code. Idea numbers are kept from the first pass (other sections point at them), so the gaps
-are the removed ideas, and two ideas sit under a new priority with their old number.
-
-Already logged elsewhere (not repeated): filters in the Movies address (Batch E P2.1, ✅
-`filters-in-url`), future release dates (F P1.2), hardcoded accent hex on the light theme
-(F P1.1, D P2.3), Movies drawer browsing (H P2.3, ✅ `movie-drawer-navigation`), the page heading
-outline (O P1.1: `PageTitle` h1, `ChartBlock` titles one level below their section).
-
-```
- Stats ── PageTitle (h3) ── Release Year Range (not in the URL: lost on reload and on Back)
-   │                            └─ scopedMovies ─▶ every tab · DrilldownScopeProvider(yearRange)
-   └─ Tabs ?tab= ─┬─ Overview  4 MetricGroupCards (count-up from 0) · Language bar · Year line
-                  ├─ People / Ratings / Runtime / BoxOffice   (Batch I2)
-                  └─ Explore   Genre bar (top 20) · Decade×Genre heatmap (no click) · TopNExplorer
-   ChartBlock = card + h5 title + PNG download; canvas is role="img" named by the title (B228)
-```
-
-## Review 2026-12-11: which Batch I1 ideas stay
-
-Checked against the code as of 0.20.0 (`Stats.tsx`, `TopNExplorer.tsx`, `ChartBlock.tsx`,
-`OverviewTab.tsx`, `ExploreTab.tsx`, `DrilldownContext.tsx`, `MatrixChart.tsx`). Same frame as
-the Batch D–H reviews: one user, server on the same machine, a TMDB-sourced catalogue of ~2k rows.
-
-**Proposed 2026-12-11** as four OpenSpec changes; all four implemented, tested and **archived 2026-12-11**. `stats-scope-in-address` and `stats-chart-data` are
-independent; `stats-overview-honest` follows `stats-explore-tab` (the Stats drawer host):
-
-| Change | Ideas |
-|---|---|
-| `stats-scope-in-address` | P2.4, P1.2 (drill-down rule settled: an inexpressible click shows an alert) |
-| `stats-explore-tab` | P1.4, P2.1, P2.3 |
-| `stats-overview-honest` | P1.3, P2.5 (heading part stays with O P1.1) |
-| `stats-chart-data` | P1.1 (with Batch J P1.1's keyboard drill-down, Stats part), P3.1 |
-
-| Idea | Verdict | Why |
-|---|---|---|
-| P1.1 Charts have no text alternative | **kept, trimmed** | Done since: every canvas is `role="img"` named by its card title (B228). Still open: exact values need hovering one element at a time, and a screen reader hears only the title. The data table (and its CSV) stays. |
-| P1.2 Scope Stats by the Movies filters | **kept, moved to P2** | Much easier now: the address format (`filtersFromSearch`) and the pure `filterMovies()` exist. But a same-facet drill-down can't be expressed (below), so it needs design; the year part is split out as P2.4. |
-| P1.3 Overview count-up | **kept, decided: drop it** | Decided 2026-12-11: remove the count-up, not rewrite it. It restarts from 0 on every scope change (~500 renders), a screen reader can hear a mid-count value, and the Dashboard has none. Reduced-motion part already done (0.16.0). |
-| P1.4 Top-N rows go nowhere | **kept, grown** | Still `div`s with no action and a stray " · ". New: "Most Popular" ranks import-time popularity, which Batch F ruled not comparable; "Most Recent" puts future-dated films first; values print raw strings ("7.25 / 10"). |
-| P2.1 More Top-N metrics | **kept, trimmed** | Box office, budget, profit, ROI (Top 20) and longest runtime (Top 50) already have charts on other tabs; only the metrics no tab ranks stay. No N select. |
-| P2.2 Compare two periods | **removed** | Decided 2026-12-11: touches all 6 tabs, every chart and every drill-down. With the range in the address (P2.4), two scoped Stats views can be opened side by side. |
-| P2.3 Heatmap that answers a question | **kept, trimmed** | Counts only, no click (`MatrixChart` has no click wiring), and the title says "Year" for decade columns. The genre bar `isClickable` bullet is dropped: every label is a real genre. |
-| P2.4 Year scope keeps up | **kept, promoted to P1** | The range is lost on Back: drill down from a scoped chart, press Back, and Stats remounts unscoped. `year=lo-hi` already exists in the Movies address. Decade quick picks dropped (the slider and the address cover it). |
-| P2.5 Overview cards say untrue things | **kept, grown** | "Hours/Days/Years Watched" is still there (Watched columns were dropped in Batch F). New: with no known runtime in scope, the Runtime card shows "0 mins" instead of "—". Heading bullet folded into O P1.1. |
-| P3.1 Chart export improvements | **kept, trimmed** | A PNG with no title or scope is ambiguous once saved. "Copy image" and SVG dropped. |
-| P3.2 Fullscreen chart | **removed** | 20 genre bars fit their 420 px card; P1.1's table gives exact values without a modal. |
-| P3.3 Print / PDF | **removed** | Needs a `@media print` exception or a print route; PNG export (P3.1) covers sharing a chart. |
-| P3.4 Lazy tab panes | **removed** | Measured with `check:bundle` (0.20.0): the whole Stats route chunk is 7.8 kB gzip; splitting six tabs saves a few kB at the cost of a loading state per tab. |
-
----
-
-## P1 — worth doing next
-
-### P1.1 Charts have no readable data ✅ Done (`stats-chart-data`)
-Every chart is a `<canvas>` named by its card title (B228), so a screen reader hears "Movies by
-Language, image" and nothing else, and exact numbers need hovering one element at a time.
-`ChartBlock` is the one place to fix this for all 6 tabs (Dashboard's `MiniChartCard` could adopt
-it later).
-- A "Show data" toggle per `ChartBlock` that renders the chart's `labels × datasets` as a real
-  `<table>` (caption = chart title). The wrappers already read `ChartTitleContext`; a sibling
-  context lets each wrapper report its `ChartData` up to the block, so no tab hand-builds tables.
-  Matrix data (`{ x, y, v }`) becomes a decade × genre table.
-- The same data drives a "Download CSV" next to the PNG button (`escapeCsvField` /
-  `sanitizeCsvValue` from `csvEscape.ts`).
-- Rows of clickable charts can carry the drill-down as a button, the keyboard route Batch J P1.1
-  ("Drill-downs are mouse-only") asks for.
-
-### P1.3 Drop the Overview count-up ✅ Done (`stats-overview-honest`)
-*◐ Reduced-motion part done in 0.16.0 (`reduced-motion`). Decided 2026-12-11: remove the
-animation rather than rewrite it.*
-On every scope change the five counters reset to 0 and count up via `setInterval` every 10–20 ms:
-up to ~100 `setCounts` renders per counter, values a screen reader can catch mid-count, and every
-number restarting from 0 when the year slider moves one year.
-- Show the computed values directly (what reduced motion shows today). This deletes the
-  intervals, `prevTargetsRef`, `StatsCounters` (types/movie.ts, used only here) and the
-  StrictMode ref-gating gotcha CLAUDE.md documents for this file; the "Reduced motion" e2e test
-  for Overview becomes the normal case.
-
-### P1.4 TopNExplorer rows go nowhere, and two metrics mislead ✅ Done (`stats-explore-tab`)
-The Top 10 list shows films but clicking one does nothing, unlike every chart on the page.
-- Each row's name opens the movie's drawer in place (lazy `MovieDrawer` via `retryableLazy` +
-  `ChunkErrorBoundary`, as on the Dashboard; its drill-down tags already work there).
-- Render it as an `<ol>` (rank implied, `listitem`s), not stacked `div`s; blank Director/Genres
-  leave a stray " · " (join only the non-blank parts).
-- "Most Popular" ranks `Popularity`, which TMDB records at import time, so an old import and a
-  new one aren't comparable (Batch F replaced it with vote count for the same reason). Replace it
-  with "Most Voted" (`voteCount`).
-- "Most Recent" puts announced (future-dated) films first; rank only released ones
-  (`isReleased(movie, today)`, as the Dashboard does).
-- Values print the stored strings ("7.25 / 10", "142 mins"): format them from `movieNumbers()`
-  like the drawer (vote to 1 decimal).
-
-### P2.4 Year scope survives Back, reload and sharing ✅ Done (`stats-scope-in-address`)
-*Promoted from P2 on review 2026-12-11.*
-The Release Year Range is component state only. Drill down from a scoped chart, press Back, and
-Stats remounts with the full span; a reload or a shared `/stats?tab=ratings` link loses it too.
-- Keep it in the address as `year=lo-hi` next to `?tab=` (the same parameter and parser as the
-  Movies address, `filtersFromSearch`), written with `replace` on commit like `?tab=`, clamped to
-  the data on read (`clampRange(…, true)`, as today); a full-span range writes nothing.
-- The movie count beside the range becomes a link: "· 312 movies" → `/movies?year=1990-1999`.
-- Session restore (like the Movies filters) is optional: with Back and reload covered by the
-  address, a bare `/stats` starting unscoped is fine.
-
----
-
-## P2 — clear value, more design needed
-
-### P1.2 Scope the Stats page by the Movies filters ✅ Done (`stats-scope-in-address`)
-*Moved to P2 on review 2026-12-11; the year part is P2.4.*
-Stats can only be narrowed by release year. An "Analyse these 42 movies" button on Movies would
-open `/stats?<the same filter parameters>` (`filtersToSearch`), Stats would scope with
-`filterMovies()` and show the scope as removable chips (`buildFilterChips`), and the year slider
-would apply inside it. The address makes it a snapshot (this settles the open question).
-- Design needed: drill-downs from a scoped page must intersect, and `FilterState` can't express
-  every intersection. Scoped to `genre=Drama&genre=Horror` (any), a click on "Comedy" means
-  (Drama or Horror) and Comedy: one facet, two modes. Options: disable drill-downs on a facet the
-  scope already filters, switch that facet to "all" only when the scope has one value, or let
-  the drill-down carry a separate scope parameter.
-
-### P2.1 More Top-N metrics ✅ Done (`stats-explore-tab`)
-Five metrics today, one of them misleading (P1.4). Add only what no other tab ranks: Most Voted
-(P1.4), Lowest Rated (same `ratingPool`), Shortest Runtime. Box office, budget, profit, ROI and
-longest runtime already have Top 20/50 charts on the Box Office and Runtime tabs. A metric table
-(`{ key, label, value(m), format, pool }`) replaces the `switch` and the `DATE_METRICS` special
-case; remember the metric for the session.
-
-### P2.3 A heatmap that answers a question ✅ Done (`stats-explore-tab`)
-The Decade × Genre heatmap shows absolute counts, so recent decades (most films) dominate and the
-interesting shift ("Westerns fade, Sci-Fi rises") is hard to see. Its cells can't be clicked, and
-its title says "Year × Genre" although the columns are decades.
-- A toggle: Count / Share of decade (% of that decade's films) / Share of genre.
-- Clicking a cell drills down to genre + decade (`{ genres: [g], yearRange: [d, d + 9] }`),
-  which `DrilldownScopeProvider` already intersects with the page range. Needs `useClickHandlers`
-  in `MatrixChart` (CLAUDE.md lists it as having none) and an e2e that finds a cell by the
-  pointer cursor like the other charts.
-- Rename the card "Decade × Genre".
-
-### P2.5 Overview cards say things that aren't true ✅ Done (`stats-overview-honest`)
-- "Watch Time": "Hours / Days / Years **Watched**" assumes every catalogue film was watched.
-  The CSV is a catalogue, not a watch log (Watched columns were dropped on review 2026-12-10,
-  Batch F). Rename the card "Total runtime" and the rows "Minutes / Hours / Days / Years".
-- With no known runtime in scope (all runtimes 0/blank), Average/Longest/Shortest Runtime and
-  the totals show "0 mins": pass `null` so they read "—", like Earliest/Latest Release.
-- Metric cards aren't clickable: Longest/Shortest Runtime could open that film (P1.4's drawer),
-  Earliest/Latest Release drill down to that year.
-- The h3 → h5 heading skip is O P1.1's to fix (the whole outline at once).
-
----
-
-## P3 — nice to have / speculative
-
-### P3.1 Chart export carries its title and scope ✅ Done (`stats-chart-data`)
-The PNG holds only the canvas: saved or pasted elsewhere, nothing says what it shows. Draw the
-title and the scope ("1990–1999 · 312 movies") above the chart on the export canvas
-(`ChartBlock.handleExport` already composites onto `--export-bg`).
-
-## Open questions (Batch I1)
-- ~~P1.2: should a Movies-scoped Stats view follow later changes to the Movies filters, or is it a
-  snapshot?~~ Settled 2026-12-11: a snapshot, carried in the address.
-- ~~P2.5: rename "Watch Time", or add a real Watched column?~~ Settled 2026-12-11: rename (no
-  Watched columns, Batch F).
-- ~~P3.3: allow one `@media print` exception, or build a print route?~~ Moot: P3.3 removed.
-- ~~P1.3: rewrite the count-up or drop it?~~ Settled 2026-12-11: drop it.
-- ~~P1.2: which drill-down rule for a facet the scope already filters (see P1.2)?~~ Settled 2026-12-11
-  in `stats-scope-in-address`: add in "all" mode or narrow to the clicked value where that is exact;
-  otherwise stay on Stats and explain in an alert.
-
----
----
-
-# IDEAS — Batch I2 · People / Ratings / Runtime / BoxOffice tabs
-
-Scope: `BUG_BACKLOG.md` §6 Batch I2. Rows 39 (`StatsTabs/PeopleTab.tsx`), 40 (`RatingsTab.tsx`),
-41 (`RuntimeTab.tsx`), 42 (`BoxOfficeTab.tsx`); 511 lines. All are CR/SR/Fix ☑ (B136–B138 +
-B6/B13/B18, `fix-stats-tabs-review`). Explored 2026-12-03; nothing implemented.
-**(verify)** = from reading the code, not checked against the real CSV.
-
-Already logged elsewhere (not repeated): chart data tables / CSV / text alternative (Batch I1
-P1.1), Movies-filter scope (I1 P1.2) and period compare (I1 P2.2, removed on review 2026-12-11), actor / country / company facets
-(G P2.2), a URL per movie (H P2.4).
-
-```
- People   Top15 actors (✗click) · Top15 directors ✓ · Best-rated directors ✓ (2+ films)
-          Best-rated actors (✗click) · Company doughnut (✗click)
- Ratings  Vote buckets ✓ · Language radar (✗click) · Avg by year ✓ · Avg by genre ✓ (no min n)
-          Count × Avg scatter (linear x, ✗click)
- Runtime  Country polar (✗) · Genre polar ✓ · Avg vote by length ✓ · Avg runtime by decade ✓
-  & Geo   Top 50 longest (✗click)              ✗ no runtime distribution chart at all
- BoxOff.  Top20 gross / budget / profit / ROI (all ✗click) · Avg revenue by genre ✓
-          ✗ no flops, no budget-vs-revenue, no coverage note, nominal dollars only
-```
-
----
-
-## P1 — worth doing next
-
-### P1.1 Say how much data a chart stands on
-Every tab silently drops unknowns (vote 0, runtime ≤ 0, revenue/budget ≤ 0), which is right,
-but nothing tells the reader. Box office is the extreme case: TMDB has no revenue for many
-films, so "Average revenue by Genre" may describe a small, blockbuster-heavy subset (verify the
-share on the real CSV).
-- A one-line footnote in `ChartBlock` (`coverage={{ known, total, what: 'revenue' }}`):
-  "Based on 312 of 1,989 movies with known revenue". Every chart's compute already knows both
-  numbers.
-- Average charts show the sample size per bar in the tooltip ("7.8 avg · 12 films").
-
-### P1.2 Rankings by average reward small samples
-"Highest Rated Directors/Actors" needs only 2 rated films (`MIN_FILMS = 2`), and "Average Vote by
-Genre" and the language radar need 1. A 2-film director at 8.4 beats a 15-film director at 8.1.
-- Rank by a **Bayesian (weighted) average**:
-  `(n / (n + m)) · avg + (m / (n + m)) · C`, with `C` = the scope's overall mean and `m` = a
-  prior weight (e.g. 3). This is the IMDb Top-250 formula. Small groups get pulled toward the
-  mean, big groups barely move. Show the raw average + n in the tooltip.
-- One helper `weightedRanking(averagesBy(...), m)` in `statsHelpers.ts`, unit-tested, used by
-  all average-rankings (people, genre, language). Keep a "raw average" toggle for transparency.
-
-### P1.3 Charts of individual films should open the film
-Top 50 Longest, Top 20 Gross / Budget / Profit / ROI and the vote scatter are lists of
-**movies**, but clicking a bar or point does nothing. They are the most natural "who is that?"
-clicks on the page. Open the movie's drawer (lazy `MovieDrawer`), or `/movies?movie=<id>` once Batch H
-P2.4 exists. The datasets need the `Movie ID` alongside each label (the scatter already keeps
-`pointLabels` in parallel, so the same pattern works).
-
-### P1.4 The scatter can't show what it's for (verify)
-"Vote Count vs Vote Average (outlier check)": vote counts span roughly 1 to tens of thousands,
-so on a linear x-axis almost every point is crushed against the left edge. Use a
-**logarithmic x-axis** (needs `LogarithmicScale` registered in `main.tsx`), shade the
-`< MIN_VOTES_FOR_RATING` zone as "too few votes to trust" (the same rule `ratingPool` uses), and
-make points clickable (P1.3).
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 Box office in today's money, and the missing charts
-- **Inflation adjustment**: a static US CPI table by year (a small JSON, about 100 numbers,
-  updated yearly by hand) and a "Nominal / Adjusted to 2026 $" toggle on the tab. Without it,
-  "highest grossing" and "average revenue by genre" mostly mean "most recent". Label the
-  adjusted values clearly and say they use US CPI.
-- **Biggest flops** (lowest profit / ROI < 1, with a minimum budget). `topProfitData` already
-  colours negatives with `CHART_NEGATIVE`, but a top-20-by-profit list will almost never contain
-  one.
-- **Budget vs revenue scatter** (log–log) with a break-even line (revenue = budget) and a 2.5×
-  "rule of thumb" line. It shows hits, flops and outliers in one picture.
-- **Data sanity**: TMDB has known junk values (budget `1`, `100` meaning millions). Flag
-  `budget < 1000` or revenue / budget ratios above ~500× as "suspect" and leave them out of the
-  ROI ranking (the `MIN_BUDGET_FOR_ROI` 100K floor already hides some).
-
-### P2.2 Medians beside means
-Averages of revenue (and to a lesser degree runtime) are dominated by a few extreme films. Offer
-mean / median (`medianBy` next to `averagesBy`) on Avg Revenue by Genre and Avg Runtime by
-Decade, or draw both (bar = median, dot = mean).
-
-### P2.3 Re-cut the "Runtime & Geography" tab
-- It mixes two unrelated topics. Country and genre live there because there was room. Split:
-  **Runtime** (distribution, by decade, by length vs rating, longest films) and
-  **Geography & Studios** (country, language, company), moving the company doughnut out of
-  People and the language radar out of Ratings.
-- There's **no runtime distribution chart** at all (how many films are 90–120 min?). Add a
-  histogram from `RUNTIME_BUCKETS` with count bars, clickable like the vote distribution.
-- Move `RUNTIME_BUCKETS` to `chartBuckets.ts` next to `VOTE_BUCKETS`/`RATING_BUCKETS`, so e2e
-  drill-down tests can import it (the CLAUDE.md bucket-consistency rule).
-- Genre distribution appears 3–4 times (Dashboard doughnut, Explore bar, Runtime polar). Keep
-  one per page.
-
-### P2.4 Chart forms that read correctly
-- **Polar area** charts (country, genre) encode value as radius, so a slice with twice the
-  count looks about 4× bigger by area, and close values are hard to compare. Prefer sorted
-  horizontal bars (clickable, labels readable).
-- **Radar** for language averages implies a cyclic order between unrelated languages, and the
-  shape changes with the arbitrary spoke order. A sorted bar chart with n per bar is clearer.
-- Both are worth a "dataviz" pass before changing (keep the chart types registered in
-  `main.tsx` in sync if a type stops being used: unregistering shrinks `vendor-charts`).
-
-### P2.5 People: deeper than counts
-- **Lead roles only** toggle: `Actors/Actresses` is in billing order, so "top 3 billed" gives a
-  very different (more meaningful) actor ranking than every cast credit (verify how many names
-  the CSV keeps per film).
-- **Collaborations**: most frequent director–actor and actor–actor pairs ("Scorsese × De Niro:
-  9 films"), each clickable to the shared films.
-- **Career view**: pick a person → their films on a year axis with ratings (a small
-  scatter/timeline), plus first/last film, average and best.
-- Actor bars can become clickable: the actor facet exists since Batch G P2.2 (✅ `movies-filter-facets`);
-  `PeopleTab` drills down only for directors so far.
-
----
-
-## P3 — nice to have / speculative
-
-### P3.1 Pure per-tab models with unit tests
-Each tab computes 5–6 datasets inline in `useMemo`. Pull them into pure functions
-(`computePeopleStats(movies)`, …) returning labels + values + ids + coverage, and unit-test the
-"unknowns skipped / null not 0 / drill-down matches count" rules there instead of only in e2e
-canvas tests. Same direction as Batch G P1.2 (`filterMovies`, ✅ done) and Batch F P2.3
-(`computeDashboard`).
-
-### P3.2 Rolling averages on yearly lines
-"Average Vote by Year" swings wildly in years with 1–2 films. Offer a 5-year rolling average
-(drawn over the raw line), with the per-year n in the tooltip.
-
-### P3.3 Rating vs popularity quadrant
-Vote average vs popularity (or vote count), split into four quadrants: "acclaimed & popular",
-"hidden gems", "crowd-pleasers", "skip". The hidden gems quadrant (high rating, few votes but
-above the trust floor) doubles as a recommendation list (Batch F P3.2).
-
-### P3.4 Decade comparison small multiples
-One small chart per decade (rating distribution or genre mix) side by side, same axes. It shows
-change over time more clearly than one crowded chart, and would have paired with I1 P2.2's period compare (removed on review 2026-12-11).
-
-## Open questions (Batch I2)
-- P1.2: switch rankings to the Bayesian average by default, or keep raw averages with a toggle?
-- P2.1: is a hand-maintained US CPI table acceptable (no network, updated yearly)?
-- P2.3: split "Runtime & Geography" into two tabs (seven tabs total), or fold Geography into
-  Overview?
-
----
----
-
-# IDEAS — Batch J · Chart wrappers
-
-Scope: `BUG_BACKLOG.md` §6 Batch J. Rows 44–51 (`Charts/BarChart`, `HorizontalBarChart`,
-`LineChart`, `DoughnutChart`, `PolarAreaChart`, `RadarChart`, `MatrixChart`, `ScatterChart`) plus
-their shared `chartHelpers.ts`; 541 lines. All are CR/SR/Fix ☑ (B139–B142 + B13/B26,
-`fix-chart-wrappers-review`). Explored 2026-12-03; nothing implemented. **(verify)** = from
-reading the code.
-
-Already logged elsewhere (not repeated): chart data table / text alternative / CSV (Batch I1
-P1.1), log axis + clickable scatter (I2 P1.3–P1.4), polar/radar → bars (I2 P2.4), reduced motion, chart animations included (D P2.4).
-
-```
-            chartHelpers: useClickHandlers (useLatest) · NOT_CLICKABLE · formatNumber
-                 │
-   ┌──────┬──────┼───────┬─────────┬──────────┬────────┬──────────┐
-   Bar   HBar   Line  Doughnut   PolarArea   Radar   Matrix    Scatter
-   ✓clk  ✓clk   ✓clk   ✓clk       ✓clk       ✗clk    ✗clk      ✗clk
-   each: responsive + maintainAspectRatio + legend{Segoe UI} + chartInk grid/tick — 8 copies
-   input: mouse only (cursor = the only "clickable" hint) · no keyboard · touch = tap-to-navigate
-```
-
----
-
-## P1 — worth doing next
-
-### P1.1 Drill-downs are mouse-only — Stats part ✅ Done (`stats-chart-data`: table row buttons); Dashboard mini charts still open
-Every chart drill-down is a canvas click. Keyboard users can't reach a single one, and nothing
-announces what is focused. It is the largest accessibility gap left on Dashboard and Stats.
-- Make clickable charts focusable (`tabIndex=0`, `role="application"` or `group` with a label).
-  ←/→ (↑/↓ for horizontal bars) move an active index, set via
-  `chart.setActiveElements()` + `chart.tooltip.setActiveElements()` so the tooltip shows, and a
-  polite live region reads "Drama, 412 movies, 3 of 8". Enter/Space call `onElementClick`
-  through the same `isClickable` check (skip non-clickable elements while moving).
-- Lives once in `chartHelpers` (`useChartKeyboard(chartRef, latest)`), so all five clickable
-  wrappers get it. Pairs with I1 P1.1's table, which can also carry drill-down buttons.
-
-### P1.2 On touch, a tap navigates before you can read the tooltip (verify)
-Chart.js fires `onClick` on tap, and the tooltip appears on the same tap, so on a phone the user
-is sent to `/movies` without ever seeing the value. And with no hover cursor, nothing hints that
-the chart is clickable at all.
-- Two-step on touch: the first tap on an element shows its tooltip (active), a second tap on the
-  same element drills down; a tap elsewhere clears. Detect via `evt.native.pointerType`
-  (`PointerEvent`) inside `clickHandlers`.
-- A small "Tap a bar to see those movies" / "Click …" caption in `ChartBlock` when the chart is
-  clickable, since the cursor is the only hint today (and e2e relies on it, so keep it).
-
-### P1.3 The heatmap has no colour key and hides zeros (verify)
-`MatrixChart` maps counts to alpha 0.1–0.95 of one colour, with no legend, so a reader can't tell
-what a shade means. A zero cell (alpha 0.1) looks like a low one, and on the light theme the
-lowest shades may be near-invisible.
-- Draw the count inside each cell when cells are big enough (the matrix is ≤ ~15 × 10), via a
-  tiny inline plugin (no `chartjs-plugin-datalabels` dependency), with ink chosen for contrast
-  against the cell. Show zeros as an empty cell with a hairline border.
-- A gradient key under the chart ("0 … 120 movies").
-- A perceptual sequential ramp (two-hue, light → dark) instead of alpha over the page
-  background, so the shade doesn't depend on the theme behind it. The dataviz skill has a
-  validator for this.
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 One base options builder
-All 8 wrappers repeat `responsive`, `maintainAspectRatio: false`, the legend block
-(`font.family: 'Segoe UI'`, size, padding) and `chartInk` grid/tick colours. Changing the legend
-font means 6 edits.
-- `baseOptions(isDark, { legend, scales })` in `chartHelpers`, or set theme-independent pieces
-  once on `ChartJS.defaults` in `main.tsx` (font family, legend padding, animation).
-- `'Segoe UI'` is Windows-only and applies only to legends. Ticks and tooltips use Chart.js's
-  default font, so text in one chart can mix two fonts (verify). Use the app's own font stack
-  via `ChartJS.defaults.font.family`, read once from the CSS (`getComputedStyle(body).fontFamily`).
-
-### P2.2 Tooltips that answer the question
-- **Doughnut / polar**: add the share, "Drama: 412 (21%)". Percentages are what a part-of-whole
-  chart is for, and the legend hides values entirely.
-- **Bars of averages**: show n ("7.8 avg · 12 films", I2 P1.1). The wrapper needs an optional
-  `meta[]` per element or a `tooltipExtra(index)` callback, read through `useLatest` like
-  `formatValue`.
-- **One formatter prop for every wrapper**. Only `HorizontalBarChart` takes `formatValue` today,
-  so a revenue value in a `BarChart` would show raw.
-
-### P2.3 Horizontal bars size themselves
-`HorizontalBarChart` takes a fixed `height`. "Top 50 Longest Films" at 500 px gives each bar
-about 10 px with crowded labels (verify), and long movie names squeeze the plot area.
-- Height from the item count (`max(min, n × 22 px)`) unless one is passed.
-- Truncate y-axis labels to ~24 chars with "…" in the tick callback; the full name stays in the
-  tooltip.
-
-### P2.4 Deterministic chart tests
-E2E finds chart elements by scanning the canvas for the pointer cursor (`findPointer`,
-`pointerRuns`, `clickVerticalBar`), which is slow and couples tests to pixel layout.
-- Expose element centres through a dev/test-only hook: each wrapper registers its chart instance
-  in a `window.__charts` map keyed by title (behind `import.meta.env.MODE !== 'production'` so
-  it's tree-shaken out). Tests then read `getDatasetMeta(0).data[i]` positions and click there
-  exactly. Keep the cursor checks for one smoke test that verifies cursor = click.
-- Unit-test option builders (pure, after P2.1): legend hidden for one series, formatter
-  applied, `isClickable` honoured.
-
----
-
-## P3 — nice to have / speculative
-
-### P3.1 Show the selection after a drill-down
-When the user comes back from a drill-down (Back), highlight the element they clicked (a
-stronger border or the others dimmed) so they keep their place in the chart. The active index can
-ride in `location.state`.
-
-### P3.2 Move the matrix plugin off the landing chunk
-`chartjs-chart-matrix` is in the `vendor-charts` group, which the Dashboard loads, but only the
-Stats Explore tab uses it. `MatrixChart` already registers itself at import. Dropping the
-package from the group regex lets Rolldown place it with Explore. Measure with `check:bundle`
-first; it may be only a few kB.
-
-### P3.3 Annotation support
-Reference lines and bands: average line on bar charts, the break-even line (I2 P2.1), the "too
-few votes" zone (I2 P1.4), and today's date on release timelines. A tiny in-house plugin
-(`afterDatasetsDraw`) covers lines and bands without `chartjs-plugin-annotation`.
-
-### P3.4 Sparkline wrapper
-A minimal line wrapper (no axes, no legend, no tooltip by default) for stat cards: "Total
-movies" with a small per-year trend, or the Dashboard cards with their last-10-years line. It
-reuses `LineChart` options with everything turned off.
-
-### P3.5 Pattern fills for colour-blind readers
-An optional pattern per palette slot (stripes, dots) on doughnut/polar slices and multi-series
-bars, toggled in settings. A canvas `CanvasPattern` per colour is cheap to build once per theme.
-
-## Open questions (Batch J)
-- P1.2: two-tap on touch, or a "View movies" button in a bottom sheet after one tap?
-- P2.4: is a dev-only `window.__charts` registry acceptable in the codebase?
-
----
----
-
 # IDEAS — Batch K · Remaining utils + types
 
 Scope: `BUG_BACKLOG.md` §6 Batch K. Rows 53 (`utils/statsHelpers.ts`), 56 (`chartTheme.ts`),
@@ -466,8 +8,8 @@ were open at review time, `fix-utils-types-review`). Explored 2026-12-03; nothin
 `Language` code is in `LANGUAGE_MAP`, and no name collides with `Other`/`Unknown`/`constructor`.
 
 Already logged elsewhere (not repeated): parsed-numbers layer `movieNumbers()` (Batch E P2.2, ✅ `movie-numbers-layer`),
-Bayesian rankings + medians (I2 P1.2, P2.2), single theme-token source (D P2.3), unknowns-last
-comparator (H P1.2), CPI table (I2 P2.1).
+rating-ranking rule + median revenue (I2 P1.2, P2.2), single theme-token source (D P2.3), unknowns-last
+comparator (H P1.2). The CPI table (I2 P2.1) was dropped on review 2026-12-11.
 
 ```
  statsHelpers.ts (208 lines, a grab-bag)
@@ -526,7 +68,7 @@ Six unrelated concerns in one file, and bucket logic is split between `statsHelp
 (functions) and `chartBuckets.ts` (definitions). Proposed layout, re-exported from
 `statsHelpers.ts` at first so no call site changes:
 - `aggregate.ts` (split/group/average/top-N, Map-based per P1.3),
-- `buckets.ts` (merge `chartBuckets.ts` + bucket functions + `RUNTIME_BUCKETS` from I2 P2.3),
+- `buckets.ts` (merge `chartBuckets.ts` + bucket functions ; `RUNTIME_BUCKETS` already lives in `chartBuckets.ts`),
 - `votes.ts` (`parseVote`, `ratingPool`, the vote constants),
 - `money.ts` (`parseRevenue`, `formatRevenue`, single-movie `formatMoneyOrUnknown`),
 - `chartData.ts` (`makeDoughnut`/`makePolar` + P1.1's colours). That keeps chart.js types out of
@@ -4629,7 +4171,7 @@ rider on another change.
 Scope: `BUG_BACKLOG.md` §6 Batch H. Rows 26 (`AddMovieModal.tsx`), 27 (`MovieDrawer.tsx`), 28
 (`MovieTable.tsx`), 29 (`MovieCardGrid.tsx`), 52 (`utils/exportCsv.ts`); 859 lines. All are
 CR/SR/Fix ☑ (B124–B130 + B14/B17/B19/B21/B24/B30/B31/B37, `fix-movies-views-review`). Explored
-2026-12-03, reviewed 2026-12-10 (table below; four changes proposed, nothing implemented). Idea numbers are unchanged
+2026-12-03, reviewed 2026-12-10 (table below); four changes implemented and archived 2026-12-11 (0.20.0). Idea numbers are unchanged
 from the first pass (other sections point at them), so the gaps are the removed ideas.
 **(verify)** = from reading the code.
 
@@ -4789,6 +4331,583 @@ The Dashboard drawer keeps its own state (settled 2026-12-10).
 - ~~P2.4: does the Dashboard drawer move to `/movies?movie=<id>`, or stay a Dashboard-local drawer?~~
   Settled 2026-12-10 in `movie-drawer-navigation`: it stays local (its movies aren't a list on
   screen, and the landing route stays free of Movies-page code); its fields still drill down.
+
+---
+---
+
+# IDEAS — Batch I1 · Stats page, TopNExplorer, ChartBlock, Overview/Explore tabs
+
+Scope: `BUG_BACKLOG.md` §6 Batch I1. Rows 25 (`pages/Stats.tsx`), 36 (`TopNExplorer.tsx`),
+37 (`StatsTabs/ChartBlock.tsx`), 38 (`StatsTabs/OverviewTab.tsx`), 43 (`StatsTabs/ExploreTab.tsx`);
+708 lines. All are CR/SR/Fix ☑ (B131–B135 + B4/B13/B24/B25/B34, `fix-stats-review`). Explored
+2026-12-03, reviewed 2026-12-11 (table below); four changes implemented and archived 2026-12-11 (0.21.0). **(verify)** = from reading
+the code. Idea numbers are kept from the first pass (other sections point at them), so the gaps
+are the removed ideas, and two ideas sit under a new priority with their old number.
+
+Already logged elsewhere (not repeated): filters in the Movies address (Batch E P2.1, ✅
+`filters-in-url`), future release dates (F P1.2), hardcoded accent hex on the light theme
+(F P1.1, D P2.3), Movies drawer browsing (H P2.3, ✅ `movie-drawer-navigation`), the page heading
+outline (O P1.1: `PageTitle` h1, `ChartBlock` titles one level below their section).
+
+```
+ Stats ── PageTitle (h3) ── Release Year Range (not in the URL: lost on reload and on Back)
+   │                            └─ scopedMovies ─▶ every tab · DrilldownScopeProvider(yearRange)
+   └─ Tabs ?tab= ─┬─ Overview  4 MetricGroupCards (count-up from 0) · Language bar · Year line
+                  ├─ People / Ratings / Runtime / BoxOffice   (Batch I2)
+                  └─ Explore   Genre bar (top 20) · Decade×Genre heatmap (no click) · TopNExplorer
+   ChartBlock = card + h5 title + PNG download; canvas is role="img" named by the title (B228)
+```
+
+## Review 2026-12-11: which Batch I1 ideas stay
+
+Checked against the code as of 0.20.0 (`Stats.tsx`, `TopNExplorer.tsx`, `ChartBlock.tsx`,
+`OverviewTab.tsx`, `ExploreTab.tsx`, `DrilldownContext.tsx`, `MatrixChart.tsx`). Same frame as
+the Batch D–H reviews: one user, server on the same machine, a TMDB-sourced catalogue of ~2k rows.
+
+**Proposed 2026-12-11** as four OpenSpec changes; all four implemented, tested and **archived 2026-12-11**. `stats-scope-in-address` and `stats-chart-data` are
+independent; `stats-overview-honest` follows `stats-explore-tab` (the Stats drawer host):
+
+| Change | Ideas |
+|---|---|
+| `stats-scope-in-address` | P2.4, P1.2 (drill-down rule settled: an inexpressible click shows an alert) |
+| `stats-explore-tab` | P1.4, P2.1, P2.3 |
+| `stats-overview-honest` | P1.3, P2.5 (heading part stays with O P1.1) |
+| `stats-chart-data` | P1.1 (with Batch J P1.1's keyboard drill-down, Stats part), P3.1 |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Charts have no text alternative | **kept, trimmed** | Done since: every canvas is `role="img"` named by its card title (B228). Still open: exact values need hovering one element at a time, and a screen reader hears only the title. The data table (and its CSV) stays. |
+| P1.2 Scope Stats by the Movies filters | **kept, moved to P2** | Much easier now: the address format (`filtersFromSearch`) and the pure `filterMovies()` exist. But a same-facet drill-down can't be expressed (below), so it needs design; the year part is split out as P2.4. |
+| P1.3 Overview count-up | **kept, decided: drop it** | Decided 2026-12-11: remove the count-up, not rewrite it. It restarts from 0 on every scope change (~500 renders), a screen reader can hear a mid-count value, and the Dashboard has none. Reduced-motion part already done (0.16.0). |
+| P1.4 Top-N rows go nowhere | **kept, grown** | Still `div`s with no action and a stray " · ". New: "Most Popular" ranks import-time popularity, which Batch F ruled not comparable; "Most Recent" puts future-dated films first; values print raw strings ("7.25 / 10"). |
+| P2.1 More Top-N metrics | **kept, trimmed** | Box office, budget, profit, ROI (Top 20) and longest runtime (Top 50) already have charts on other tabs; only the metrics no tab ranks stay. No N select. |
+| P2.2 Compare two periods | **removed** | Decided 2026-12-11: touches all 6 tabs, every chart and every drill-down. With the range in the address (P2.4), two scoped Stats views can be opened side by side. |
+| P2.3 Heatmap that answers a question | **kept, trimmed** | Counts only, no click (`MatrixChart` has no click wiring), and the title says "Year" for decade columns. The genre bar `isClickable` bullet is dropped: every label is a real genre. |
+| P2.4 Year scope keeps up | **kept, promoted to P1** | The range is lost on Back: drill down from a scoped chart, press Back, and Stats remounts unscoped. `year=lo-hi` already exists in the Movies address. Decade quick picks dropped (the slider and the address cover it). |
+| P2.5 Overview cards say untrue things | **kept, grown** | "Hours/Days/Years Watched" is still there (Watched columns were dropped in Batch F). New: with no known runtime in scope, the Runtime card shows "0 mins" instead of "—". Heading bullet folded into O P1.1. |
+| P3.1 Chart export improvements | **kept, trimmed** | A PNG with no title or scope is ambiguous once saved. "Copy image" and SVG dropped. |
+| P3.2 Fullscreen chart | **removed** | 20 genre bars fit their 420 px card; P1.1's table gives exact values without a modal. |
+| P3.3 Print / PDF | **removed** | Needs a `@media print` exception or a print route; PNG export (P3.1) covers sharing a chart. |
+| P3.4 Lazy tab panes | **removed** | Measured with `check:bundle` (0.20.0): the whole Stats route chunk is 7.8 kB gzip; splitting six tabs saves a few kB at the cost of a loading state per tab. |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 Charts have no readable data ✅ Done (`stats-chart-data`)
+Every chart is a `<canvas>` named by its card title (B228), so a screen reader hears "Movies by
+Language, image" and nothing else, and exact numbers need hovering one element at a time.
+`ChartBlock` is the one place to fix this for all 6 tabs (Dashboard's `MiniChartCard` could adopt
+it later).
+- A "Show data" toggle per `ChartBlock` that renders the chart's `labels × datasets` as a real
+  `<table>` (caption = chart title). The wrappers already read `ChartTitleContext`; a sibling
+  context lets each wrapper report its `ChartData` up to the block, so no tab hand-builds tables.
+  Matrix data (`{ x, y, v }`) becomes a decade × genre table.
+- The same data drives a "Download CSV" next to the PNG button (`escapeCsvField` /
+  `sanitizeCsvValue` from `csvEscape.ts`).
+- Rows of clickable charts can carry the drill-down as a button, the keyboard route Batch J P1.1
+  ("Drill-downs are mouse-only") asks for.
+
+### P1.3 Drop the Overview count-up ✅ Done (`stats-overview-honest`)
+*◐ Reduced-motion part done in 0.16.0 (`reduced-motion`). Decided 2026-12-11: remove the
+animation rather than rewrite it.*
+On every scope change the five counters reset to 0 and count up via `setInterval` every 10–20 ms:
+up to ~100 `setCounts` renders per counter, values a screen reader can catch mid-count, and every
+number restarting from 0 when the year slider moves one year.
+- Show the computed values directly (what reduced motion shows today). This deletes the
+  intervals, `prevTargetsRef`, `StatsCounters` (types/movie.ts, used only here) and the
+  StrictMode ref-gating gotcha CLAUDE.md documents for this file; the "Reduced motion" e2e test
+  for Overview becomes the normal case.
+
+### P1.4 TopNExplorer rows go nowhere, and two metrics mislead ✅ Done (`stats-explore-tab`)
+The Top 10 list shows films but clicking one does nothing, unlike every chart on the page.
+- Each row's name opens the movie's drawer in place (lazy `MovieDrawer` via `retryableLazy` +
+  `ChunkErrorBoundary`, as on the Dashboard; its drill-down tags already work there).
+- Render it as an `<ol>` (rank implied, `listitem`s), not stacked `div`s; blank Director/Genres
+  leave a stray " · " (join only the non-blank parts).
+- "Most Popular" ranks `Popularity`, which TMDB records at import time, so an old import and a
+  new one aren't comparable (Batch F replaced it with vote count for the same reason). Replace it
+  with "Most Voted" (`voteCount`).
+- "Most Recent" puts announced (future-dated) films first; rank only released ones
+  (`isReleased(movie, today)`, as the Dashboard does).
+- Values print the stored strings ("7.25 / 10", "142 mins"): format them from `movieNumbers()`
+  like the drawer (vote to 1 decimal).
+
+### P2.4 Year scope survives Back, reload and sharing ✅ Done (`stats-scope-in-address`)
+*Promoted from P2 on review 2026-12-11.*
+The Release Year Range is component state only. Drill down from a scoped chart, press Back, and
+Stats remounts with the full span; a reload or a shared `/stats?tab=ratings` link loses it too.
+- Keep it in the address as `year=lo-hi` next to `?tab=` (the same parameter and parser as the
+  Movies address, `filtersFromSearch`), written with `replace` on commit like `?tab=`, clamped to
+  the data on read (`clampRange(…, true)`, as today); a full-span range writes nothing.
+- The movie count beside the range becomes a link: "· 312 movies" → `/movies?year=1990-1999`.
+- Session restore (like the Movies filters) is optional: with Back and reload covered by the
+  address, a bare `/stats` starting unscoped is fine.
+
+---
+
+## P2 — clear value, more design needed
+
+### P1.2 Scope the Stats page by the Movies filters ✅ Done (`stats-scope-in-address`)
+*Moved to P2 on review 2026-12-11; the year part is P2.4.*
+Stats can only be narrowed by release year. An "Analyse these 42 movies" button on Movies would
+open `/stats?<the same filter parameters>` (`filtersToSearch`), Stats would scope with
+`filterMovies()` and show the scope as removable chips (`buildFilterChips`), and the year slider
+would apply inside it. The address makes it a snapshot (this settles the open question).
+- Design needed: drill-downs from a scoped page must intersect, and `FilterState` can't express
+  every intersection. Scoped to `genre=Drama&genre=Horror` (any), a click on "Comedy" means
+  (Drama or Horror) and Comedy: one facet, two modes. Options: disable drill-downs on a facet the
+  scope already filters, switch that facet to "all" only when the scope has one value, or let
+  the drill-down carry a separate scope parameter.
+
+### P2.1 More Top-N metrics ✅ Done (`stats-explore-tab`)
+Five metrics today, one of them misleading (P1.4). Add only what no other tab ranks: Most Voted
+(P1.4), Lowest Rated (same `ratingPool`), Shortest Runtime. Box office, budget, profit, ROI and
+longest runtime already have Top 20/50 charts on the Box Office and Runtime tabs. A metric table
+(`{ key, label, value(m), format, pool }`) replaces the `switch` and the `DATE_METRICS` special
+case; remember the metric for the session.
+
+### P2.3 A heatmap that answers a question ✅ Done (`stats-explore-tab`)
+The Decade × Genre heatmap shows absolute counts, so recent decades (most films) dominate and the
+interesting shift ("Westerns fade, Sci-Fi rises") is hard to see. Its cells can't be clicked, and
+its title says "Year × Genre" although the columns are decades.
+- A toggle: Count / Share of decade (% of that decade's films) / Share of genre.
+- Clicking a cell drills down to genre + decade (`{ genres: [g], yearRange: [d, d + 9] }`),
+  which `DrilldownScopeProvider` already intersects with the page range. Needs `useClickHandlers`
+  in `MatrixChart` (CLAUDE.md lists it as having none) and an e2e that finds a cell by the
+  pointer cursor like the other charts.
+- Rename the card "Decade × Genre".
+
+### P2.5 Overview cards say things that aren't true ✅ Done (`stats-overview-honest`)
+- "Watch Time": "Hours / Days / Years **Watched**" assumes every catalogue film was watched.
+  The CSV is a catalogue, not a watch log (Watched columns were dropped on review 2026-12-10,
+  Batch F). Rename the card "Total runtime" and the rows "Minutes / Hours / Days / Years".
+- With no known runtime in scope (all runtimes 0/blank), Average/Longest/Shortest Runtime and
+  the totals show "0 mins": pass `null` so they read "—", like Earliest/Latest Release.
+- Metric cards aren't clickable: Longest/Shortest Runtime could open that film (P1.4's drawer),
+  Earliest/Latest Release drill down to that year.
+- The h3 → h5 heading skip is O P1.1's to fix (the whole outline at once).
+
+---
+
+## P3 — nice to have / speculative
+
+### P3.1 Chart export carries its title and scope ✅ Done (`stats-chart-data`)
+The PNG holds only the canvas: saved or pasted elsewhere, nothing says what it shows. Draw the
+title and the scope ("1990–1999 · 312 movies") above the chart on the export canvas
+(`ChartBlock.handleExport` already composites onto `--export-bg`).
+
+## Open questions (Batch I1)
+- ~~P1.2: should a Movies-scoped Stats view follow later changes to the Movies filters, or is it a
+  snapshot?~~ Settled 2026-12-11: a snapshot, carried in the address.
+- ~~P2.5: rename "Watch Time", or add a real Watched column?~~ Settled 2026-12-11: rename (no
+  Watched columns, Batch F).
+- ~~P3.3: allow one `@media print` exception, or build a print route?~~ Moot: P3.3 removed.
+- ~~P1.3: rewrite the count-up or drop it?~~ Settled 2026-12-11: drop it.
+- ~~P1.2: which drill-down rule for a facet the scope already filters (see P1.2)?~~ Settled 2026-12-11
+  in `stats-scope-in-address`: add in "all" mode or narrow to the clicked value where that is exact;
+  otherwise stay on Stats and explain in an alert.
+
+---
+---
+
+# IDEAS — Batch I2 · People / Ratings / Runtime / BoxOffice tabs
+
+Scope: `BUG_BACKLOG.md` §6 Batch I2. Rows 39 (`StatsTabs/PeopleTab.tsx`), 40 (`RatingsTab.tsx`),
+41 (`RuntimeTab.tsx`), 42 (`BoxOfficeTab.tsx`); 498 lines. All are CR/SR/Fix ☑ (B136–B138 +
+B6/B13/B18, `fix-stats-tabs-review`). Explored 2026-12-03, reviewed 2026-12-11 (table below);
+three changes implemented, tested and archived 2026-12-11 (0.22.0–0.22.1). Idea numbers are kept from the first pass (Batches J and K point at them),
+so the gaps are the removed ideas.
+
+Already logged elsewhere (not repeated): chart data tables / CSV / text alternative (Batch I1
+P1.1, ✅ `stats-chart-data`), the Stats scope (I1 P1.2/P2.4, ✅ `stats-scope-in-address`), actor /
+country / company facets (G P2.2, ✅ `movies-filter-facets`), a URL per movie (H P2.4, ✅
+`movie-drawer-navigation`), the Stats drawer host `useOpenMovie()` (✅ `stats-explore-tab`).
+
+```
+ People   Top15 actors (✗click) · Top15 directors ✓ · Best-rated directors ✓ (2+ rated films)
+          Best-rated actors (✗click) · Company doughnut (✗click)
+ Ratings  Vote buckets ✓ · Language radar (✗click) · Avg by year ✓ · Avg by genre ✓ (no min n)
+          Count × Avg scatter (linear x, ✗click)
+ Runtime  Country polar (✗click) · Genre polar ✓ · Avg vote by length ✓ · Avg runtime by decade ✓
+  & Geo   Top 50 longest (✗click)              ✗ no runtime distribution chart at all
+ BoxOff.  Top20 gross / budget / profit / ROI (all ✗click) · Avg revenue by genre ✓
+          ✗ no flops, no budget-vs-revenue, no coverage note
+```
+
+## Review 2026-12-11: which Batch I2 ideas stay
+
+Checked against the code as of 0.21.0 (the four tab files, `statsMovie.ts`, `chartBuckets.ts`,
+`statsHelpers.ts`, `main.tsx`) and against the real CSV (1,989 rows). Same frame as the Batch
+D–I1 reviews: one user, server on the same machine, a TMDB-sourced catalogue of ~2k rows with a
+large Hindi/Kannada/Telugu share.
+
+**Proposed 2026-12-11** as three OpenSpec changes; all three implemented, tested and **archived 2026-12-11**, applied in this order (each builds on the one before):
+
+| Change | Ideas |
+|---|---|
+| `stats-honest-averages` | P1.1, P1.2, P3.1 (figure modules for all four tabs; category minimum settled: 5 films, dropped when fewer than 3 categories qualify) |
+| `stats-film-clicks` | P1.3 (film charts, actors, company), P1.4 |
+| `stats-tabs-regroup` | P2.1, P2.2, P2.3, P2.4, P2.5, P1.3's language and country clicks (pairs settled: a chart, not a Top 10 metric) |
+
+What the real catalogue says:
+
+| Fact | Value | Bears on |
+|---|---|---|
+| Rows with known revenue / budget / both | 919 (46%) / 931 / 854 | P1.1 |
+| Rated rows (vote > 0) / of those with < 50 votes | 1,685 / 629 (37%, average 5.93 vs 6.78 at ≥ 50) | P1.2 |
+| #1 "Highest Rated Director" today | 9.3 from 5 films with 1–5 votes each (10.0/1, 10.0/1, …) | P1.2 |
+| Same ranking, Bayesian over film count (m = 3) | still #1 at 8.25: the problem is votes, not film count | P1.2 |
+| Kannada: rated films / with ≥ 50 votes | 265 / 5 (Telugu 105 / 20, Malayalam 30 / 8) | P1.2 |
+| Genres with few rated films | Western 3, TV Movie 4, Documentary 13, Music 17 | P1.2 |
+| Vote count: median / p75 / max; under 50 | 65 / 2,856 / 36,854; 933 rows | P1.4 |
+| Revenue-known films from 2000 on | 787 of 854 (92%) | P2.1 (CPI) |
+| Loss-making films (revenue < budget) | 72 | P2.1 (flops) |
+| Suspect budget/revenue (< $1,000 or > 500×) | 3 rows, 2 already below the $100K ROI floor | P2.1 (sanity) |
+| Director × actor pairs sharing 2+ films | 772 (top: 8 films; self-pairs excluded) | P2.5 |
+| Films storing exactly 5 actors | 1,852 (the import keeps the top 5 billed) | P2.5 (lead roles) |
+| Runtime histogram (known 1,897) | < 60: 19 · 60–90: 44 · 90–120: 475 · 120–150: 846 · 150–180: 469 · > 180: 44 | P2.3 |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Say how much data a chart stands on | **kept** | Box office stands on 46% of the catalogue, ratings on 85% (and P1.2's rankings on fewer). Nothing says so. Pairs with `stats-honest-averages`' `extras` (tooltips with n). |
+| P1.2 Rankings by average reward small samples | **kept, rule changed** | Decided 2026-12-11: the split rule, not a Bayesian average. The real bias is films with 1–5 votes, which a film-count prior doesn't fix; a global vote floor would erase Kannada (5 of 265 left). |
+| P1.3 Film charts should open the film | **kept, grown** | `useOpenMovie()` exists now. Grown: the category charts that still can't be clicked (actors, best-rated actors, company, country, language) all have a facet since 0.19.0. |
+| P1.4 The scatter can't show what it's for | **kept, verified** | Median vote count 65, max 36,854: on a linear axis nearly every point sits at the left edge. Absorbs P3.3's quadrant. |
+| P2.1 Box office: inflation, flops, budget vs revenue, sanity | **kept, trimmed** | Decided 2026-12-11: inflation adjustment dropped (92% of revenue-known films are 2000+, and the CPI table needs a hand update each year). The junk-value filter dropped (3 rows, 2 already hidden by the ROI floor). Flops (72 films) and the log–log scatter (854 films) stay. |
+| P2.2 Medians beside means | **kept, trimmed** | Decided 2026-12-11: keep for revenue by genre. Runtime by decade isn't skewed enough to need it. |
+| P2.3 Re-cut "Runtime & Geography" | **kept, decided** | Decided 2026-12-11: six tabs, regrouped (below). The `RUNTIME_BUCKETS` move is already done (it's in `chartBuckets.ts`). |
+| P2.4 Chart forms that read correctly | **kept** | The polar and radar charts are used only in these two tabs: replacing them also drops `RadarController`, `PolarAreaController` and `RadialLinearScale` from `main.tsx` and two wrapper files. |
+| P2.5 People: deeper than counts | **kept, trimmed** | Decided 2026-12-11: collaborations stay. "Lead roles only" dropped (the catalogue already stores only the top 5 billed). The career view is dropped: a director/actor filter on Movies, sorted by year, already shows it. The clickable actor bars moved to P1.3. |
+| P3.1 Pure per-tab models with unit tests | **kept** | Same direction as `computeDashboard`, `overviewFigures`, `topNMetrics`. Best done by the change that touches each tab, not on its own. |
+| P3.2 Rolling averages on yearly lines | **removed** | The swings are years with 1–2 films (16 of 65 years have fewer than 3). P1.1's n in the tooltip plus the data table already show that. A smoothed line on top hides gaps that the line deliberately breaks at. |
+| P3.3 Rating vs popularity quadrant | **removed** | Popularity is recorded at import and isn't comparable (Batch F). With vote count instead, it's P1.4's scatter plus its trust zone. |
+| P3.4 Decade small multiples | **removed** | It was paired with I1 P2.2's period compare (removed). The decade × genre heatmap with "% of decade" (✅ `stats-explore-tab`) already shows the genre mix over time. |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 Say how much data a chart stands on ✅ Done (`stats-honest-averages`)
+*✅ Done (`stats-honest-averages`).*
+Every tab drops unknowns without saying so (vote 0, runtime ≤ 0, revenue/budget ≤ 0). That's
+the right rule, but the reader isn't told. Box office is the extreme case: 919 of 1,989 films have a
+revenue. "Average Box Office Revenue by Genre" describes that half, which leans to recent and
+big releases.
+- A one-line footnote in `ChartBlock` (`coverage={{ known, total, what: 'revenue' }}`):
+  "Based on 919 of 1,989 movies with known revenue". Each chart's compute already knows both
+  numbers. It goes into the PNG header band and the data table caption too.
+- Average charts show the sample size per bar in the tooltip and the data table
+  ("7.8 avg · 12 films"). The wrapper side is `stats-honest-averages`' `extras` (Batch J P2.2 keeps only the doughnut share).
+
+### P1.2 Rankings by average reward small samples ✅ Done (`stats-honest-averages`)
+*✅ Done (`stats-honest-averages`).*
+*Rule decided 2026-12-11: the split rule below, not the Bayesian average.*
+The #1 "Highest Rated Director" averages 9.3 over films with 1–5 votes each (10.0 from a single
+vote, three times). `MIN_FILMS = 2` counts films, not votes, and a Bayesian average over film
+count still keeps that director first (8.25). Of the 1,685 rated films, 629 have fewer than 50
+votes, and they average 5.93 against 6.78 for the rest. But a global vote floor would erase whole
+languages: Kannada has 265 rated films, 5 of them with 50+ votes.
+- **Person rankings** (Highest Rated Directors / Actors) average only films in `ratingPool`
+  (≥ `MIN_VOTES_FOR_RATING` 50 votes, the cutoff dropped when < 10 qualify). That's the rule
+  the Dashboard's Top Rated and the Top 10 Explorer already use, so the three agree. Keep the
+  2-film minimum and say both in the title ("2+ films with 50+ votes").
+- **Category averages** (genre, language, year, runtime bucket) keep every rated film, so
+  regional cinema stays visible. They need a minimum of 5 rated films per category (Western 3,
+  TV Movie 4 drop out of "Average Vote by Genre"), and show n (P1.1).
+- The rule lives once in `statsHelpers.ts` (e.g. `rankedAverages(movies, keysOf, { pool, minFilms })`
+  on top of `averagesBy`), unit-tested.
+
+### P1.3 Charts of films should open the film, and every category should drill down ✅ Done (`stats-film-clicks`, `stats-tabs-regroup`)
+*✅ Done (`stats-film-clicks`; language and country bars by `stats-tabs-regroup`).*
+Top 50 Longest, Top 20 Gross / Budget / Profit / ROI and the vote scatter are lists of
+**movies**, but clicking a bar or point does nothing. They are the most natural "who is that?"
+clicks on the page.
+- Film bars and points open the Stats drawer (`useOpenMovie()`, ✅ `stats-explore-tab`). Each
+  dataset keeps its `Movie` objects next to the labels, as the scatter already does with
+  `pointLabels`. The data table rows (✅ `stats-chart-data`) get the same action.
+- Category charts that can't be clicked yet drill down through their facet, which has existed
+  since 0.19.0: Top 15 Actors and Highest Rated Actors (`actors`), Movies by Production
+  Company (`companies`), Movies by Country (`countries`), the language chart (`languages`,
+  after P2.4 makes it a bar). "Other" stays plain (`isDrillableLabel`).
+- "Average Vote by Genre" and "Average Box Office Revenue by Genre" pass no `isClickable`. That
+  works today because every label is a real genre, but use `drillableLabelAt` like the rest.
+
+### P1.4 The scatter can't show what it's for ✅ Done (`stats-film-clicks`)
+*✅ Done (`stats-film-clicks`).*
+*Verified 2026-12-11: vote counts run from 1 to 36,854, median 65.*
+"Vote Count vs Vote Average (outlier check)" puts vote count on a linear x-axis, so almost every
+point is pressed against the left edge.
+- **Logarithmic x-axis** (register `LogarithmicScale` in `main.tsx`; check the
+  `vendor-charts` size with `check:bundle`).
+- Shade the `< MIN_VOTES_FOR_RATING` zone as "too few votes to trust" (the `ratingPool` rule
+  P1.2 uses). That zone is where the 10.0-from-one-vote films sit. With the shading this chart
+  also covers P3.3's "hidden gems" quadrant (high rating, above the floor, few votes). The band
+  is an inline plugin in `ScatterChart` (Batch J P3.3 moved here).
+- Points open the film (P1.3).
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 Box office: flops and budget vs revenue ✅ Done (`stats-tabs-regroup`)
+*✅ Done (`stats-tabs-regroup`).*
+*Trimmed 2026-12-11: no inflation adjustment (92% of revenue-known films are from 2000 on, and
+the CPI table would need a hand update each year), no junk-value filter (3 suspect rows, 2
+already below the ROI floor).*
+- **Biggest flops**: the 20 lowest profits (revenue − budget < 0) with a minimum budget (the
+  `MIN_BUDGET_FOR_ROI` $100K floor). There are 72 loss-making films. `topProfitData` already
+  colours negatives with `CHART_NEGATIVE`, but a top-20-by-profit list never contains one.
+- **Budget vs revenue scatter** (log–log, the 854 films with both) with a break-even line
+  (revenue = budget) and a 2.5× "rule of thumb" line (the same inline plugin). It shows hits,
+  flops and outliers in one picture; points open the film (P1.3).
+
+### P2.2 Median revenue by genre ✅ Done (`stats-tabs-regroup`)
+*✅ Done (`stats-tabs-regroup`).*
+*Trimmed 2026-12-11: revenue only.* A genre's mean revenue is dominated by its few blockbusters.
+Show the median (`medianBy` next to `averagesBy`, unit-tested), or draw both (bar = median,
+dot = mean). Retitle the chart to match. Runtime by decade isn't skewed enough to need it.
+
+### P2.3 Re-cut the "Runtime & Geography" tab ✅ Done (`stats-tabs-regroup`)
+*✅ Done (`stats-tabs-regroup`).*
+*Decided 2026-12-11: keep six tabs, regrouped.*
+```
+ Overview   … Movies by Language (bar) · + Movies by Country (from Runtime, as a bar)
+ People     unchanged (+ collaborations, P2.5); company stays here
+ Ratings    language average as a bar (P2.4)
+ Runtime    + Runtime distribution · Avg vote by length · Avg runtime by decade · Longest films
+            (tab renamed "Runtime"; key `runtime` unchanged, so old ?tab= links still work)
+ Box Office + flops · budget vs revenue (P2.1)
+ Explore    Genre Distribution stays the one genre-count chart on Stats
+```
+- **Runtime distribution** (new): count bars over `RUNTIME_BUCKETS`, clickable like the vote
+  distribution (`bucketToRange(bucket, 1, runtimeMax)`). 120–150 min holds 846 of 1,897 films:
+  the catalogue's long-film lean is the tab's headline and isn't shown anywhere today.
+- The genre polar is dropped: Explore's "Genre Distribution" and the Dashboard doughnut
+  already count genres.
+
+### P2.4 Chart forms that read correctly ✅ Done (`stats-tabs-regroup`)
+*✅ Done (`stats-tabs-regroup`).*
+- **Polar area** (country) encodes value as radius, so a slice with twice the count looks about
+  4× bigger by area and close values are hard to compare. Make it a sorted horizontal bar
+  (clickable, readable labels) when it moves to Overview (P2.3).
+- **Radar** for language averages implies a cyclic order between unrelated languages, and its
+  shape changes with the arbitrary spoke order. Make it a sorted bar with n per bar (P1.1) and the
+  5-film minimum (P1.2).
+- After both, nothing uses `RadarChart`/`PolarAreaChart`: delete the wrappers and unregister
+  `RadarController`, `PolarAreaController`, `RadialLinearScale` in `main.tsx`; re-run `check:bundle` and update `REQUIRED_CHUNKS`/budgets if they
+  shift. A `dataviz` skill pass first.
+
+### P2.5 People: collaborations ✅ Done (`stats-tabs-regroup`)
+*✅ Done (`stats-tabs-regroup`: director × actor pairs).*
+*Trimmed 2026-12-11: "lead roles only" dropped (1,852 films already store exactly the top 5
+billed), the career view dropped (a director or actor filter on Movies, sorted by year, shows it).
+Clickable actor bars moved to P1.3.*
+- **Most frequent director × actor pairs** ("Rohit Shetty × Ajay Devgn: 8 films"; 772 pairs share
+  2+ films), a horizontal bar of the top 15. Leave out a director acting in their own film
+  ("V. Ravichandran × V. Ravichandran: 11" would top the list). A click drills down to
+  `{ directors: [d], actors: [a] }`, which the Movies filters can already express (two facets).
+  Under a Stats scope with a different director or actor, `mergeDrilldown` decides (it may show
+  the inexpressible alert).
+- Actor × actor pairs only if the director pairs prove interesting: 5 actors per film gives 10
+  pairs a film, and the drill-down needs `actors` in "all" mode.
+
+---
+
+## P3 — nice to have / speculative
+
+### P3.1 Pure per-tab models with unit tests ✅ Done (`stats-honest-averages`)
+*✅ Done (`stats-honest-averages`: `peopleFigures`, `ratingsFigures`, `runtimeFigures`, `boxOfficeFigures`).*
+Each tab computes 5–6 datasets inline in `useMemo`. Pull them into pure functions
+(`computePeopleStats(movies)`, …) that return labels + values + films + coverage. Then
+unit-test the rules there: unknowns skipped, null not 0, the P1.2 split rule, drill-down
+matches count. Today only e2e canvas tests check them. Same direction as `computeDashboard`,
+`overviewFigures` and `topNMetrics` (all done). Do it tab by tab inside whichever change
+touches that tab (P1.1–P2.5), not as a change of its own.
+
+## Open questions (Batch I2)
+- None left: the category minimum (fixed 5 with a 3-category fallback) and the pairs form (a
+  chart) were settled in the proposals.
+
+---
+---
+
+# IDEAS — Batch J · Chart wrappers
+
+Scope: `BUG_BACKLOG.md` §6 Batch J. Rows 44–51 (`Charts/BarChart`, `HorizontalBarChart`,
+`LineChart`, `DoughnutChart`, `PolarAreaChart`, `RadarChart`, `MatrixChart`, `ScatterChart`) plus
+their shared `chartHelpers.ts`; 774 lines today (with `chartTitle.ts` and `chartTable.ts` from
+`stats-chart-data`). All are CR/SR/Fix ☑ (B139–B142 + B13/B26, `fix-chart-wrappers-review`).
+Explored 2026-12-03, reviewed 2026-12-11 (table below); three changes implemented, tested and archived
+2026-12-11 (0.22.0–0.22.1). Idea numbers are kept
+from the first pass (other sections point at them), so the gaps are the removed ideas.
+
+Already logged elsewhere (not repeated): chart data table / CSV / text alternative (Batch I1 P1.1,
+✅ `stats-chart-data`), log axis + clickable scatter + reference band/lines (I2 P1.3, P1.4, P2.1 →
+`stats-film-clicks`, `stats-tabs-regroup`), n per bar (I2 P1.1 → `stats-honest-averages`'
+`extras`), polar/radar → bars (I2 P2.4 → `stats-tabs-regroup`), reduced motion (D P2.4, ✅),
+palette checks (K P1.2).
+
+```
+            chartHelpers: useClickHandlers (useLatest) · NOT_CLICKABLE · formatNumber
+            chartTitle:   role="img" name · useReportChartTable → ChartBlock "Show data" + CSV
+                 │
+   ┌──────┬──────┼───────┬─────────┬──────────┬────────┬──────────┐
+   Bar   HBar   Line  Doughnut   PolarArea   Radar   Matrix    Scatter
+   ✓clk  ✓clk   ✓clk   ✓clk       ✓clk       ✗clk    ✓clk      ✗clk → ✓ (stats-film-clicks)
+                                  └── removed by stats-tabs-regroup ──┘
+   keyboard: Stats ✓ (table row buttons) · Dashboard mini cards ✗ (no table)
+   touch: one tap = tooltip + navigate in the same tap
+   fonts: legends 'Segoe UI', ticks/tooltips Chart.js default (Helvetica/Arial)
+```
+
+## Review 2026-12-11: which Batch J ideas stay
+
+Checked against the code as of 0.21.0 (the eight wrappers, `chartHelpers.ts`, `chartTitle.ts`,
+`chartTable.ts`, `Dashboard.tsx`'s `MiniChartCard`, `main.tsx`, `vite.config.ts`, the e2e chart
+helpers), and against the three proposed Batch I2 changes, which take over several ideas here.
+
+**Proposed 2026-12-11** as three OpenSpec changes; all three implemented, tested and **archived 2026-12-11**. `chart-test-registry` went first, so the Batch I2
+changes' tests can use it; `chart-readability` goes after the Batch I2 changes (same wrappers, and it sizes
+their long-label charts); `dashboard-chart-access` can go any time after the registry:
+
+| Change | Ideas |
+|---|---|
+| `chart-test-registry` | P2.4 (test infrastructure, no spec delta) |
+| `dashboard-chart-access` | P1.1, P1.2 (touch hint settled: on every clickable chart) |
+| `chart-readability` | P1.3 (key top end settled: the highest value shown), P2.1, P2.2, P2.3 |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Drill-downs are mouse-only | **kept, rewritten** | Decided 2026-12-11: the Dashboard gets Stats' data table (rows = drill-down buttons), not arrow-key navigation on the canvas. Stats is done (`stats-chart-data`). Only the three Dashboard mini charts are left, and `MiniChartCard` provides no `ChartTableContext`. |
+| P1.2 On touch, a tap navigates before the tooltip | **kept, verified** | Chart.js listens to `touchstart` (shows the tooltip) and `click` (fires `onElementClick`) by default, so one tap does both. Open question settled: two taps. Detection changed: `evt.native.pointerType` isn't reliable on WebKit's `click`, so record the last `pointerdown` type instead. |
+| P1.3 Heatmap: no colour key, zeros hidden | **kept, trimmed** | Still alpha 0.1–0.95 of one colour with no key. A 0 is alpha 0.1 (looks like "few"), and the shown value can now be a % (`stats-explore-tab`). The data table gives exact values, so numbers inside cells are optional (crowded on phones). |
+| P2.1 One base options builder | **trimmed to fonts** | Confirmed: legends say `'Segoe UI'` (5 wrappers), ticks and tooltips use Chart.js's Helvetica/Arial, so one chart mixes two fonts. The rest of the duplication is 2 lines per wrapper, and after `stats-tabs-regroup` there are 6 wrappers, so a builder isn't worth it. |
+| P2.2 Tooltips that answer the question | **trimmed** | "n per bar" moved to `stats-honest-averages` (`extras`). "One formatter for every wrapper" removed: no `BarChart`/`LineChart` shows money, and `extras.format` covers the rest. The doughnut share stays (Dashboard genres, People companies). |
+| P2.3 Horizontal bars size themselves | **kept, grown** | Worse than noted: no wrapper sets `autoSkip`, so on "Top 50 Longest Films" (500 px, ~9 px per bar) Chart.js silently drops about half of the film names. `stats-tabs-regroup` adds long "Director × Actor" labels. |
+| P2.4 Deterministic chart tests | **kept, decided** | Decided 2026-12-11: add the dev-only registry, use it in new tests (the Batch I2 changes add many), and migrate the 28 pointer-scan call sites only when a test is touched. The option-builder unit tests are dropped along with P2.1's builder. |
+| P3.1 Show the selection after a drill-down | **removed** | Back already restores the tab, scope and scroll position (`stats-scope-in-address`, `ScrollToTop` skips POP), so the user keeps their place. A highlighted element has to survive a remount through `location.state`, which costs more than it gives. |
+| P3.2 Move the matrix plugin off the landing chunk | **removed** | Measured: `chartjs-chart-matrix` is 3.5 kB min / ~1.4 kB gzip against a landing budget of 400 kB (about 331 kB used). Not worth a group exception, and `stats-tabs-regroup` removes more than that (radar, polar, radial scale). |
+| P3.3 Annotation support | **removed (moved)** | The band and the two ratio lines are built into `ScatterChart` by `stats-film-clicks` / `stats-tabs-regroup` (an inline per-chart plugin). Average lines on bars and a "today" marker have no asking chart. |
+| P3.4 Sparkline wrapper | **removed** | No card asks for one. It would add chart instances to the landing page, and the Dashboard already has a 10-year trend chart. |
+| P3.5 Pattern fills | **removed** | There's no settings page to toggle them. Category charts have labelled legends and now data tables, and palette distinctness for colour-blind readers is K P1.2's check. |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 Dashboard mini charts are mouse-only ✅ Done (`dashboard-chart-access`)
+*✅ Done (`dashboard-chart-access`).*
+*Stats part ✅ Done (`stats-chart-data`). Decided 2026-12-11: reuse the data table, no canvas
+keyboard navigation.*
+The Dashboard's release trend, genre doughnut and rating distribution drill down only on a
+canvas click. `MiniChartCard` names the canvas but provides no `ChartTableContext`, so the
+wrappers report their figures to nobody.
+- Extract the table part of `ChartBlock` (toggle button, captioned `<table>`, row buttons, CSV
+  button) into a shared `ChartDataTable` (or a `useChartTable()` hook + component).
+  `MiniChartCard` provides `ChartTableContext` and renders a compact "Show data" toggle.
+  The rows drill down exactly as the chart does (`isClickable` respected, "Other" plain).
+- Landing-bundle cost: the table component moves onto the landing route. Check it with
+  `check:bundle` (expected ~1 kB gzip) and keep `ChartBlock`'s PNG export on Stats.
+- Spec: extend accessible-ui "Chart figures can be read as a table" from "every chart card on
+  the Stats page" to the Dashboard charts too.
+
+### P1.2 On touch, a tap navigates before you can read the tooltip ✅ Done (`dashboard-chart-access`)
+*✅ Done (`dashboard-chart-access`).*
+*Verified from Chart.js's defaults (`events` includes `touchstart` and `click`). Open question
+settled 2026-12-11: two taps.*
+On a phone, one tap shows the tooltip and runs the drill-down at once, so the user lands on
+`/movies` without seeing the value. Nothing hints that the chart can be clicked, either: the
+cursor is the only hint, and a touch screen has none.
+- Two-step on touch, inside `clickHandlers` (so every clickable wrapper gets it): the first tap
+  on an element makes it active (tooltip shown) and stores its index; a second tap on the same
+  element drills down; a tap elsewhere clears. Mouse and pen keep one click.
+- Detect touch from the last `pointerdown`'s `pointerType`, recorded by a listener on the
+  canvas, not from `evt.native.pointerType`. Chart.js hands over the `click` event, and WebKit
+  doesn't reliably make that a `PointerEvent`.
+- A one-line hint under clickable charts: "Tap a bar twice to see those movies" on touch,
+  "Click a bar to see those movies" otherwise (`ChartBlock` and `MiniChartCard`). The cursor
+  stays too, since e2e relies on it.
+- e2e: the `webkit-mobile` smoke project can cover one two-tap drill-down.
+
+### P1.3 The heatmap has no colour key and hides zeros ✅ Done (`chart-readability`)
+*✅ Done (`chart-readability`).*
+`MatrixChart` colours cells with alpha 0.1–0.95 of `CHART_PRIMARY`, with no key. A 0 cell
+(alpha 0.1) reads as "a few", the lightest shades almost vanish on the light theme, and since
+`stats-explore-tab` the shown value may be a share (% of decade / % of genre), which a reader
+can't decode from the shade.
+- Zero cells drawn empty (no fill, a hairline border), so "none" is distinct from "few".
+- A key under the chart: a gradient strip from the lowest to the highest shown value, labelled
+  in the current unit ("0 – 120 movies", "0 – 38%"). An HTML element under the canvas, so it's
+  readable text and no plugin is needed.
+- A sequential ramp that doesn't depend on the page background (two-hue, light → dark, checked
+  with the dataviz validator) instead of alpha over the theme.
+- Numbers inside the cells: optional, only when a cell is at least ~36 × 20 px (desktop). The
+  data table already gives exact values.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 One chart font ✅ Done (`chart-readability`)
+*✅ Done (`chart-readability`).*
+*Trimmed 2026-12-11: the base options builder is dropped.*
+Legends set `font.family: 'Segoe UI'` (5 wrappers), and ticks and tooltips fall back to Chart.js's
+`'Helvetica Neue', Helvetica, Arial`, so one chart mixes two fonts. Segoe UI also exists only on
+Windows.
+- Set `ChartJS.defaults.font.family` once in `main.tsx` to the app's stack (the `body` font in
+  `index.css`, read with `getComputedStyle` or kept as one constant next to the ConfigProvider
+  `fontFamily`), and delete the per-wrapper `family`. `ChartBlock`'s PNG title band
+  (`"Segoe UI", sans-serif`) uses the same constant.
+
+### P2.2 Doughnuts show the share ✅ Done (`chart-readability`)
+*✅ Done (`chart-readability`).*
+*Trimmed 2026-12-11: n per bar → `stats-honest-averages`. One formatter prop per wrapper:
+removed.*
+A part-of-whole chart's question is "what share?", but the doughnut tooltip gives only the
+count, and the legend shows no values.
+- Tooltip "Drama: 412 (21%)", the share of the chart's total (Other included), in
+  `DoughnutChart` (Dashboard genres, People companies).
+- The data table gets a "Share" column (the `extras` mechanism from `stats-honest-averages`).
+
+### P2.3 Horizontal bars size themselves and keep every label ✅ Done (`chart-readability`)
+*✅ Done (`chart-readability`).*
+*Grown 2026-12-11: Chart.js's `autoSkip` silently drops labels today.*
+`HorizontalBarChart` takes a fixed `height`. On "Top 50 Longest Films" (500 px) each bar gets
+about 9 px, so the category axis's default `autoSkip` hides about every other film name, and
+the bars without a label can only be identified by hovering.
+- Height from the item count (`max(min, n × 22 px)`) unless one is passed; `ChartBlock`'s
+  `height` follows it.
+- `autoSkip: false` on the category axis once each bar has room for its label.
+- Truncate y labels to ~28 characters with "…" in the tick callback. The full name stays in
+  the tooltip and the data table. This matters for film names and `stats-tabs-regroup`'s
+  "Director × Actor" pairs.
+
+### P2.4 Deterministic chart tests ✅ Done (`chart-test-registry`)
+*✅ Done (`chart-test-registry`).*
+*Decided 2026-12-11: yes, used for new tests, migrated gradually.*
+E2E finds chart elements by scanning the canvas for the pointer cursor (`findPointer`,
+`pointerRuns`, `clickVerticalBar`, `isPointerAt`; 28 call sites in `tests/app.spec.ts`). That is
+slow and tied to pixel layout, and it once hit a neighbouring year under a loaded parallel run.
+- A dev-only registry: each wrapper registers its Chart.js instance in `window.__charts` under
+  its card title, inside `if (import.meta.env.DEV)` so the production build drops it. e2e runs
+  on the Vite dev server, so the registry is there. Check with `check:bundle` that it's
+  absent from `dist`.
+- `tests/helpers.ts`: `chartElementPoint(page, title, index)` reads
+  `getDatasetMeta(0).data[index]` → page coordinates, and `clickChartElement(page, title, index)`.
+- Use them in new tests (the three Batch I2 changes add many). Move old tests over only when
+  they're touched. Keep one smoke test that checks the cursor and the click agree
+  (`clickHandlers` relies on that).
+
+---
+
+## P3 — nice to have / speculative
+
+(none left after the 2026-12-11 review)
+
+## Open questions (Batch J)
+- None left: the touch hint shows on every clickable chart, and the heatmap key ends at the highest
+  value shown (settled in the proposals).
 
 ---
 ---

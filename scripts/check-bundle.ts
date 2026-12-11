@@ -7,14 +7,15 @@
 //  - any .js chunk in dist/assets is over MAX_CHUNK_RAW_KB minified;
 //  - a landing chunk holds a denylisted Movies/Stats-only module (LANDING_DENYLIST);
 //  - a named vendor chunk is missing, or chunks import each other in a cycle;
-//  - a lazy route's first-visit JS is over its budget (ROUTE_BUDGETS_KB).
+//  - a lazy route's first-visit JS is over its budget (ROUTE_BUDGETS_KB);
+//  - a built asset contains dev-only code (FORBIDDEN_IN_BUILD, e.g. the chart test registry).
 // `--list <chunk>` prints a chunk's modules instead. Under GitHub Actions the sizes also go to the
 // job summary. The checks themselves live in scripts/bundleChecks.ts (unit-tested).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {
-  denylistHits, entryKey, findChunk, findCycles, landingFiles, missingBudgetKeys, missingChunks, routeCosts,
+  denylistHits, entryKey, findChunk, findCycles, findForbiddenStrings, landingFiles, missingBudgetKeys, missingChunks, routeCosts,
   summaryMarkdown, unmatchedPatterns, type ChunkMap, type Manifest,
 } from './bundleChecks';
 
@@ -126,6 +127,10 @@ for (const r of routes.filter((x) => x.over)) {
 }
 for (const key of missingBudgetKeys(manifest)) {
   failures.push(`budgeted route ${key} is not a dynamic entry in the manifest: renamed? Update ROUTE_BUDGETS_KB in scripts/bundleChecks.ts`);
+}
+const assetTexts = Object.fromEntries(rows.map((r) => [r.file, fs.readFileSync(path.join(distDir, r.file), 'utf8')]));
+for (const hit of findForbiddenStrings(assetTexts)) {
+  failures.push(`${hit.file} contains "${hit.needle}": dev-only code reached the production build (check its import.meta.env.DEV guard)`);
 }
 for (const rule of unmatchedPatterns(chunks)) {
   console.warn(`check-bundle: warning: denylist pattern ${rule.pattern} matches no module in any chunk (stale after a rename?)`);

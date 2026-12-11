@@ -56,3 +56,20 @@ export function formatCell(mode: HeatmapMode, value: number, decade: number, gen
   const pct = `${Math.round(value)}%`;
   return mode === 'decade' ? `${pct} of the ${decade}s` : `${pct} of ${genre} films`;
 }
+
+/** The value written inside a cell (`chart-readability`): "14" or "23%". */
+export function cellShortText(mode: HeatmapMode, value: number): string {
+  return mode === 'count' ? value.toLocaleString('en-US') : `${Math.round(value)}%`;
+}
+
+/** A key end label in the mode's unit: "120 movies", "1 movie", "38%". */
+export function keyLabel(mode: HeatmapMode, value: number): string {
+  if (mode === 'count') return `${value.toLocaleString('en-US')} ${value === 1 ? 'movie' : 'movies'}`;
+  return `${Math.round(value)}%`;
+}
+
+/** The lowest and highest non-zero values shown (the ramp's ends), or null when every cell is empty. */
+export function shownRange(values: readonly number[]): { min: number; max: number } | null {
+  const shown = values.filter((v) => v > 0);
+  return shown.length ? { min: Math.min(...shown), max: Math.max(...shown) } : null;
+}

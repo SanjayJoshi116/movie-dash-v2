@@ -1,6 +1,6 @@
 import type { ChartData } from 'chart.js';
 import type { Movie } from '../types/movie';
-import { CHART_PALETTE, withAlpha } from './chartTheme';
+import { CHART_PALETTE } from './chartTheme';
 import { movieNumbers } from './movieNumbers';
 
 // Fields stored as comma-joined lists of full names (catalog-data-format spec) — a movie counts
@@ -32,11 +32,6 @@ export function topBy<T>(data: Record<string, T>, n: number, score: (value: T) =
   return Object.entries(data).sort(([, a], [, b]) => score(b) - score(a)).slice(0, n);
 }
 
-/** The `n` highest averages from `averagesBy`, highest first, as `[key, average]` pairs. */
-export function topAverages(avgs: Record<string, { avg: number }>, n: number): [string, number][] {
-  return topBy(avgs, n, (a) => a.avg).map(([key, { avg }]) => [key, avg]);
-}
-
 /** The `n` largest counts, largest first (ties keep insertion order). */
 export function topN(data: Record<string, number>, n: number): [string, number][] {
   return topBy(data, n, (v) => v);
@@ -63,6 +58,31 @@ export function averagesBy(
     });
   });
   return Object.fromEntries(Object.entries(sums).map(([k, { sum, count }]) => [k, { avg: sum / count, count }]));
+}
+
+/**
+ * Median (and mean) of `valueOf(movie)` per key, like `averagesBy`: each movie counts toward every
+ * key `keysOf` returns and a `null` value is skipped. An even count takes the mean of the two middle
+ * values. For skewed figures such as revenue, where one blockbuster drags a mean far from the typical film.
+ */
+export function medianBy(
+  movies: Movie[],
+  keysOf: (m: Movie) => readonly string[],
+  valueOf: (m: Movie) => number | null,
+): Record<string, { median: number; mean: number; count: number }> {
+  const values: Record<string, number[]> = {};
+  movies.forEach((m) => {
+    const value = valueOf(m);
+    if (value === null) return;
+    keysOf(m).forEach((key) => { (values[key] ??= []).push(value); });
+  });
+  return Object.fromEntries(Object.entries(values).map(([key, list]) => {
+    const sorted = [...list].sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    const mean = sorted.reduce((sum, v) => sum + v, 0) / sorted.length;
+    return [key, { median, mean, count: sorted.length }];
+  }));
 }
 
 // Category charts keep at most `n` named slices plus "Other", so with n ≤ 7 the 8-colour
@@ -150,23 +170,86 @@ export function ratingPool(movies: Movie[]): { pool: Movie[]; cutoffApplied: boo
     : { pool: movies, cutoffApplied: false };
 }
 
+// ── Coverage and minimums (`stats-honest-averages`) ─────────────────────────
+// A Stats chart that leaves out movies (unknown value, or outside its vote rule) says how many it
+// stands on; a ranking by average leaves out categories with too few films.
+
+/** How many movies in scope a chart is based on: "Based on <known> of <total> movies <what>". */
+export interface Coverage {
+  known: number;
+  total: number;
+  /** The condition, completing "movies …": "with known revenue", "rated, with 50+ votes". */
+  what: string;
+  /** A second sentence, e.g. that small categories were left out. */
+  note?: string;
+}
+
+/** The coverage of a chart that keeps the movies `isKnown` accepts; `null` when none is left out and there's no note. */
+export function coverage(movies: readonly Movie[], isKnown: (m: Movie) => boolean, what: string, note?: string): Coverage | null {
+  const known = movies.reduce((n, m) => n + (isKnown(m) ? 1 : 0), 0);
+  if (known === movies.length && !note) return null;
+  return note ? { known, total: movies.length, what, note } : { known, total: movies.length, what };
+}
+
+/** The coverage as one line of text ("Based on 919 of 1,989 movies with known revenue"), then its note. */
+export function coverageText(c: Coverage): string {
+  const main = c.known === c.total
+    ? ''
+    : `Based on ${c.known.toLocaleString('en-US')} of ${c.total.toLocaleString('en-US')} movies ${c.what}`;
+  if (!c.note) return main;
+  return main ? `${main}. ${c.note}` : c.note;
+}
+
+/** A ranking by category average needs this many films with a known value per category… */
+export const MIN_CATEGORY_FILMS = 5;
+/** …unless fewer categories than this meet it (small catalogue, narrow scope): then all are kept. */
+export const MIN_QUALIFYING_CATEGORIES = 3;
+export const CATEGORY_MINIMUM_NOTE = `Categories with fewer than ${MIN_CATEGORY_FILMS} films are left out.`;
+
+/**
+ * The categories a ranking by average may show: those with at least `MIN_CATEGORY_FILMS` films when
+ * at least `MIN_QUALIFYING_CATEGORIES` reach that, else all of them. `dropped` counts the categories
+ * left out (0 when the minimum isn't applied).
+ */
+export function qualifyingCategories<T extends { count: number }>(
+  avgs: Record<string, T>,
+): { avgs: Record<string, T>; minimumApplied: boolean; dropped: number } {
+  const entries = Object.entries(avgs);
+  const kept = entries.filter(([, { count }]) => count >= MIN_CATEGORY_FILMS);
+  if (kept.length < MIN_QUALIFYING_CATEGORIES) return { avgs, minimumApplied: false, dropped: 0 };
+  return { avgs: Object.fromEntries(kept), minimumApplied: true, dropped: entries.length - kept.length };
+}
+
+/** One chart's figures: parallel labels and values, the films behind each value (averages), and its coverage. */
+export interface FigureSeries {
+  labels: string[];
+  values: (number | null)[];
+  /** Films behind each value, for averages ("12 films"). */
+  counts?: number[];
+  /** The film behind each label, for charts of films (`stats-film-clicks`): names repeat, so clicks open by object. */
+  films?: Movie[];
+  coverage: Coverage | null;
+}
+
+/** The `n` films `keep` accepts with the largest `value`, largest first (ties keep catalogue order). */
+export function topFilms(movies: Movie[], keep: (m: Movie) => boolean, value: (m: Movie) => number, n: number): Movie[] {
+  return movies.filter(keep).sort((a, b) => value(b) - value(a)).slice(0, n);
+}
+
+/** A chart of films: one bar per film, named by it, with the film kept for the click (`stats-film-clicks`). */
+export function filmSeries(films: Movie[], value: (m: Movie) => number, cover: Coverage | null): FigureSeries {
+  return { labels: films.map((m) => m.Name), values: films.map(value), films, coverage: cover };
+}
+
+/** One bar dataset from a `FigureSeries` (a `null` value is a gap, which Chart.js skips). */
+export function bars(series: FigureSeries, label: string, color: string): ChartData<'bar', (number | null)[]> {
+  return { labels: series.labels, datasets: [{ label, data: series.values, backgroundColor: color }] };
+}
+
 export function makeDoughnut(data: Record<string, number>, label: string): ChartData<'doughnut'> {
   return {
     labels: Object.keys(data),
     datasets: [{ label, data: Object.values(data), backgroundColor: CHART_PALETTE }],
-  };
-}
-
-export function makePolar(data: Record<string, number>, label: string): ChartData<'polarArea'> {
-  return {
-    labels: Object.keys(data),
-    datasets: [{
-      label,
-      data: Object.values(data),
-      backgroundColor: CHART_PALETTE.map(c => withAlpha(c, 0.8)),
-      borderColor: CHART_PALETTE,
-      borderWidth: 1,
-    }],
   };
 }
 

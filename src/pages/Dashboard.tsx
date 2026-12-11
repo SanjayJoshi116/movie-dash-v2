@@ -23,7 +23,8 @@ import LoadingError from '../components/LoadingError';
 import LineChart from '../components/Charts/LineChart';
 import BarChart from '../components/Charts/BarChart';
 import DoughnutChart from '../components/Charts/DoughnutChart';
-import { ChartTitleContext } from '../components/Charts/chartTitle';
+import { ChartTableContext, ChartTitleContext, useChartDataPanel } from '../components/Charts/chartTitle';
+import { ChartDataTable, ChartDataToggle, ChartHint } from '../components/Charts/ChartDataTable';
 import PosterThumb from '../components/PosterThumb';
 import { useLazyMovieDrawer } from '../hooks/useLazyMovieDrawer';
 import EmptyState from '../components/EmptyState';
@@ -92,15 +93,30 @@ interface MiniChartCardProps {
   children: React.ReactNode;
 }
 
-const MiniChartCard: React.FC<MiniChartCardProps> = ({ title, isDark, height, children }) => (
-  <div style={{ ...getCardStyle(isDark), padding: SPACING.xl, height: '100%' }}>
-    <Text style={{ color: 'var(--text-secondary)', fontSize: FONT_SIZE.label, display: 'block', marginBottom: SPACING.md }}>{title}</Text>
-    {/* Names the chart canvas inside (role="img", B228). */}
-    <ChartTitleContext.Provider value={title}>
-      <div style={{ height }}>{children}</div>
-    </ChartTitleContext.Provider>
-  </div>
-);
+// A Dashboard chart card (`dashboard-chart-access`): the chart reports its figures here, so the card
+// offers the same "Show data" table as Stats (rows drill down from the keyboard) and the click hint.
+// No CSV/PNG: those stay on Stats.
+const MiniChartCard: React.FC<MiniChartCardProps> = ({ title, isDark, height, children }) => {
+  const { source, setSource, showData, toggleData, table, tableId } = useChartDataPanel();
+  return (
+    <div style={{ ...getCardStyle(isDark), padding: SPACING.xl, height: '100%' }}>
+      <Text style={{ color: 'var(--text-secondary)', fontSize: FONT_SIZE.label, display: 'block', marginBottom: SPACING.md }}>{title}</Text>
+      {/* Names the chart canvas inside (role="img", B228) and collects its figures. */}
+      <ChartTitleContext.Provider value={title}>
+        <ChartTableContext.Provider value={setSource}>
+          <div style={{ height }}>{children}</div>
+        </ChartTableContext.Provider>
+      </ChartTitleContext.Provider>
+      {source && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.sm, marginTop: SPACING.sm }}>
+          <ChartHint source={source} />
+          <ChartDataToggle open={showData} onToggle={toggleData} controls={tableId} />
+        </div>
+      )}
+      {table && <ChartDataTable id={tableId} title={title} table={table} compact />}
+    </div>
+  );
+};
 
 const CtaCard: React.FC<{ title: string; text: string; buttonText: string; icon: React.ReactNode; primary?: boolean; onClick: () => void; isDark: boolean }> = ({
   title, text, buttonText, icon, primary, onClick, isDark,

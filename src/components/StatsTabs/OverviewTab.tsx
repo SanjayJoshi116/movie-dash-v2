@@ -11,7 +11,7 @@ import { useDrillDown } from '../../contexts/DrilldownContext';
 import { getLanguageName } from '../../utils/languages';
 import { useTheme } from '../../contexts/ThemeContext';
 import type { Movie } from '../../types/movie';
-import { overviewFigures } from '../../utils/overviewFigures';
+import { countryCounts, overviewFigures } from '../../utils/overviewFigures';
 import { useOpenMovie } from './statsMovie';
 
 interface OverviewTabProps { movies: Movie[] }
@@ -118,6 +118,12 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
     return { languageBarData: data, languageCodes: codes };
   }, [movies]);
 
+  // Co-productions count toward each country; palette per bar like the language chart.
+  const countryBarData = useMemo<ChartData<'bar'>>(() => {
+    const counts = countryCounts(movies);
+    return { labels: Object.keys(counts), datasets: [{ label: 'Movies', data: Object.values(counts), backgroundColor: CHART_PALETTE }] };
+  }, [movies]);
+
   // Every year from the earliest to the latest dated release, 0 for gap years; undated movies are
   // left off (they still count in Total Movies). Zero years aren't drill-down targets.
   const { yearLineData, yearLabels, yearCounts } = useMemo(() => {
@@ -144,6 +150,12 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
     if (code) drillDown({ languages: [code] });
   };
   const isLanguageClickable = (index: number) => drillableLabelAt(languageCodes, index) !== null;
+
+  const handleCountryClick = (index: number) => {
+    const country = drillableLabelAt(countryBarData.labels, index);
+    if (country) drillDown({ countries: [country] });
+  };
+  const isCountryClickable = (index: number) => drillableLabelAt(countryBarData.labels, index) !== null;
 
   const isYearClickable = (index: number) => (yearCounts[index] ?? 0) > 0;
   const handleYearClick = (index: number) => {
@@ -219,6 +231,9 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
           <ChartBlock title="Movies by Language" height={360} isDark={isDark}><BarChart data={languageBarData} isDark={isDark} onElementClick={handleLanguageClick} isClickable={isLanguageClickable} /></ChartBlock>
         </Col>
         <Col xs={24} lg={12}>
+          <ChartBlock title="Movies by Country" height={360} isDark={isDark}><BarChart data={countryBarData} isDark={isDark} onElementClick={handleCountryClick} isClickable={isCountryClickable} /></ChartBlock>
+        </Col>
+        <Col xs={24}>
           <ChartBlock title="Movies Released per Year" height={360} isDark={isDark}><LineChart data={yearLineData} isDark={isDark} onElementClick={handleYearClick} isClickable={isYearClickable} /></ChartBlock>
         </Col>
       </Row>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overviewFigures } from '../../src/utils/overviewFigures';
+import { countryCounts, overviewFigures } from '../../src/utils/overviewFigures';
 import { movie } from './fixtures';
 
 test('no known runtime: every runtime figure is null, not 0', () => {
@@ -43,4 +43,12 @@ test('earliest and latest year; none without a year', () => {
   assert.equal(f.earliest, 1954);
   assert.equal(f.latest, 2001);
   assert.equal(overviewFigures([movie()]).earliest, null);
+});
+
+test('country counts: a co-production counts toward each country', () => {
+  assert.deepEqual(countryCounts([
+    movie({ 'Production Country': 'United Kingdom, United States of America' }),
+    movie({ 'Production Country': 'France' }),
+    movie({ 'Production Country': 'United States of America' }),
+  ]), { 'United States of America': 2, 'United Kingdom': 1, France: 1 });
 });

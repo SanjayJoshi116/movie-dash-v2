@@ -2,131 +2,110 @@ import React, { useMemo } from 'react';
 import { Row, Col } from 'antd';
 import type { ChartData } from 'chart.js';
 import HorizontalBarChart from '../Charts/HorizontalBarChart';
+import ScatterChart from '../Charts/ScatterChart';
 import ChartBlock from './ChartBlock';
-import { formatRevenue, averagesBy, splitNames, topAverages } from '../../utils/statsHelpers';
-import { movieNumbers } from '../../utils/movieNumbers';
+import { filmsExtra } from '../Charts/chartTable';
+import { bars, formatRevenue, drillableLabelAt } from '../../utils/statsHelpers';
+import { boxOfficeFigures, BUDGET_GUIDES, MIN_BUDGET_FOR_ROI } from '../../utils/boxOfficeFigures';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { CHART_PALETTE, CHART_PRIMARY, CHART_POSITIVE, CHART_NEGATIVE } from '../../utils/chartTheme';
+import { useOpenFilmAt } from './statsMovie';
+import { CHART_PALETTE, CHART_PRIMARY, CHART_POSITIVE, CHART_NEGATIVE, FONT_SIZE, withAlpha } from '../../utils/chartTheme';
 import type { Movie } from '../../types/movie';
 
 interface BoxOfficeTabProps { movies: Movie[] }
 
-const MIN_BUDGET_FOR_ROI = 100_000;
 const formatRoi = (n: number): string => `${n.toFixed(1)}x`;
 
 const BoxOfficeTab: React.FC<BoxOfficeTabProps> = ({ movies }) => {
   const { isDark } = useTheme();
   const drillDown = useDrillDown();
+  const openFilmAt = useOpenFilmAt();
 
-  const topGrossingData = useMemo<ChartData<'bar'>>(() => {
-    const top = [...movies]
-      .filter(m => movieNumbers(m).revenue !== null)
-      .sort((a, b) => (movieNumbers(b).revenue ?? 0) - (movieNumbers(a).revenue ?? 0))
-      .slice(0, 20);
-    return {
-      labels: top.map(m => m.Name),
-      datasets: [{
-        label: 'Box Office Revenue',
-        data: top.map(m => movieNumbers(m).revenue ?? 0),
-        backgroundColor: CHART_PALETTE[1],
-      }],
+  // Every figure comes from the pure `boxOfficeFigures` (unknown revenue/budget skipped, genre minimum).
+  const figures = useMemo(() => boxOfficeFigures(movies), [movies]);
+
+  const topGrossingData = useMemo(() => bars(figures.topGross, 'Box Office Revenue', CHART_PALETTE[1]), [figures]);
+  const topBudgetData = useMemo(() => bars(figures.topBudget, 'Budget', CHART_PRIMARY), [figures]);
+
+  // Median per genre (one blockbuster can't lift a genre); the mean and the films sit beside it.
+  const avgRevenueByGenreData = useMemo(() => bars(figures.genreRevenue, 'Median Box Office Revenue', CHART_PALETTE[2]), [figures]);
+  const genreExtras = useMemo(() => [
+    { label: 'Mean', values: figures.genreRevenue.means, format: formatRevenue },
+    filmsExtra(figures.genreRevenue.counts),
+  ], [figures]);
+
+  const flopsData = useMemo(() => bars(figures.flops, 'Loss (Revenue − Budget)', CHART_NEGATIVE), [figures]);
+
+  const { budgetRevenueData, budgetRevenueLabels } = useMemo(() => {
+    const { points } = figures.budgetRevenue;
+    const data: ChartData<'scatter'> = {
+      datasets: [{ label: 'Movies', data: points.map((p) => ({ x: p.x, y: p.y })), backgroundColor: withAlpha(CHART_PALETTE[5], 0.55) }],
     };
-  }, [movies]);
+    return { budgetRevenueData: data, budgetRevenueLabels: points.map((p) => p.name) };
+  }, [figures]);
 
-  const topBudgetData = useMemo<ChartData<'bar'>>(() => {
-    const top = [...movies]
-      .filter(m => movieNumbers(m).budget !== null)
-      .sort((a, b) => (movieNumbers(b).budget ?? 0) - (movieNumbers(a).budget ?? 0))
-      .slice(0, 20);
-    return {
-      labels: top.map(m => m.Name),
-      datasets: [{
-        label: 'Budget',
-        data: top.map(m => movieNumbers(m).budget ?? 0),
-        backgroundColor: CHART_PRIMARY,
-      }],
-    };
-  }, [movies]);
+  const topProfitData = useMemo(() => {
+    const data = bars(figures.topProfit, 'Profit (Revenue − Budget)', CHART_POSITIVE);
+    data.datasets[0].backgroundColor = figures.topProfit.values.map((p) => ((p ?? 0) >= 0 ? CHART_POSITIVE : CHART_NEGATIVE));
+    return data;
+  }, [figures]);
 
-  const avgRevenueByGenreData = useMemo<ChartData<'bar'>>(() => {
-    const avgs = averagesBy(movies, (m) => splitNames(m.Genres), (m) => movieNumbers(m).revenue); // revenue ≤ 0 = unknown (null)
-    const top = topAverages(avgs, 15);
-    return {
-      labels: top.map(([g]) => g),
-      datasets: [{
-        label: 'Avg Box Office Revenue',
-        data: top.map(([, v]) => v),
-        backgroundColor: CHART_PALETTE[2],
-      }],
-    };
-  }, [movies]);
+  const topRoiData = useMemo(() => bars(figures.topRoi, 'ROI (Revenue / Budget)', CHART_PALETTE[5]), [figures]);
 
-  const topProfitData = useMemo<ChartData<'bar'>>(() => {
-    const top = movies
-      .map(m => ({ name: m.Name, revenue: movieNumbers(m).revenue ?? 0, budget: movieNumbers(m).budget ?? 0 }))
-      .filter(m => m.revenue > 0 && m.budget > 0)
-      .map(m => ({ name: m.name, profit: m.revenue - m.budget }))
-      .sort((a, b) => b.profit - a.profit)
-      .slice(0, 20);
-    return {
-      labels: top.map(m => m.name),
-      datasets: [{
-        label: 'Profit (Revenue − Budget)',
-        data: top.map(m => m.profit),
-        backgroundColor: top.map(m => (m.profit >= 0 ? CHART_POSITIVE : CHART_NEGATIVE)),
-      }],
-    };
-  }, [movies]);
-
-
-  const topRoiData = useMemo<ChartData<'bar'>>(() => {
-    const top = movies
-      .map(m => ({ name: m.Name, revenue: movieNumbers(m).revenue ?? 0, budget: movieNumbers(m).budget ?? 0 }))
-      .filter(m => m.revenue > 0 && m.budget >= MIN_BUDGET_FOR_ROI)
-      .map(m => ({ name: m.name, roi: m.revenue / m.budget }))
-      .sort((a, b) => b.roi - a.roi)
-      .slice(0, 20);
-    return {
-      labels: top.map(m => m.name),
-      datasets: [{
-        label: 'ROI (Revenue / Budget)',
-        data: top.map(m => parseFloat(m.roi.toFixed(2))),
-        backgroundColor: CHART_PALETTE[5],
-      }],
-    };
-  }, [movies]);
+  // Film bars open their film; genre bars drill down.
 
   const handleGenreClick = (index: number) => {
-    const genre = avgRevenueByGenreData.labels?.[index] as string | undefined;
+    const genre = drillableLabelAt(avgRevenueByGenreData.labels, index);
     if (genre) drillDown({ genres: [genre] });
   };
 
   return (
     <Row gutter={[24, 24]}>
       <Col xs={24} lg={12}>
-        <ChartBlock title="Top 20 Highest Grossing Films" height={480} isDark={isDark}>
-          <HorizontalBarChart data={topGrossingData} height={480} isDark={isDark} formatValue={formatRevenue} />
+        <ChartBlock title="Top 20 Highest Grossing Films" isDark={isDark} coverage={figures.topGross.coverage}>
+          <HorizontalBarChart data={topGrossingData} isDark={isDark} formatValue={formatRevenue} onElementClick={openFilmAt(figures.topGross.films)} clickAction="film" />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
-        <ChartBlock title="Top 20 Highest Budget Films" height={480} isDark={isDark}>
-          <HorizontalBarChart data={topBudgetData} height={480} isDark={isDark} formatValue={formatRevenue} />
+        <ChartBlock title="Top 20 Highest Budget Films" isDark={isDark} coverage={figures.topBudget.coverage}>
+          <HorizontalBarChart data={topBudgetData} isDark={isDark} formatValue={formatRevenue} onElementClick={openFilmAt(figures.topBudget.films)} clickAction="film" />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
-        <ChartBlock title="Top 20 Most Profitable Films (Revenue − Budget)" height={480} isDark={isDark}>
-          <HorizontalBarChart data={topProfitData} height={480} isDark={isDark} formatValue={formatRevenue} />
+        <ChartBlock title="Top 20 Most Profitable Films (Revenue − Budget)" isDark={isDark} coverage={figures.topProfit.coverage}>
+          <HorizontalBarChart data={topProfitData} isDark={isDark} formatValue={formatRevenue} onElementClick={openFilmAt(figures.topProfit.films)} clickAction="film" />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
-        <ChartBlock title={`Top 20 by ROI (Revenue / Budget, min $${MIN_BUDGET_FOR_ROI / 1000}K budget)`} height={480} isDark={isDark}>
-          <HorizontalBarChart data={topRoiData} height={480} isDark={isDark} formatValue={formatRoi} />
+        <ChartBlock title={`Top 20 by ROI (Revenue / Budget, min $${MIN_BUDGET_FOR_ROI / 1000}K budget)`} isDark={isDark} coverage={figures.topRoi.coverage}>
+          <HorizontalBarChart data={topRoiData} isDark={isDark} formatValue={formatRoi} onElementClick={openFilmAt(figures.topRoi.films)} clickAction="film" />
+        </ChartBlock>
+      </Col>
+      <Col xs={24} lg={12}>
+        <ChartBlock title="Biggest Flops (Revenue − Budget)" isDark={isDark} coverage={figures.flops.coverage}>
+          {figures.flops.labels.length > 0 ? (
+            <HorizontalBarChart data={flopsData} isDark={isDark} formatValue={formatRevenue} onElementClick={openFilmAt(figures.flops.films)} clickAction="film" />
+          ) : (
+            <p style={{ color: 'var(--text-secondary)', fontSize: FONT_SIZE.body, margin: 0 }}>No movie in scope lost money.</p>
+          )}
+        </ChartBlock>
+      </Col>
+      <Col xs={24} lg={12}>
+        <ChartBlock title="Budget vs Revenue" height={480} isDark={isDark} coverage={figures.budgetRevenue.coverage}>
+          <ScatterChart
+            data={budgetRevenueData} isDark={isDark} xLabel="Budget" yLabel="Revenue" pointLabels={budgetRevenueLabels}
+            xScale="logarithmic" yScale="logarithmic" guides={BUDGET_GUIDES} formatValue={formatRevenue}
+            onElementClick={openFilmAt(figures.budgetRevenue.films)} clickAction="film"
+          />
         </ChartBlock>
       </Col>
       <Col xs={24}>
-        <ChartBlock title="Average Box Office Revenue by Genre (Top 15)" height={440} isDark={isDark}>
-          <HorizontalBarChart data={avgRevenueByGenreData} height={440} isDark={isDark} formatValue={formatRevenue} onElementClick={handleGenreClick} />
+        <ChartBlock title="Median Box Office Revenue by Genre (Top 15)" isDark={isDark} coverage={figures.genreRevenue.coverage}>
+          <HorizontalBarChart
+            data={avgRevenueByGenreData} isDark={isDark} formatValue={formatRevenue}
+            extras={genreExtras} onElementClick={handleGenreClick}
+          />
         </ChartBlock>
       </Col>
     </Row>

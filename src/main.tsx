@@ -4,9 +4,7 @@ import {
   Chart as ChartJS,
   BarController,
   LineController,
-  DoughnutController,
-  RadarController,
-  PolarAreaController,
+  DoughnutController,
   ScatterController,
   BarElement,
   LineElement,
@@ -14,7 +12,7 @@ import {
   ArcElement,
   CategoryScale,
   LinearScale,
-  RadialLinearScale,
+  LogarithmicScale,
   Tooltip,
   Legend,
   Filler,
@@ -22,13 +20,12 @@ import {
 import AppCrashBoundary from './components/AppCrashBoundary';
 import './index.css';
 import App from './App';
+import { FONT_STACK } from './theme/tokens';
 
 ChartJS.register(
   BarController,
   LineController,
-  DoughnutController,
-  RadarController,
-  PolarAreaController,
+  DoughnutController,
   ScatterController,
   BarElement,
   LineElement,
@@ -36,11 +33,13 @@ ChartJS.register(
   ArcElement,
   CategoryScale,
   LinearScale,
-  RadialLinearScale,
+  LogarithmicScale,
   Tooltip,
   Legend,
   Filler
 );
+// One font for every chart's text, the page's own stack (`chart-readability`); read at chart creation.
+ChartJS.defaults.font.family = FONT_STACK;
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Root element not found');

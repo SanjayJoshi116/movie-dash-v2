@@ -8,6 +8,14 @@ import { withAlpha } from '../utils/chartTheme';
  * `src/utils/chartTheme.ts`, not here.
  */
 
+/**
+ * The app's font stack: `index.css`'s body `font-family` (`themeTokens.test.ts` checks the copy), antd's
+ * `fontFamily` token and Chart.js's default font (`main.tsx`), so charts and the page use one family
+ * (`chart-readability`). Segoe UI on Windows, the system font elsewhere.
+ */
+export const FONT_STACK =
+  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif";
+
 /** The brand accent, the same in both themes: antd `colorPrimary`/`colorInfo`, the logo, tints. */
 export const ACCENT = '#818cf8';
 

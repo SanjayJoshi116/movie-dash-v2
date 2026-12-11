@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chartTableToCsv, tableFromChartData, tableFromMatrix, tableFromScatter } from '../../src/components/Charts/chartTable';
+import { chartTableToCsv, extraTooltipLine, filmsExtra, tableFromChartData, tableFromMatrix, tableFromScatter } from '../../src/components/Charts/chartTable';
 
 test('single series: one row per label, the dataset label as its column', () => {
   const t = tableFromChartData({ labels: ['English', 'French'], datasets: [{ label: 'Movies', data: [12, 3] }] });
@@ -48,4 +48,24 @@ test('matrix: rows are y labels, columns x labels; missing cells are null', () =
 test('CSV: raw numbers, blanks for null, text cells formula-guarded and quoted', () => {
   const t = tableFromChartData({ labels: ['=SUM(A1)', 'Lee, Ang'], datasets: [{ label: 'Profit', data: [-5, null] }] });
   assert.equal(chartTableToCsv(t), "Category,Profit\n'=SUM(A1),-5\n\"Lee, Ang\",");
+});
+
+test('extras add one column each: raw values for the CSV, formatted for display', () => {
+  const t = tableFromChartData(
+    { labels: ['Drama', 'Western'], datasets: [{ label: 'Avg Vote', data: [6.5, 7.04] }] },
+    undefined,
+    [filmsExtra([662, 3]), { label: 'Mean', values: [1500000, null], format: () => '$1.5M' }],
+  );
+  assert.deepEqual(t.columns, ['Category', 'Avg Vote', 'Films', 'Mean']);
+  assert.deepEqual(t.rows[0], { label: 'Drama', values: [6.5, 662, 1500000], display: ['6.5', '662', '$1.5M'] });
+  assert.deepEqual(t.rows[1].values, [7.04, 3, null]);
+  assert.equal(t.rows[1].display[2], '—');
+  assert.equal(chartTableToCsv(t).split('\n')[1], 'Drama,6.5,662,1500000');
+});
+
+test('extraTooltipLine: the films wording, the default label form, nothing for a missing value', () => {
+  assert.equal(extraTooltipLine(filmsExtra([1, 12, null]), 0), '1 film');
+  assert.equal(extraTooltipLine(filmsExtra([1, 1200, null]), 1), '1,200 films');
+  assert.equal(extraTooltipLine(filmsExtra([1, 12, null]), 2), null);
+  assert.equal(extraTooltipLine({ label: 'Mean', values: [2.5] }, 0), 'Mean: 2.5');
 });

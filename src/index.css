@@ -439,6 +439,11 @@ html[data-motion='reduce'] .ant-card.lift-on-hover:hover {
   font-size: 12px;
 }
 
+/* The chart's coverage line under its title (stats-honest-averages). */
+.chart-data-caption-note {
+  display: block;
+}
+
 .chart-data-table th,
 .chart-data-table td {
   padding: 6px 10px;

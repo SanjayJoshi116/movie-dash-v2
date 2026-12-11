@@ -205,9 +205,74 @@ export function chartCanvas(page: Page, title: string): Locator {
   return activeTabPane(page).getByRole('heading', { name: title, exact: true }).locator('xpath=../..').locator('canvas');
 }
 
+/** A Stats chart card (the innermost element holding its title heading), in the active tab. */
+export function statsChartCard(page: Page, title: string): Locator {
+  return activeTabPane(page).locator('div').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).last();
+}
+
+/** A Stats chart's "Show data" table, captioned by the chart title, in the active tab. */
+export function chartDataTable(page: Page, title: string): Locator {
+  return activeTabPane(page).getByRole('table', { name: title });
+}
+
 /** The canvas of a Dashboard mini chart, by its card title. */
 export function dashboardChartCanvas(page: Page, title: string): Locator {
   return page.getByText(title, { exact: true }).locator('xpath=..').locator('canvas');
+}
+
+/**
+ * The viewport coordinates (what `page.mouse` takes) of chart element `index` (bar, arc, point or matrix cell) of the chart in
+ * the card titled `title`, read from the dev-only chart registry (`window.__charts`,
+ * `chart-test-registry`): the element's centre (`getCenterPoint()`, else `tooltipPosition()` for points)
+ * plus its canvas's viewport position. Waits
+ * until the chart exists and the element has stopped moving for two frames (bars animate in).
+ * Exact and layout-independent: use it for new chart clicks instead of sweeping for the cursor.
+ */
+export async function chartElementPoint(
+  page: Page, title: string, index: number, datasetIndex = 0,
+): Promise<{ x: number; y: number }> {
+  type Probe = { x: number; y: number; settled: boolean } | { error: string };
+  let point: { x: number; y: number } | undefined;
+  await expect.poll(async () => {
+    const probe = await page.evaluate(([t, i, d]) => new Promise<Probe>((resolve) => {
+      type Element = {
+        tooltipPosition: (final?: boolean) => { x: number; y: number };
+        getCenterPoint?: (final?: boolean) => { x: number; y: number };
+      };
+      type Chart = { canvas: HTMLCanvasElement; getDatasetMeta: (n: number) => { data: Element[] } };
+      const read = (): Probe => {
+        const charts = (window as unknown as { __charts?: Record<string, Chart[]> }).__charts?.[t] ?? [];
+        if (charts.length !== 1) return { error: `${charts.length} charts titled "${t}"` };
+        const element = charts[0].getDatasetMeta(d).data[i];
+        if (!element) return { error: `no element ${i} in dataset ${d}` };
+        // A bar's tooltip position is its top edge: aim at its centre where the element has one.
+        const pos = element.getCenterPoint ? element.getCenterPoint(false) : element.tooltipPosition(false);
+        const box = charts[0].canvas.getBoundingClientRect();
+        return { x: box.left + pos.x, y: box.top + pos.y, settled: false };
+      };
+      const first = read();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const second = read();
+        if ('error' in first || 'error' in second) { resolve('error' in second ? second : first); return; }
+        resolve({ ...second, settled: first.x === second.x && first.y === second.y });
+      }));
+    }), [title, index, datasetIndex] as const);
+    if ('error' in probe) return probe.error;
+    if (!probe.settled) return 'moving';
+    point = { x: probe.x, y: probe.y };
+    return 'ready';
+  }, { message: `chart element ${index} of "${title}"` }).toBe('ready');
+  return point!;
+}
+
+/** Scrolls the chart titled `title` into view and clicks its element `index` at its exact centre. */
+export async function clickChartElement(page: Page, title: string, index: number, datasetIndex = 0): Promise<void> {
+  await page.evaluate((t) => {
+    const charts = (window as unknown as { __charts?: Record<string, { canvas: HTMLCanvasElement }[]> }).__charts?.[t];
+    charts?.[0]?.canvas.scrollIntoView({ block: 'center' });
+  }, title);
+  const { x, y } = await chartElementPoint(page, title, index, datasetIndex);
+  await page.mouse.click(x, y);
 }
 
 /** Language codes grouped by the display name the UI shows (several codes can share one name, B146). */

@@ -43,7 +43,7 @@ const STATS_TABS = [
   { key: 'overview', name: 'Overview' },
   { key: 'people', name: 'People' },
   { key: 'ratings', name: 'Ratings' },
-  { key: 'runtime', name: 'Runtime & Geography' },
+  { key: 'runtime', name: 'Runtime' },
   { key: 'boxoffice', name: 'Box Office' },
   { key: 'explore', name: 'Explore' },
 ];
@@ -61,6 +61,16 @@ const VIEWS: { label: string; open: (page: Page) => Promise<void> }[] = [
       await page.goto('/');
       await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
       await expect(page.getByRole('list', { name: 'Recent releases' })).toBeVisible();
+    },
+  },
+  {
+    // `dashboard-chart-access`: a mini chart card's data table open.
+    label: 'dashboard-chart-data',
+    open: async (page) => {
+      await page.goto('/');
+      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Show data' }).first().click();
+      await expect(page.getByRole('table').first()).toBeVisible();
     },
   },
   { label: 'movies-table', open: openMovies },

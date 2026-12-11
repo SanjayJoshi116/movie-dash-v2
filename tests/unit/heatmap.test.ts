@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cellValue, decadeGenreMatrix, formatCell } from '../../src/utils/heatmap';
+import { cellShortText, cellValue, decadeGenreMatrix, formatCell, keyLabel, shownRange } from '../../src/utils/heatmap';
 import { movie } from './fixtures';
 
 const rows = [
@@ -45,4 +45,14 @@ test('cell text per mode', () => {
   assert.equal(formatCell('count', 14, 1990, 'Drama'), '14 movies');
   assert.equal(formatCell('decade', 66.7, 1990, 'Drama'), '67% of the 1990s');
   assert.equal(formatCell('genre', 50, 1990, 'Drama'), '50% of Drama films');
+});
+
+test('cellShortText, keyLabel and shownRange (chart-readability key and cell values)', () => {
+  assert.equal(cellShortText('count', 1234), '1,234');
+  assert.equal(cellShortText('decade', 23.4), '23%');
+  assert.equal(keyLabel('count', 1), '1 movie');
+  assert.equal(keyLabel('count', 120), '120 movies');
+  assert.equal(keyLabel('genre', 37.6), '38%');
+  assert.deepEqual(shownRange([0, 3, 1, 0, 120]), { min: 1, max: 120 });
+  assert.equal(shownRange([0, 0]), null);
 });

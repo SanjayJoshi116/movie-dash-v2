@@ -1,5 +1,6 @@
 import type { Movie } from '../types/movie';
 import { movieNumbers } from './movieNumbers';
+import { groupByField, topNWithOther } from './statsHelpers';
 
 // The Stats Overview summary figures (`stats-overview-honest`), computed once per scope and rendered
 // directly (no count-up). `null` = unknown: no movie in scope has a known runtime / a year.
@@ -16,6 +17,14 @@ export interface OverviewFigures {
   shortestFilms: Movie[];
   earliest: number | null;
   latest: number | null;
+}
+
+/**
+ * Movies per production country, 7 largest + "Other" (`stats-tabs-regroup`): a co-production counts
+ * once toward each of its countries.
+ */
+export function countryCounts(movies: Movie[]): Record<string, number> {
+  return topNWithOther(groupByField(movies, 'Production Country'));
 }
 
 export function overviewFigures(movies: readonly Movie[]): OverviewFigures {

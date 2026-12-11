@@ -205,9 +205,9 @@ Every average-rating figure on the Stats tabs (by director, actor, genre, langua
 - **WHEN** a director has one film rated 8.0 and one unrated film (vote average 0)
 - **THEN** the director does not appear in "Highest Rated Directors (2+ films)", and no rating chart shows them with an average of 4.0
 
-#### Scenario: Language radar
+#### Scenario: Language averages
 - **WHEN** some movies have no language, or a language has only unrated movies
-- **THEN** the "Average Vote by Language" radar has no "Unknown" axis and no axis with an average of 0
+- **THEN** "Average Vote by Language" has no "Unknown" bar and no bar with an average of 0
 
 ### Requirement: Stats average-vote-by-year line covers a continuous span
 The Ratings tab's "Average Vote by Year" line SHALL show every year from the earliest to the latest year with a rated release in scope, in ascending order. Years with no rated movie SHALL appear as a gap in the line, not as a point, and SHALL NOT be drill-down targets.
@@ -303,7 +303,7 @@ The Top 10 list SHALL offer Highest Rated, Lowest Rated, Most Voted, Longest Run
 - **THEN** Shortest Runtime is still selected
 
 ### Requirement: The heatmap shows shares and drills down
-The Decade × Genre heatmap SHALL offer three value modes: the count of movies, the share of the decade's movies, and the share of the genre's movies; cell colour and tooltip SHALL follow the shown mode. Activating a cell with at least one movie SHALL open the Movies page filtered to that genre and decade, within the Stats scope. Cells with no movies SHALL NOT be drill-down targets.
+The Decade × Genre heatmap SHALL offer three value modes: the count of movies, the share of the decade's movies, and the share of the genre's movies; cell colour and tooltip SHALL follow the shown mode. Cell colours SHALL come from the theme's sequential ramp, a higher value always drawn with more contrast against the page background. A cell with no movies SHALL be drawn without fill, distinguishable from a cell with few movies. A key next to the chart SHALL show the ramp from the lowest to the highest non-zero value shown, labelled in the current mode's unit, with a separate swatch for empty cells. Activating a cell with at least one movie SHALL open the Movies page filtered to that genre and decade, within the Stats scope. Cells with no movies SHALL NOT be drill-down targets.
 
 #### Scenario: Share of decade
 - **WHEN** the user switches the heatmap to share of decade
@@ -316,6 +316,14 @@ The Decade × Genre heatmap SHALL offer three value modes: the count of movies, 
 #### Scenario: Empty cell
 - **WHEN** the pointer is over a cell with no movies
 - **THEN** it shows no pointer cursor and clicking it does nothing
+
+#### Scenario: Empty versus few
+- **WHEN** one cell has 0 movies and another has 1
+- **THEN** the 0 cell has no fill and the 1 cell has the ramp's lightest fill
+
+#### Scenario: Key follows the mode
+- **WHEN** the heatmap shows counts from 0 to 120 (lowest non-empty cell 1), and the user then switches to share of decade with cells from 2% to 38%
+- **THEN** the key first reads from 1 movie to 120 movies, then from 2% to 38%, and its empty swatch stands for 0
 
 ### Requirement: Stats Overview describes a catalogue, not a watch log
 The Stats Overview SHALL present the sum of the scope's runtimes as total runtime, in minutes, hours, days and years, and SHALL NOT describe it as time watched.
@@ -367,3 +375,231 @@ A chart exported as an image from the Stats page SHALL show the chart's title an
 #### Scenario: Unscoped export
 - **WHEN** Stats is not scoped
 - **THEN** the image shows the title and the full year span with the catalogue's movie count
+
+### Requirement: Stats charts state their coverage
+A chart on the People, Ratings, Runtime or Box Office tab that leaves out movies whose value is unknown (no rating, no runtime, no revenue, no budget, no release year) or that don't meet its vote rule SHALL say how many movies in scope it is based on, below its title, in the form "Based on N of T movies <condition>". The statement SHALL be omitted when no movie in scope is left out. It SHALL also appear in the chart's exported image and in its data table caption. When a ranking leaves out categories for having too few films, the statement SHALL say so.
+
+#### Scenario: Box office coverage
+- **WHEN** 919 of the 1,989 movies in scope have a known revenue
+- **THEN** "Average Box Office Revenue by Genre" reads "Based on 919 of 1,989 movies with known revenue" below its title
+
+#### Scenario: Nothing left out
+- **WHEN** every movie in scope has a known runtime
+- **THEN** "Top 50 Longest Films" shows no coverage statement
+
+#### Scenario: Scope changes the numbers
+- **WHEN** the Stats scope is narrowed to 2010–2019
+- **THEN** each coverage statement counts only movies in that scope
+
+#### Scenario: Exported image
+- **WHEN** the user downloads a chart with a coverage statement as PNG
+- **THEN** the image shows the statement under the title and scope lines
+
+### Requirement: Average charts show their sample sizes
+Every chart on the People, Ratings, Runtime or Box Office tab that plots an average SHALL show, for each bar or point, how many movies the average is based on: in its tooltip, and as a column of the chart's data table and its CSV download.
+
+#### Scenario: Tooltip
+- **WHEN** the user hovers the "Drama" bar of "Average Vote by Genre" and 662 rated Drama movies are in scope
+- **THEN** the tooltip shows the average and "662 films"
+
+#### Scenario: Data table
+- **WHEN** the user shows the data of "Average Vote by Year"
+- **THEN** each year row lists its average vote and its number of rated films
+
+### Requirement: Category average rankings need enough films
+A chart that ranks categories by an average ("Average Vote by Genre", "Average Vote by Language", "Average Box Office Revenue by Genre") SHALL include only categories with at least 5 movies whose value is known, unless fewer than 3 categories in scope meet that minimum, in which case every category with a known value SHALL be included. The minimum SHALL NOT depend on a movie's vote count. Averages over an ordered axis (release year, runtime length, decade) SHALL have no minimum.
+
+#### Scenario: Small genre left out
+- **WHEN** Western has 3 rated movies and at least 3 genres have 5 or more
+- **THEN** Western does not appear in "Average Vote by Genre", and the coverage statement says categories with fewer than 5 films are left out
+
+#### Scenario: Small catalogue
+- **WHEN** only 2 genres have 5 or more rated movies in scope
+- **THEN** "Average Vote by Genre" includes every genre with a rated movie
+
+#### Scenario: Few-vote language kept
+- **WHEN** a language has 265 rated movies, of which 5 have 50 or more votes
+- **THEN** its average in "Average Vote by Language" is based on all 265
+
+#### Scenario: Sparse year
+- **WHEN** a release year has 1 rated movie
+- **THEN** "Average Vote by Year" still plots that year, with "1 film" in its tooltip
+
+### Requirement: Film charts open the film
+On the Stats page, a chart element that stands for one film SHALL open that film's details drawer when activated: the bars of "Top 50 Longest Films", "Top 20 Highest Grossing Films", "Top 20 Highest Budget Films", "Top 20 Most Profitable Films" and the ROI ranking, and the points of the vote count vs vote average scatter. Such elements SHALL show a pointer cursor. Two films with the same name SHALL each open their own film.
+
+#### Scenario: Opening the longest film
+- **WHEN** the user clicks the first bar of "Top 50 Longest Films"
+- **THEN** the details drawer opens for the film with the longest runtime in scope
+
+#### Scenario: Opening a scatter point
+- **WHEN** the user clicks a point of the vote count vs vote average scatter
+- **THEN** the details drawer opens for the film that point plots
+
+#### Scenario: Same-named films
+- **WHEN** two films named "Hamlet" appear in "Top 20 Highest Grossing Films"
+- **THEN** each bar opens the drawer for its own film
+
+### Requirement: People and company charts drill down
+The bars of "Top 15 Actors & Actresses" and "Highest Rated Actors & Actresses" SHALL drill down to the Movies page filtered by that actor, and the segments of "Movies by Production Company" SHALL drill down by that company, within the Stats scope like every Stats drill-down. "Other" SHALL NOT be a drill-down target.
+
+#### Scenario: Actor drill-down
+- **WHEN** the user clicks an actor's bar in "Top 15 Actors & Actresses" showing 7 appearances
+- **THEN** the Movies page lists the 7 films in scope with that actor
+
+#### Scenario: Company drill-down within a scope
+- **WHEN** Stats is narrowed to 2000–2009 and the user clicks a company segment
+- **THEN** the Movies page lists that company's films released in 2000–2009
+
+#### Scenario: Other segment
+- **WHEN** the user hovers the "Other" segment of "Movies by Production Company"
+- **THEN** no pointer cursor shows and clicking it does nothing
+
+### Requirement: The vote scatter shows which ratings stand on too few votes
+The vote count vs vote average scatter SHALL use a logarithmic vote-count axis, and, while the minimum-votes rule of the top-rated rankings applies, SHALL shade the region below that minimum and label it with the minimum ("Fewer than 50 votes"). When the rule is dropped (too few films meet it), no region SHALL be shaded.
+
+#### Scenario: Wide vote range
+- **WHEN** the films in scope have vote counts from 1 to 36,854
+- **THEN** the vote-count axis ticks grow by powers of ten and the points spread across the width
+
+#### Scenario: Trust band
+- **WHEN** enough films have 50 or more votes for the rule to apply
+- **THEN** the area left of 50 votes is shaded and labelled "Fewer than 50 votes"
+
+#### Scenario: Small catalogue
+- **WHEN** fewer films meet the vote minimum than the rule needs
+- **THEN** the scatter shows no shaded band
+
+### Requirement: The Runtime tab shows how long the films are
+The Stats tab for runtime SHALL be named "Runtime" and SHALL keep the address `?tab=runtime`. It SHALL show a "Runtime Distribution" chart counting the movies in scope with a known runtime in each runtime bucket (the same buckets as "Avg Vote by Runtime Length"). Clicking a bucket SHALL drill down to that runtime range, listing exactly the movies it counts. The tab SHALL NOT show country or genre charts.
+
+#### Scenario: Distribution counts
+- **WHEN** 846 movies in scope run 120 to 149 minutes
+- **THEN** the "120–150 min" bar of "Runtime Distribution" shows 846
+
+#### Scenario: Bucket drill-down
+- **WHEN** the user clicks the "90–120 min" bar
+- **THEN** the Movies page lists the movies with a runtime from 90 to 119 minutes, as many as the bar showed
+
+#### Scenario: Old link
+- **WHEN** the user opens `/stats?tab=runtime`
+- **THEN** the Runtime tab is shown
+
+### Requirement: Country counts are on the Overview tab
+The Overview tab SHALL show "Movies by Country" as a bar chart with the 7 largest production countries plus "Other", each in a distinct colour, counting a co-production toward each of its countries. Clicking a named country SHALL drill down by that country; "Other" SHALL NOT be a drill-down target.
+
+#### Scenario: Co-production
+- **WHEN** a movie is produced in "United Kingdom, United States of America"
+- **THEN** it counts toward both bars, and no bar is named "United Kingdom, United States of America"
+
+#### Scenario: Country drill-down
+- **WHEN** the user clicks the "France" bar showing 12
+- **THEN** the Movies page lists the 12 movies in scope produced in France
+
+### Requirement: Language averages are a ranked bar chart
+"Average Vote by Language" SHALL be a bar chart sorted by average, highest first, naming each language by its full name. Clicking a language SHALL drill down by that language.
+
+#### Scenario: Sorted bars
+- **WHEN** Japanese averages 7.8 and English 6.8
+- **THEN** the Japanese bar comes before the English bar
+
+#### Scenario: Language drill-down
+- **WHEN** the user clicks the "Japanese" bar
+- **THEN** the Movies page lists the movies in scope whose language is Japanese
+
+### Requirement: Box Office shows losses and budget against revenue
+The Box Office tab SHALL show "Biggest Flops": the 20 movies with the largest loss (revenue minus budget below zero) among movies with a known revenue and a budget of at least $100K, largest loss first, in the loss colour. It SHALL show "Budget vs Revenue": a scatter of every movie in scope with both values known, on logarithmic axes, with a break-even line (revenue equals budget) and a line at revenue 2.5 times budget, each labelled. Bars and points of both charts SHALL open the film's details drawer.
+
+#### Scenario: No losses in scope
+- **WHEN** no movie in scope earned less than its budget
+- **THEN** "Biggest Flops" shows no bars and says no movie in scope lost money
+
+#### Scenario: Small-budget loss left out
+- **WHEN** a movie had a $50K budget and $10K revenue
+- **THEN** it does not appear in "Biggest Flops"
+
+#### Scenario: Reading the scatter
+- **WHEN** a movie had a $100M budget and $80M revenue
+- **THEN** its point lies below the break-even line
+
+#### Scenario: Opening a flop
+- **WHEN** the user clicks the first bar of "Biggest Flops"
+- **THEN** the details drawer opens for the movie with the largest loss
+
+### Requirement: Revenue by genre is a median
+The Box Office tab SHALL rank genres by their median revenue in "Median Box Office Revenue by Genre", over movies with a known revenue. The tooltip and the data table SHALL also give each genre's mean revenue and number of films. Clicking a genre SHALL drill down by that genre.
+
+#### Scenario: Blockbuster skew
+- **WHEN** a genre has revenues of $10M, $20M, $30M and $2B
+- **THEN** its bar shows a median of $25M, and its tooltip also shows a mean of $515M and 4 films
+
+### Requirement: People shows frequent director–actor pairs
+The People tab SHALL show "Frequent Director × Actor Pairs": the 15 director–actor pairs with the most films in scope that list both, each with at least 2 shared films, most first; a director credited as an actor in their own film SHALL NOT form a pair. Clicking a pair SHALL drill down to the movies with that director and that actor.
+
+#### Scenario: Recurring pair
+- **WHEN** a director made 8 films in scope with the same lead actor
+- **THEN** the pair appears with 8 films
+
+#### Scenario: Director acting in own film
+- **WHEN** a director is also listed as an actor in 11 of their films
+- **THEN** no pair names that person twice
+
+#### Scenario: Pair drill-down
+- **WHEN** the user clicks a pair showing 8 films
+- **THEN** the Movies page lists those 8 films, filtered by both the director and the actor
+
+### Requirement: Touch drill-downs take two taps
+On a chart that drills down or opens a film when an element is activated, a touch tap on an element SHALL first only show that element's tooltip. A second tap on the same element SHALL perform the action. A tap on another element SHALL show that element's tooltip instead, and a tap outside the elements SHALL cancel. Mouse and pen clicks SHALL perform the action on the first click.
+
+#### Scenario: First tap shows the value
+- **WHEN** a phone user taps the "Drama" segment of the Dashboard's genre chart once
+- **THEN** the tooltip for Drama shows and the page does not change
+
+#### Scenario: Second tap drills down
+- **WHEN** the user then taps the "Drama" segment again
+- **THEN** the Movies page opens filtered by Drama
+
+#### Scenario: Tapping another element
+- **WHEN** after one tap on Drama the user taps "Comedy" once
+- **THEN** Comedy's tooltip shows and the page does not change
+
+#### Scenario: Mouse click
+- **WHEN** a desktop user clicks the "Drama" segment once
+- **THEN** the Movies page opens filtered by Drama
+
+### Requirement: Drill-down charts say how to drill down
+A chart card on the Dashboard or Stats page whose chart elements can be activated SHALL show a short hint below its title naming the action and the element kind, worded for the input in use: "Click a bar to see those movies" for a mouse, "Tap a bar twice to see those movies" for touch. A chart whose elements open a film SHALL say "to open the film". A chart with no activatable elements SHALL show no hint.
+
+#### Scenario: Desktop hint
+- **WHEN** a desktop user views the Dashboard's "Rating Distribution"
+- **THEN** the card reads "Click a bar to see those movies"
+
+#### Scenario: Touch hint
+- **WHEN** a phone user views the Dashboard's genre chart
+- **THEN** the card reads "Tap a segment twice to see those movies"
+
+#### Scenario: No hint without drill-down
+- **WHEN** a Stats chart card holds a chart with no click action
+- **THEN** that card shows no hint
+
+### Requirement: Doughnut charts show each segment's share
+A doughnut chart's tooltip SHALL give the segment's value and its share of the chart's total, including "Other", rounded to a whole percent, and its data table SHALL include the share.
+
+#### Scenario: Genre share
+- **WHEN** the Dashboard genre chart totals 1,960 and the user hovers "Drama" with 412
+- **THEN** the tooltip reads "Drama: 412 (21%)"
+
+#### Scenario: Share in the table
+- **WHEN** the user shows the data of "Movies by Production Company"
+- **THEN** each row lists the company's count and its share
+
+### Requirement: Ranked bar charts label every bar
+A horizontal bar chart SHALL label every bar on its category axis. It SHALL be tall enough to do so unless a height is given. A label longer than 28 characters SHALL be shortened with "…", and the full label SHALL remain in the tooltip and the data table.
+
+#### Scenario: Fifty films
+- **WHEN** "Top 50 Longest Films" shows 50 bars
+- **THEN** all 50 film names appear on its axis
+
+#### Scenario: Long name
+- **WHEN** a film's name has 40 characters
+- **THEN** its axis label shows the first part followed by "…", and its tooltip shows the full name

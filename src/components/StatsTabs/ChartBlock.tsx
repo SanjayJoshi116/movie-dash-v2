@@ -1,11 +1,14 @@
-import React, { useContext, useId, useMemo, useRef, useState } from 'react';
+import React, { useContext, useRef } from 'react';
 import { Typography, Button, Tooltip } from 'antd';
 import { DownloadOutlined, FileTextOutlined } from '@ant-design/icons';
-import { getCardStyle } from '../../utils/chartTheme';
+import { getCardStyle, FONT_SIZE } from '../../utils/chartTheme';
+import { coverageText, type Coverage } from '../../utils/statsHelpers';
 import { slugify } from '../../utils/slugify';
-import { ChartTableContext, ChartTitleContext, StatsScopeLabelContext, type ChartTableSource } from '../Charts/chartTitle';
+import { ChartTableContext, ChartTitleContext, StatsScopeLabelContext, useChartDataPanel } from '../Charts/chartTitle';
 import { chartTableToCsv } from '../Charts/chartTable';
+import { ChartDataTable, ChartDataToggle, ChartHint } from '../Charts/ChartDataTable';
 import { downloadCsvText } from '../../utils/exportCsv';
+import { FONT_STACK } from '../../theme/tokens';
 
 const { Title } = Typography;
 
@@ -13,22 +16,21 @@ interface ChartBlockProps {
   title: string;
   height?: number;
   isDark: boolean;
+  /** How many movies in scope the chart stands on (`stats-honest-averages`); none = nothing left out. */
+  coverage?: Coverage | null;
   children: React.ReactNode;
 }
 
 const cssVar = (name: string, fallback: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
-const ChartBlock: React.FC<ChartBlockProps> = ({ title, height, isDark, children }) => {
+const ChartBlock: React.FC<ChartBlockProps> = ({ title, height, isDark, coverage, children }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   // The chart's figures, reported by the wrapper inside (`stats-chart-data`); every chart wrapper
   // reports one, so it also says whether this card holds a chart (TopNExplorer reports none).
-  const [source, setSource] = useState<ChartTableSource | null>(null);
-  const [showData, setShowData] = useState(false);
-  // Built only while shown (the scatter has a row per film).
-  const table = useMemo(() => (showData && source ? source.build() : null), [showData, source]);
-  const tableId = useId();
+  const { source, setSource, showData, toggleData, table, tableId } = useChartDataPanel();
   const scopeLabel = useContext(StatsScopeLabelContext);
+  const coverageLine = coverage ? coverageText(coverage) : '';
 
   const handleExport = () => {
     const canvas = containerRef.current?.querySelector('canvas');
@@ -37,7 +39,9 @@ const ChartBlock: React.FC<ChartBlockProps> = ({ title, height, isDark, children
     // unreadable in most image viewers. Composite onto the theme's solid background first, under a
     // header band naming the chart and the Stats scope, so a saved image says what it shows.
     const dpr = canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1;
-    const band = Math.round((scopeLabel ? 56 : 36) * dpr);
+    // Title, then the scope and the coverage lines when there are any, 20 px each.
+    const lines = [scopeLabel, coverageLine].filter((l): l is string => !!l);
+    const band = Math.round((36 + lines.length * 20) * dpr);
     const out = document.createElement('canvas');
     out.width = canvas.width;
     out.height = canvas.height + band;
@@ -47,13 +51,11 @@ const ChartBlock: React.FC<ChartBlockProps> = ({ title, height, isDark, children
     ctx.fillRect(0, 0, out.width, out.height);
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = cssVar('--text-primary', isDark ? '#ffffff' : '#1e1e3f');
-    ctx.font = `bold ${Math.round(16 * dpr)}px "Segoe UI", sans-serif`;
+    ctx.font = `bold ${Math.round(16 * dpr)}px ${FONT_STACK}`;
     ctx.fillText(title, 16 * dpr, 24 * dpr);
-    if (scopeLabel) {
-      ctx.fillStyle = cssVar('--text-secondary', isDark ? '#b4b4c8' : '#4b4b6b');
-      ctx.font = `${Math.round(13 * dpr)}px "Segoe UI", sans-serif`;
-      ctx.fillText(scopeLabel, 16 * dpr, 44 * dpr);
-    }
+    ctx.fillStyle = cssVar('--text-secondary', isDark ? '#b4b4c8' : '#4b4b6b');
+    ctx.font = `${Math.round(13 * dpr)}px ${FONT_STACK}`;
+    lines.forEach((line, i) => ctx.fillText(line, 16 * dpr, (44 + i * 20) * dpr));
     ctx.drawImage(canvas, 0, band);
     const link = document.createElement('a');
     link.download = `${slugify(title)}.png`;
@@ -61,26 +63,16 @@ const ChartBlock: React.FC<ChartBlockProps> = ({ title, height, isDark, children
     link.click();
   };
 
-  const drillable = (i: number) => table?.isDrillable?.(i) ?? false;
-
   return (
     <div style={{ ...getCardStyle(isDark), padding: 24, marginBottom: 24 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: coverageLine || source?.click ? 4 : 16 }}>
         <Title level={5} style={{ color: 'var(--text-primary)', margin: 0 }}>{title}</Title>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
           {source && (
             <>
               {/* The chart's figures as a real table: the keyboard and screen-reader route to them
                   and to drill-downs. */}
-              <Button
-                type="text"
-                size="small"
-                aria-expanded={showData}
-                aria-controls={tableId}
-                onClick={() => setShowData((v) => !v)}
-              >
-                {showData ? 'Hide data' : 'Show data'}
-              </Button>
+              <ChartDataToggle open={showData} onToggle={toggleData} controls={tableId} />
               <Tooltip title="Download data as CSV">
                 <Button
                   type="text"
@@ -105,38 +97,18 @@ const ChartBlock: React.FC<ChartBlockProps> = ({ title, height, isDark, children
           )}
         </div>
       </div>
+      {coverageLine && (
+        // What the chart leaves out, so a reader knows how much data it stands on.
+        <p style={{ color: 'var(--text-secondary)', fontSize: FONT_SIZE.label, margin: source?.click ? 0 : '0 0 12px' }}>{coverageLine}</p>
+      )}
+      {source?.click && <div style={{ marginBottom: 12 }}><ChartHint source={source} /></div>}
       {/* Names the chart canvas inside (role="img", B228) and collects its figures. */}
       <ChartTitleContext.Provider value={title}>
         <ChartTableContext.Provider value={setSource}>
           <div ref={containerRef} style={height !== undefined ? { height } : {}}>{children}</div>
         </ChartTableContext.Provider>
       </ChartTitleContext.Provider>
-      {table && (
-        // Scrollable for long tables (the scatter lists every film); focusable so the keyboard can scroll it.
-        <div id={tableId} className="chart-data-scroll" role="region" aria-label={`${title} data`} tabIndex={0}>
-          <table className="chart-data-table">
-            <caption>{title}</caption>
-            <thead>
-              <tr>{table.columns.map((c, i) => <th key={i} scope="col">{c}</th>)}</tr>
-            </thead>
-            <tbody>
-              {table.rows.map((row, i) => (
-                <tr key={`${row.label}-${i}`}>
-                  <th scope="row">
-                    {drillable(i) ? (
-                      // The same drill-down as clicking the chart element.
-                      <button type="button" className="movie-name-button" onClick={() => table.drill?.(i)}>
-                        {row.label}
-                      </button>
-                    ) : row.label}
-                  </th>
-                  {row.display.map((d, j) => <td key={j}>{d}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {table && <ChartDataTable id={tableId} title={title} table={table} note={coverageLine || undefined} />}
     </div>
   );
 };

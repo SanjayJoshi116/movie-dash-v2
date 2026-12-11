@@ -146,7 +146,7 @@ const Stats: React.FC = () => {
     { key: 'overview',   label: <><span aria-hidden="true">📊 </span>Overview</>, children: <OverviewTab   movies={scopedMovies} /> },
     { key: 'people',     label: <><span aria-hidden="true">🎬 </span>People</>, children: <PeopleTab     movies={scopedMovies} /> },
     { key: 'ratings',    label: <><span aria-hidden="true">⭐ </span>Ratings</>, children: <RatingsTab    movies={scopedMovies} /> },
-    { key: 'runtime',    label: <><span aria-hidden="true">⏱ </span>Runtime &amp; Geography</>, children: <RuntimeTab    movies={scopedMovies} /> },
+    { key: 'runtime',    label: <><span aria-hidden="true">⏱ </span>Runtime</>, children: <RuntimeTab    movies={scopedMovies} /> },
     { key: 'boxoffice',  label: <><span aria-hidden="true">💰 </span>Box Office</>, children: <BoxOfficeTab  movies={scopedMovies} /> },
     { key: 'explore',    label: <><span aria-hidden="true">🔭 </span>Explore</>, children: <ExploreTab    movies={scopedMovies} /> },
   ], [scopedMovies]);

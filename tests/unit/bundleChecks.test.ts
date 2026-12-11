@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  denylistHits, findChunk, findCycles, landingFiles, missingBudgetKeys, missingChunks, routeCosts, summaryMarkdown,
+  denylistHits, findChunk, findCycles, findForbiddenStrings, landingFiles, missingBudgetKeys, missingChunks, routeCosts, summaryMarkdown,
   unmatchedPatterns, type ChunkMap, type Manifest,
 } from '../../scripts/bundleChecks';
 
@@ -129,4 +129,11 @@ test('summary markdown has one row per part with pass/fail marks', () => {
   assert.ok(lines.includes('| Landing (Dashboard) | 332.1 | 400 | ✅ |'));
   assert.ok(lines.includes('| src/pages/Stats.tsx (first visit) | 70.0 | 60 | ❌ |'));
   assert.ok(lines.includes('| src/x.tsx (first visit) | 1.0 | — |  |'));
+});
+
+test('findForbiddenStrings: reports an asset holding dev-only code, passes a clean build', () => {
+  const assets = { 'assets/index.js': 'const a=1;', 'assets/Stats.js': 'window.__charts??={}' };
+  assert.deepEqual(findForbiddenStrings(assets), [{ file: 'assets/Stats.js', needle: '__charts' }]);
+  assert.deepEqual(findForbiddenStrings({ 'assets/index.js': 'const a=1;' }), []);
+  assert.deepEqual(findForbiddenStrings(assets, ['const']), [{ file: 'assets/index.js', needle: 'const' }]);
 });

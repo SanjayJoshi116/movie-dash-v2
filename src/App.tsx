@@ -13,7 +13,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import PageTitle from './components/PageTitle';
 import { noteNavigation } from './utils/firstPage';
 import { retryableLazy, retryFailedLazies } from './utils/retryableLazy';
-import { ACCENT, DARK_SURFACES, LIGHT_PRIMARY_BUTTON, STATUS, THEME } from './theme/tokens';
+import { ACCENT, DARK_SURFACES, FONT_STACK, LIGHT_PRIMARY_BUTTON, STATUS, THEME } from './theme/tokens';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { setChartAnimation } from './utils/chartMotion';
 
@@ -115,7 +115,7 @@ const AppContent: React.FC = () => {
           borderRadius:  12,
           // false turns off antd's transitions (drawers, modals, dropdowns, tooltips) under reduced motion.
           motion:        !reducedMotion,
-          fontFamily:    'Segoe UI, Roboto, sans-serif',
+          fontFamily:    FONT_STACK,
           ...(isDark ? {
             colorBgBase:      colours.exportBg,
             colorBgContainer: DARK_SURFACES.bgContainer,

@@ -6,16 +6,39 @@ import MatrixChart from '../Charts/MatrixChart';
 import type { MatrixDataPoint } from '../Charts/MatrixChart';
 import TopNExplorer from '../TopNExplorer';
 import ChartBlock from './ChartBlock';
-import { CHART_PRIMARY } from '../../utils/chartTheme';
+import { CHART_PRIMARY, SEQUENTIAL_RAMP, FONT_SIZE } from '../../utils/chartTheme';
 import { groupByField, topN } from '../../utils/statsHelpers';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import type { Movie } from '../../types/movie';
-import { cellValue, decadeGenreMatrix, formatCell, type HeatmapMode } from '../../utils/heatmap';
+import { cellShortText, cellValue, decadeGenreMatrix, formatCell, keyLabel, shownRange, type HeatmapMode } from '../../utils/heatmap';
 
 interface ExploreTabProps { movies: Movie[] }
 
 const TOP_GENRES_N = 10;
+
+/**
+ * The heatmap's colour key (`chart-readability`): the ramp from the lowest to the highest value shown,
+ * labelled in the mode's unit, plus the empty-cell swatch. Hidden from assistive tech: the data table
+ * carries the values; the key is for reading colours.
+ */
+const HeatmapKey: React.FC<{ mode: HeatmapMode; values: readonly number[]; isDark: boolean }> = ({ mode, values, isDark }) => {
+  const range = shownRange(values);
+  if (!range) return null;
+  const steps = SEQUENTIAL_RAMP[isDark ? 'dark' : 'light'];
+  const text = { color: 'var(--text-secondary)', fontSize: FONT_SIZE.label };
+  return (
+    <div className="heatmap-key" aria-hidden="true" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+      <span style={text}>{keyLabel(mode, range.min)}</span>
+      <span style={{ width: 140, height: 10, borderRadius: 2, background: `linear-gradient(to right, ${steps.join(', ')})` }} />
+      <span style={text}>{keyLabel(mode, range.max)}</span>
+      <span style={{ ...text, display: 'inline-flex', alignItems: 'center', gap: 4, marginInlineStart: 12 }}>
+        <span style={{ width: 12, height: 12, border: '1px solid var(--text-muted)', borderRadius: 2 }} />
+        Empty: no movies
+      </span>
+    </div>
+  );
+};
 
 const ExploreTab: React.FC<ExploreTabProps> = ({ movies }) => {
   const { isDark } = useTheme();
@@ -64,12 +87,12 @@ const ExploreTab: React.FC<ExploreTabProps> = ({ movies }) => {
   return (
     <Row gutter={[24, 24]}>
       <Col xs={24} lg={12}>
-        <ChartBlock title="Genre Distribution (Top 20)" height={420} isDark={isDark}>
-          <HorizontalBarChart data={genreBarData} height={420} isDark={isDark} onElementClick={handleGenreClick} />
+        <ChartBlock title="Genre Distribution (Top 20)" isDark={isDark}>
+          <HorizontalBarChart data={genreBarData} isDark={isDark} onElementClick={handleGenreClick} />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
-        <ChartBlock title="Decade × Genre" height={420} isDark={isDark}>
+        <ChartBlock title="Decade × Genre" isDark={isDark}>
           <Segmented<HeatmapMode>
             aria-label="Heatmap values"
             size="small"
@@ -90,12 +113,14 @@ const ExploreTab: React.FC<ExploreTabProps> = ({ movies }) => {
             isDark={isDark}
             onElementClick={handleCellClick}
             isClickable={(i) => cellAt(i).count > 0}
+            cellText={(p) => cellShortText(heatMode, p.v)}
             formatValue={(p, i) => {
               const { decade, genre, count } = cellAt(i);
               const text = formatCell(heatMode, p.v, decade, genre);
               return heatMode === 'count' ? text : `${text} (${formatCell('count', count, decade, genre)})`;
             }}
           />
+          <HeatmapKey mode={heatMode} values={matrixData.map((p) => p.v)} isDark={isDark} />
         </ChartBlock>
       </Col>
       <Col xs={24}>

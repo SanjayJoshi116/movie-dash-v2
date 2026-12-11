@@ -5,6 +5,90 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-12-11
+
+Batches I2 and J tested and archived. The six changes from 0.22.0 passed their narrowed test runs and were synced into the main specs.
+
+### Fixed
+- **B264:** the WebKit phone smoke test timed out under load. It ran out of its 30 s budget beside the Chromium tests, although every step passed. The one test now walks through eight flows, including the new two-tap Dashboard step, so it calls `test.slow()` (90 s).
+
+### Changed
+- **Tested.** The narrowed runs covered the changed files only:
+
+  | Check | Result |
+  |---|---|
+  | Unit tests (15 files) | 165/165 pass |
+  | ESLint on the changed files, `@media` check | Pass |
+  | `npm run type-check` | Pass |
+  | `npm run build` + `check:bundle` | OK. Landing 333/400 kB gzip; first visit Stats 53.3/60, Movies 167.6/200, MovieDrawer 35.9/50 |
+  | E2E: Dashboard, Stats, Chart, Reduced motion, Theme and Drill-down suites, `a11y.spec`, WebKit smoke | 182/183; the WebKit smoke then passed alone after B264's fix |
+
+- **Archived.** `chart-test-registry`, `stats-honest-averages`, `stats-film-clicks`, `stats-tabs-regroup`, `dashboard-chart-access` and `chart-readability` moved to `openspec/changes/archive/2026-12-11-*`. The main specs gained 19 requirements and 4 were updated:
+  - `accessible-ui`: person rankings use the 50-vote rule; chart tables open films; Dashboard data tables.
+  - `analytics-drilldown`: coverage lines, sample sizes, the category minimum, film clicks, people and company drill-downs, the vote band, the Runtime tab, country on Overview, the language bar, flops and budget vs revenue, median revenue, director × actor pairs, two-tap touch, click hints, the heatmap key and ramp, doughnut shares and labelled bars.
+  - `design-system`: one chart font; one sequential colour ramp.
+- **Docs.** README and features.txt test counts are now 283 e2e tests in 27 suites and 337 unit tests. The README lists the five new e2e suites, and its chart folder no longer names the deleted Radar and PolarArea wrappers. BUG_BACKLOG Batch X Fix is ☑. CLAUDE.md lists no open changes. IDEAS.md: Batches I2 and J have every kept idea marked ✅ Done and are moved into the Done part, after Batch I1.
+
+## [0.22.0] - 2026-12-11
+
+IDEAS.md Batches I2 and J: the OpenSpec changes `stats-honest-averages`, `stats-film-clicks`, `stats-tabs-regroup`, `chart-test-registry`, `dashboard-chart-access` and `chart-readability`.
+- Implemented and reviewed: `/simplify`, `/code-review` high (B293–B296, all fixed) and `/security-review` (no findings).
+- **Not yet tested or archived.** Each change has only its narrowed-runs task left.
+
+### Added
+- **Stats charts say what they stand on (`stats-honest-averages`).** A chart that leaves movies out shows "Based on N of M movies <condition>" under its title, on its PNG and in its data table's caption; every average (person, genre, language, year, runtime bucket, decade, revenue by genre) shows the films behind it as a tooltip line and a "Films" column. The four tabs' figures come from unit-tested pure modules (`peopleFigures`, `ratingsFigures`, `runtimeFigures`, `boxOfficeFigures`).
+
+- **Charts of films open the film (`stats-film-clicks`).** Top 50 Longest, Top 20 Gross / Budget / Profit / ROI bars and vote-scatter points (and their data-table rows) open the film in the Stats drawer, by the row itself, so same-named films never mix. Actor bars and production-company segments drill down to Movies ("Other" isn't a target). The vote scatter has a log vote-count axis and shades "Fewer than 50 votes" while the 50-vote rule applies (`ScatterChart`: clicks, `xScale`/`yScale`, `xBand`; `LogarithmicScale` registered).
+
+- **Regrouped Stats tabs (`stats-tabs-regroup`).** "Runtime" (was "Runtime & Geography") opens with a Runtime Distribution whose bars drill down to exactly the films they count; "Movies by Country" moves to Overview as a bar; Box Office gains Biggest Flops (largest losses, budgets $100K+), Budget vs Revenue (log–log scatter with break-even and 2.5× budget lines; points open the film) and a median revenue by genre (mean and films beside it); People gains Frequent Director × Actor Pairs (a bar opens the films both made together).
+
+- **Readable charts (`chart-readability`).** Horizontal bar charts size themselves to name every bar (`autoBarHeight`, no auto-skip; labels over 28 characters end in "…", full in the tooltip and table), so Top 50 Longest Films lists all 50. Doughnut tooltips read "Drama: 412 (21%)" and their tables gain a Share column. The Decade × Genre heatmap uses one solid 7-step indigo ramp per theme (`SEQUENTIAL_RAMP`, contrast-tested), draws empty cells unfilled, writes values in cells of 36 × 20 px or more and shows a colour key in the current mode's unit. Charts, antd and the page share one font stack (`FONT_STACK`, also Chart.js's default and the PNG title band).
+- **Dashboard chart data and touch (`dashboard-chart-access`).** The Dashboard's three mini charts get "Show data" (one shared `ChartDataTable` with Stats; no CSV/PNG there), so their drill-downs work from the keyboard. On touch every clickable chart takes two taps: the first shows the tooltip, a second on the same element acts (`clickHandlers`; a mouse click still acts at once). Clickable charts say so under their title ("Click a bar to see those movies", "Tap a segment twice to see those movies", "… to open the film").
+- **Exact chart clicks in e2e (`chart-test-registry`).** In dev builds every chart wrapper registers its Chart.js instance under its card title (`window.__charts`, `src/components/Charts/chartRegistry.ts`); `chartElementPoint`/`clickChartElement` (`tests/helpers.ts`) click an element's exact centre. `check:bundle` fails if `__charts` reaches a production asset (`findForbiddenStrings`). A Dashboard smoke test keeps the pointer-cursor contract checked.
+
+### Changed
+- **BREAKING (UI): radar and polar charts removed.** Average Vote by Language is now a bar ranked by average (up to 15 languages, a bar drills down); the Movies by Genre polar is gone (Explore's genre bar and the Dashboard doughnut remain). `RadarChart`, `PolarAreaChart`, `makePolar` and the radial Chart.js registrations are deleted. Bundle sizes: see `npm run check:bundle` once the narrowed runs are done.
+- **Cleanup after `/simplify`.** These shared helpers replace copies made in the six changes:
+  - `bars()`, `topFilms()` and `filmSeries()` in `statsHelpers.ts`. The 13 hand-built bar datasets and their `as number[]` casts are gone.
+  - `useOpenFilmAt()` in `statsMovie.ts`, for the click that opens a film.
+  - `extraTooltipLines()` and `extrasOf()` in `chartTable.ts`, for the "Films" tooltip lines and table column.
+  - `useChartDataPanel()` in `chartTitle.ts`, shared by `ChartBlock` and the Dashboard chart cards.
+  - `mediaQueryHook()`, behind `useReducedMotion` and `usePrimaryPointerCoarse`.
+
+  Also: heatmap cell text colours are cached per colour, `withAlpha` and `luminance` share one hex parser, and the dead `topAverages` is removed. The new e2e chart tests click exact elements (`clickChartElement`) and use the shared `statsChartCard`/`chartDataTable` helpers.
+- **Highest Rated Directors / Actors** average only films with 50+ votes (the Top 10 rule, dropped for small catalogues), so a director whose films have one vote each no longer tops the list. **Average Vote by Genre / Language** and **Average Box Office Revenue by Genre** need 5 films per category (all kept when fewer than 3 categories have that); a note says when categories were left out.
+
+### Fixed
+- **B293:** on touch, the first chart tap of a visit acted at once instead of only showing the value. The `pointerdown` listener only started on the first click, so that tap counted as a mouse click.
+- **B294:** the Biggest Flops coverage line read "a budget of 100K+", missing its `$`. It now shares one coverage with Top 20 by ROI.
+- **B295:** `npm run build` failed type-checking. The heatmap's cell-value plugin called `getCenterPoint()`, which the matrix element's types don't declare. It now uses `tooltipPosition()`, which returns the same cell centre.
+- **B296:** `npm run lint` failed with `react-hooks/preserve-manual-memoization` in Bar, Line and HorizontalBar charts. Their table builders read `latest.current.extras` directly. They now read it through `extrasOf(latest)`.
+
+## [0.21.1] - 2026-12-11
+
+IDEAS.md Batches I2 (People / Ratings / Runtime / Box Office tabs) and J (chart wrappers) reviewed against the code and the real catalogue, and proposed as six OpenSpec changes. This release records the reviews and the proposals only. **No application code changed.**
+
+### Added
+- **Six OpenSpec changes, none applied yet.** Suggested order: `chart-test-registry` → `stats-honest-averages` → `stats-film-clicks` → `stats-tabs-regroup` → `chart-readability`; `dashboard-chart-access` can go any time after `chart-test-registry`.
+
+  | Batch | Change | Ideas | What it proposes |
+  |---|---|---|---|
+  | I2 | `stats-honest-averages` | P1.1, P1.2, P3.1 | Coverage lines ("Based on 919 of 1,989 movies with known revenue"); film counts per average; person rankings use the 50-vote rule; category averages need 5 films; unit-tested figure modules per tab |
+  | I2 | `stats-film-clicks` | P1.3, P1.4 | Film bars and scatter points open the film; actor and company charts drill down; log vote-count axis with a "Fewer than 50 votes" band |
+  | I2 | `stats-tabs-regroup` | P2.1–P2.5 | "Runtime" tab with a runtime distribution; country moves to Overview; language radar → ranked bar; Biggest Flops, Budget vs Revenue, median revenue by genre; director × actor pairs; radar and polar wrappers removed |
+  | J | `chart-test-registry` | P2.4 | Dev-only chart registry and exact-click e2e helpers, kept out of production by `check:bundle` (test infrastructure, no spec delta) |
+  | J | `dashboard-chart-access` | P1.1, P1.2 | Dashboard chart data tables (keyboard drill-downs), two taps to drill down on touch, a "Click/Tap … to see those movies" hint |
+  | J | `chart-readability` | P1.3, P2.1–P2.3 | Heatmap key, empty cells and a per-theme colour ramp; horizontal bars that label every bar; doughnut shares; one chart font |
+
+### Changed
+- `IDEAS.md`: Batch I1 moved to the Done part; Batches I2 and J each carry a review table (kept, trimmed, removed and why), the real-catalogue figures behind the I2 decisions, and the proposed changes. Removed on review: inflation adjustment, junk-value filter, "lead roles only", career view, rolling averages, rating quadrant, decade small multiples (I2); post-Back highlight, matrix chunk move, separate annotation plugin, sparklines, pattern fills (J).
+- `BUG_BACKLOG.md`, `CLAUDE.md`, `README.md` (Roadmap) and `features.txt` name the proposed changes.
+
+### Notes
+- **Real-catalogue findings that shaped the proposals:** the #1 "Highest Rated Director" averages 9.3 from films with 1–5 votes each; Kannada has 265 rated films but only 5 with 50+ votes, so the vote rule applies to person rankings only; 46% of films have a known revenue; Chart.js's default `autoSkip` hides about half the names on "Top 50 Longest Films"; one tap on a phone both shows a tooltip and drills down.
+- **The proposed changes overlap.** `dashboard-chart-access` and `stats-honest-averages` both edit `ChartBlock.tsx`; `chart-readability` and the I2 changes edit the same wrappers. Rebase whichever lands second.
+- No new B-IDs; §6 rows 39–51 stay ☑.
+
 ## [0.21.0] - 2026-12-11
 
 IDEAS.md Batch I1 (reviewed 2026-12-11): the OpenSpec changes `stats-scope-in-address`, `stats-explore-tab`, `stats-overview-honest` and `stats-chart-data`.
