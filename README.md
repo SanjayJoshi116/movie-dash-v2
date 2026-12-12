@@ -476,7 +476,7 @@ Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cac
 - **Input validation** — `Movie ID` route params are length-checked before use.
 - **Error handling** — a catch-all Express error-handling middleware returns a generic `500 { error: "Internal server error" }` instead of leaking stack traces; errors are still logged server-side. Every async route forwards its errors there, so one bad request can't crash the process. Client errors from body parsing pass through as their real status (`400` malformed JSON, `413` body over 10 KB).
 - **TMDB key stays server-side** — `TMDB_API_KEY` is only ever read in `server/server.ts`; the browser never sees it, and it never appears in server logs (TMDB failures are logged as a status/code/path summary, never the raw HTTP-client error, which would contain the key). CSV rows appended via the in-app Add Movie import are sanitized against formula injection (`=`, `+`, `-`, `@` prefixes get a leading `'`); the server strips that `'` when reading, so the UI shows the original title and rewrites never double-escape.
-- CI runs `npm audit --audit-level=high` (no high/critical advisories; `shell-quote` is pinned via `overrides`) before lint, server type-check, build, bundle budget (`npm run check:bundle`), server tests, frontend unit tests and e2e. A second job runs the server and unit tests on Windows.
+- CI runs `npm audit --audit-level=high` (no high/critical advisories; `shell-quote` is pinned via `overrides`) before lint, the spec scenario check (`npm run check:spec-tests`), server type-check, build, bundle budget (`npm run check:bundle`), server tests, frontend unit tests and e2e. A second job runs the server and unit tests on Windows.
 
 ---
 

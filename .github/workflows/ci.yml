@@ -14,7 +14,11 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
+      # Full history: the spec-scenario check compares openspec/untested-scenarios.txt with the
+      # copy at the push's (or the PR base's) commit, which a shallow clone wouldn't have.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -27,6 +31,14 @@ jobs:
         run: npm audit --audit-level=high
 
       - run: npm run lint
+
+      # Every spec scenario is named by a test or listed in openspec/untested-scenarios.txt, and the
+      # list may only shrink since the base commit (spec-scenario-tests). On a new branch `before` is
+      # all zeros: git has no such commit, so the shrink check is skipped and the rest still runs.
+      - name: Spec scenarios have tests
+        run: npm run check:spec-tests
+        env:
+          SPEC_BASELINE_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
 
       - name: Type-check server
         run: npm run type-check:server

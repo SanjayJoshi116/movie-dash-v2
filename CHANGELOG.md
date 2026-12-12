@@ -3,6 +3,19 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.23.1] - 2026-12-12
+
+The spec-to-test check runs in CI, `server-test-coverage` is archived, and IDEAS.md Batch M (end-to-end specs and helpers) is proposed as five OpenSpec changes. No app code changes.
+
+### Added
+- **Spec scenario check in CI.** `openspec/untested-scenarios.txt` lists the 581 spec scenarios no test names yet (4 are tagged); CI runs `npm run check:spec-tests` after lint, with full history so the list can only shrink against the push's or the PR base's commit.
+- **Proposed:** IDEAS.md Batch M as five OpenSpec changes (`e2e-split-by-area`, `e2e-silent-failures`, `keyboard-focus-journeys`, `e2e-production-smoke`, `filter-pipeline-properties`).
+
+### Changed
+- **Archived** `server-test-coverage` (its Windows job is green on 3475e87; synced into `app-hosting`, `dev-quality-gates`, `server-exposure`).
+- **Tested** `spec-scenario-tests`: unit 14/14, the check passes (585 scenarios, 4 tagged), `--list`, eslint and type-check clean; it is archived once the commit adding the list has a green CI run.
+- **Docs:** CLAUDE.md, README (CI steps), features.txt, IDEAS.md (Batch L P1.2 done, Batch M proposals), BUG_BACKLOG (row 189 Fix ☑).
+
 ## [0.23.0] - 2026-12-12
 
 IDEAS.md Batches K and L: chart colours measured for colour-blind readers, any category name counted safely, generated and concurrency tests for the catalogue file, shared API types, a spec-to-test check, and server and unit tests on Windows. Six of the eight changes are tested and archived; `server-test-coverage` waits for its first Windows CI run, and `spec-scenario-tests` for its baseline list.

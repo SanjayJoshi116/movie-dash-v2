@@ -1,0 +1,583 @@
+# Spec scenarios with no tagged test (spec-scenario-tests). This list may only shrink:
+# tag a test with `// spec: <capability> | <Scenario>`, then delete its line. Never add lines.
+accessible-ui | Accent keeps its decorative role
+accessible-ui | Add Movie by keyboard
+accessible-ui | Aggregate row
+accessible-ui | Allowlisted exception
+accessible-ui | App-level crash in dark theme
+accessible-ui | App-level crash in light theme
+accessible-ui | Back to Dashboard
+accessible-ui | Blank server error on delete
+accessible-ui | Blank server error on search
+accessible-ui | Box office card
+accessible-ui | Broken poster in search results
+accessible-ui | Charts
+accessible-ui | Clean view
+accessible-ui | Clear all
+accessible-ui | Collapsed sidebar logo
+accessible-ui | Collapsed sidebar names
+accessible-ui | Contrast regression
+accessible-ui | Current section
+accessible-ui | Dark theme unchanged
+accessible-ui | Dark-theme chart export
+accessible-ui | Dashboard agrees with Stats
+accessible-ui | Desktop load
+accessible-ui | Director with few-vote films
+accessible-ui | Empty catalogue
+accessible-ui | Export CSV hint
+accessible-ui | Filters active
+accessible-ui | First load failed
+accessible-ui | Heading navigation
+accessible-ui | Highlight card
+accessible-ui | Import announced
+accessible-ui | Keyboard drill-down
+accessible-ui | Keyboard drill-down from the Dashboard
+accessible-ui | Keyboard navigation
+accessible-ui | Last scope chip on Stats
+accessible-ui | Light theme
+accessible-ui | Light-theme Dashboard stat cards
+accessible-ui | Light-theme Stats Overview metrics
+accessible-ui | Light-theme Top-N row text
+accessible-ui | Light-theme catalogue count
+accessible-ui | Light-theme rank badges
+accessible-ui | Link to a new section
+accessible-ui | Missing director
+accessible-ui | Mobile navigation links
+accessible-ui | Movie details from the grid by keyboard
+accessible-ui | Movie details from the table by keyboard
+accessible-ui | Movies heading
+accessible-ui | Navigate away from a crash
+accessible-ui | Navigation roles
+accessible-ui | No preference
+accessible-ui | Opening a drawer with reduced motion
+accessible-ui | Opening a film from the keyboard
+accessible-ui | Page code fails to download
+accessible-ui | Preference changed while open
+accessible-ui | Re-open the crashed section
+accessible-ui | Reading a bar chart
+accessible-ui | Reading the rating distribution
+accessible-ui | Recent Releases
+accessible-ui | Recent releases
+accessible-ui | Refresh after adding a movie
+accessible-ui | Regression caught without a browser
+accessible-ui | Removing a chip among several
+accessible-ui | Removing the last chip
+accessible-ui | Scatter chart
+accessible-ui | Scope change
+accessible-ui | Screen reader
+accessible-ui | Screen reader on a grid card link
+accessible-ui | Screen reader on the grid
+accessible-ui | Screen reader table navigation
+accessible-ui | Search announced
+accessible-ui | Server not running
+accessible-ui | Server reports a reason
+accessible-ui | Server starts a moment after the page
+accessible-ui | Server still loading
+accessible-ui | Server stops after the first load
+accessible-ui | Single-vote low outlier
+accessible-ui | Single-vote outlier
+accessible-ui | Small catalogue keeps person rankings
+accessible-ui | Stale allowlist entry
+accessible-ui | Stats Overview numbers
+accessible-ui | Switching Stats tabs
+accessible-ui | Tablet load
+accessible-ui | Template download
+accessible-ui | Theme toggle
+accessible-ui | Three-digit year
+accessible-ui | Top-N toolbar on a phone
+accessible-ui | Trailing slash
+accessible-ui | Year without releases
+analytics-drilldown | A genre named like a built-in property
+analytics-drilldown | A name that would re-parent an object
+analytics-drilldown | Actor drill-down
+analytics-drilldown | Address range outside the data
+analytics-drilldown | Announced film
+analytics-drilldown | Arrival from Dashboard link
+analytics-drilldown | Averages for such a name
+analytics-drilldown | Axis origin
+analytics-drilldown | Back after a drill-down
+analytics-drilldown | Blockbuster skew
+analytics-drilldown | Box office coverage
+analytics-drilldown | Break-even profit
+analytics-drilldown | Bucket drill-down
+analytics-drilldown | Category average rankings need enough films | Small catalogue
+analytics-drilldown | Cell drill-down
+analytics-drilldown | Co-production
+analytics-drilldown | Company drill-down within a scope
+analytics-drilldown | Count link
+analytics-drilldown | Count tooltip
+analytics-drilldown | Country drill-down
+analytics-drilldown | Data table
+analytics-drilldown | Decade click partially outside the range
+analytics-drilldown | Desktop hint
+analytics-drilldown | Director acting in own film
+analytics-drilldown | Director with an unrated film
+analytics-drilldown | Distribution counts
+analytics-drilldown | Downloading a chart's data
+analytics-drilldown | Drawer drill-down ignores the scope
+analytics-drilldown | Earliest release
+analytics-drilldown | Empty catalogue
+analytics-drilldown | Empty cell
+analytics-drilldown | Empty versus few
+analytics-drilldown | Exported image
+analytics-drilldown | Few-vote language kept
+analytics-drilldown | Fifty films
+analytics-drilldown | Filter scope with no movies
+analytics-drilldown | Filtered Movies list
+analytics-drilldown | First tap shows the value
+analytics-drilldown | Formatted rating
+analytics-drilldown | Gap year
+analytics-drilldown | Genre click within a narrowed range
+analytics-drilldown | Genre click within a one-genre scope
+analytics-drilldown | Genre inside an any-mode scope
+analytics-drilldown | Genre outside an any-mode scope
+analytics-drilldown | Genre share
+analytics-drilldown | Invalid value
+analytics-drilldown | Just under a billion
+analytics-drilldown | Just under a million
+analytics-drilldown | Key follows the mode
+analytics-drilldown | Language averages
+analytics-drilldown | Language click within a genre scope
+analytics-drilldown | Language drill-down
+analytics-drilldown | Latest year removed
+analytics-drilldown | Long name
+analytics-drilldown | Lowest Rated
+analytics-drilldown | Many production countries
+analytics-drilldown | Metric kept
+analytics-drilldown | Money values
+analytics-drilldown | Most Voted
+analytics-drilldown | Mouse click
+analytics-drilldown | Narrowing the year range
+analytics-drilldown | Near-miss click on the release trend
+analytics-drilldown | No filter active
+analytics-drilldown | No hint without drill-down
+analytics-drilldown | No known runtime
+analytics-drilldown | No losses in scope
+analytics-drilldown | No revenue filter
+analytics-drilldown | Nothing left out
+analytics-drilldown | Old link
+analytics-drilldown | Open-ended bucket
+analytics-drilldown | Opening a flop
+analytics-drilldown | Opening a ranked film
+analytics-drilldown | Opening a scatter point
+analytics-drilldown | Opening the longest film
+analytics-drilldown | Other segment
+analytics-drilldown | Pair drill-down
+analytics-drilldown | Range now covers everything
+analytics-drilldown | Range with no releases
+analytics-drilldown | Rating bucket boundary
+analytics-drilldown | Rating distribution
+analytics-drilldown | Reading the scatter
+analytics-drilldown | Recurring pair
+analytics-drilldown | Reload and shared link
+analytics-drilldown | Removing a chip
+analytics-drilldown | Revenue range starting at zero
+analytics-drilldown | Runtime bucket boundary
+analytics-drilldown | Runtime bucket ignores unknown runtimes
+analytics-drilldown | Same-named films
+analytics-drilldown | Same-year movies
+analytics-drilldown | Scatter tooltip
+analytics-drilldown | Scope changes the numbers
+analytics-drilldown | Scoped export
+analytics-drilldown | Second tap drills down
+analytics-drilldown | Share in the table
+analytics-drilldown | Share of decade
+analytics-drilldown | Shared shortest runtime
+analytics-drilldown | Single longest film
+analytics-drilldown | Small genre left out
+analytics-drilldown | Small-budget loss left out
+analytics-drilldown | Sorted bars
+analytics-drilldown | Sparse year
+analytics-drilldown | Stats average-vote-by-year line covers a continuous span | Gap years
+analytics-drilldown | Stats per-year chart is ordered and continuous | Gap years
+analytics-drilldown | Tapping another element
+analytics-drilldown | The vote scatter shows which ratings stand on too few votes | Small catalogue
+analytics-drilldown | Tooltip
+analytics-drilldown | Total runtime card
+analytics-drilldown | Touch hint
+analytics-drilldown | Trust band
+analytics-drilldown | Undated movie
+analytics-drilldown | Undated movies
+analytics-drilldown | Unknown bar clicked
+analytics-drilldown | Unknown runtime
+analytics-drilldown | Unknown tab parameter
+analytics-drilldown | Unscoped export
+analytics-drilldown | Unscoped page
+analytics-drilldown | Wide vote range
+analytics-drilldown | Year range inside a gap
+app-hosting | Client without compression
+app-hosting | Deep link to a client route
+app-hosting | Large catalogue list
+app-hosting | No legacy headers
+app-hosting | Open the root URL
+app-hosting | Posters load in production
+app-hosting | Redeploy
+app-hosting | Remaining count goes down
+app-hosting | Two clients behind one proxy
+app-hosting | Unknown API path
+catalog-data-format | Co-production imported in-app
+catalog-data-format | Company name containing a comma
+catalog-data-format | Country breakdown
+catalog-data-format | File without the column
+catalog-data-format | File without the extended columns
+catalog-data-format | First import creates the file
+catalog-data-format | Full details
+catalog-data-format | Import fills keywords
+catalog-data-format | Import stamps the time
+catalog-data-format | Keywords unavailable
+catalog-data-format | Legacy N/A director
+catalog-data-format | More than three writers
+catalog-data-format | Movie without a director
+catalog-data-format | Name containing a comma
+catalog-data-format | No Indian certification
+catalog-data-format | Overview with line breaks
+catalog-data-format | Rent-only in India
+catalog-data-format | Restore keeps the original time
+catalog-data-format | Template matches
+catalog-data-format | Trailer preferred over other videos
+catalog-data-format | Videos part unusable
+catalog-persistence | Absolute path outside the project
+catalog-persistence | Actor with two roles in one film
+catalog-persistence | Added from another tab
+catalog-persistence | Antivirus briefly locks the file
+catalog-persistence | BOM-prefixed file
+catalog-persistence | Backups follow the file
+catalog-persistence | Blank value
+catalog-persistence | Bookkeeping fails after import write
+catalog-persistence | CRLF file stays CRLF
+catalog-persistence | Column added by external tool, then in-app import
+catalog-persistence | Concurrent deletes
+catalog-persistence | Default location
+catalog-persistence | Delete keeps the BOM
+catalog-persistence | Deleted after importing
+catalog-persistence | Double-click import
+catalog-persistence | Drawer switched during a delete
+catalog-persistence | Duplicate Movie ID column
+catalog-persistence | Earlier import failed
+catalog-persistence | External append during delete rewrite
+catalog-persistence | Failed write leaves state unchanged
+catalog-persistence | File not created yet
+catalog-persistence | Get by id after external append
+catalog-persistence | Header repaired externally
+catalog-persistence | Import during delete
+catalog-persistence | Import during startup
+catalog-persistence | Import into a file missing a column
+catalog-persistence | Movie deleted in another tab
+catalog-persistence | No trailing newline
+catalog-persistence | Oversized request body
+catalog-persistence | Rapid successive searches
+catalog-persistence | Re-import after an external tool removed the row
+catalog-persistence | Refetch after delete omits the movie
+catalog-persistence | Refetch after import shows the new movie
+catalog-persistence | Relative path
+catalog-persistence | Revalidation after restart
+catalog-persistence | Row added by external tool, then in-app delete
+catalog-persistence | Search after an external tool added the movie
+catalog-persistence | Search during startup
+catalog-persistence | Title starting with a plus sign
+catalog-persistence | Trailing blank header cells
+catalog-persistence | Two imports in flight
+catalog-persistence | Unknown TMDB id
+catalog-persistence | Value starting with a tab
+catalogue-maintenance | Blank extended columns are filled
+catalogue-maintenance | Bulk delete
+catalogue-maintenance | Date Added is never changed
+catalogue-maintenance | Empty value doesn't erase data
+catalogue-maintenance | Partial failure
+catalogue-maintenance | Refresh from the drawer
+catalogue-maintenance | Streaming no longer offered
+catalogue-maintenance | Too many ids
+catalogue-maintenance | Vote average updated
+catalogue-recovery | Already re-added
+catalogue-recovery | Appends do not create backups
+catalogue-recovery | Backup failure blocks the rewrite
+catalogue-recovery | Delete leaves a backup of the previous file
+catalogue-recovery | Download matches the file
+catalogue-recovery | No file yet
+catalogue-recovery | Nothing to restore
+catalogue-recovery | Only five backups are kept
+catalogue-recovery | Undo restores the row on screen
+catalogue-recovery | Undo right after delete
+dashboard-layout | Announced film imported
+dashboard-layout | Average rating opens Ratings analytics
+dashboard-layout | Average runtime opens Runtime analytics
+dashboard-layout | Film just imported
+dashboard-layout | Future films still counted
+dashboard-layout | Genre chart click still filters Movies
+dashboard-layout | Highest vote count wins
+dashboard-layout | Highlight card click still opens movie detail
+dashboard-layout | Last Added opens details
+dashboard-layout | Negative revenue row
+dashboard-layout | Network drops before first open
+dashboard-layout | No movies in dataset
+dashboard-layout | No rated movies
+dashboard-layout | No votes recorded
+dashboard-layout | Nothing qualifies
+dashboard-layout | Only future films are dated
+dashboard-layout | Other slice is not a drill-down target
+dashboard-layout | Panel crashes after loading
+dashboard-layout | Pick opens a qualifying film
+dashboard-layout | Pressing again changes the pick
+dashboard-layout | Rating bucket click filters Movies by inclusive vote range
+dashboard-layout | Recent release click opens movie detail
+dashboard-layout | Released today
+dashboard-layout | Reload offered
+dashboard-layout | Retry after the network returns
+dashboard-layout | Row without an added date
+dashboard-layout | Sections render in order
+dashboard-layout | Stat cards work from the keyboard
+dashboard-layout | Tie keeps catalogue order
+dashboard-layout | Total box office opens Box Office analytics
+dashboard-layout | Total movies is visually primary
+dashboard-layout | Total movies opens the Stats overview
+dashboard-layout | Trend stops at the current year
+dashboard-layout | Unrated recent release
+dashboard-layout | Unreleased films are never picked
+dashboard-layout | Year trend click filters Movies to that year
+design-system | A copy drifts
+design-system | A palette edit that colour-blind readers can't separate
+design-system | Card rendered in dark theme
+design-system | Card rendered in light theme
+design-system | Contrast regression caught without a browser
+design-system | Genre doughnut with many genres
+design-system | Multi-series chart uses shared palette
+design-system | Not Windows-only
+design-system | One family per chart
+design-system | Palette applied consistently across chart types
+design-system | Pre-paint matches the theme
+design-system | Same value, both themes
+design-system | Script drifts from the app
+design-system | Section spacing is consistent
+design-system | Sidebar and dashboard card share surface treatment
+design-system | Signed values use the semantic pair
+design-system | Single-series chart uses one palette color
+design-system | Storage blocked
+design-system | Theme switch
+design-system | Theme toggle updates all cards consistently
+dev-quality-gates | A Windows-only failure
+dev-quality-gates | A blocked resource
+dev-quality-gates | A drill-down that widens the scope
+dev-quality-gates | A filter state that doesn't survive the address
+dev-quality-gates | A mocked server error
+dev-quality-gates | A movie opened from its address
+dev-quality-gates | A stale accepted message
+dev-quality-gates | A test passes on retry
+dev-quality-gates | A warning nobody asserted on
+dev-quality-gates | An error the test provokes
+dev-quality-gates | An odd value breaks the round trip
+dev-quality-gates | An ordering regression
+dev-quality-gates | Another program edits the file during a bulk delete
+dev-quality-gates | Bare error logged on the server
+dev-quality-gates | Broken formatter
+dev-quality-gates | Comma pattern split
+dev-quality-gates | Committed focused test
+dev-quality-gates | Current code base
+dev-quality-gates | Deterministic
+dev-quality-gates | Dev proxy defaults unchanged
+dev-quality-gates | Dev server already running
+dev-quality-gates | Direct API write
+dev-quality-gates | Direct lazy import
+dev-quality-gates | E2E port busy
+dev-quality-gates | End-to-end stays on Linux
+dev-quality-gates | Error object as a conditional branch
+dev-quality-gates | Fault point moves
+dev-quality-gates | Fixed sleep in a test
+dev-quality-gates | Lazy parts of the built app
+dev-quality-gates | Local failure
+dev-quality-gates | Media query added
+dev-quality-gates | No build locally
+dev-quality-gates | No flaky tests
+dev-quality-gates | One definition
+dev-quality-gates | Port 3000 taken
+dev-quality-gates | Real catalogue untouched
+dev-quality-gates | Reloading a deep address
+dev-quality-gates | Round trip
+dev-quality-gates | Rule that never fires
+dev-quality-gates | Run on a copy of another dataset
+dev-quality-gates | Running as root
+dev-quality-gates | Same cases in CI
+dev-quality-gates | Second page in the same test
+dev-quality-gates | Separate runners
+dev-quality-gates | Server test uses fetch
+dev-quality-gates | Slow machine
+dev-quality-gates | Smoke run
+dev-quality-gates | Spec imports the unguarded runner
+dev-quality-gates | The catalogue file format is tested on generated values | Replaying a failure
+dev-quality-gates | The filter pipeline is tested on generated filter combinations | Replaying a failure
+dev-quality-gates | Throwaway script present
+dev-quality-gates | Type-only import
+dev-quality-gates | Unused variable
+dev-quality-gates | WebKit-only breakage
+dev-quality-gates | Wrong helper argument
+frontend-performance | Animated counters next to charts
+frontend-performance | Budget check on a compliant build
+frontend-performance | Build output
+frontend-performance | CI summary
+frontend-performance | Chunk cycle
+frontend-performance | Current build
+frontend-performance | Dashboard first load
+frontend-performance | Handler changes still take effect
+frontend-performance | Hover a movie card
+frontend-performance | Hover with reduced motion
+frontend-performance | Listing a chunk's modules
+frontend-performance | Measured as served
+frontend-performance | Movies-only component pulled onto landing
+frontend-performance | Regression detected
+frontend-performance | Route over budget
+frontend-performance | Vendor chunk renamed or removed
+frontend-performance | Within budget
+movie-browsing | A filtered view has its own address | Storage blocked
+movie-browsing | Accented title in Excel
+movie-browsing | Action and Comedy
+movie-browsing | Address range beyond the data
+movie-browsing | Address range covering all the data
+movie-browsing | Aim at a mid-budget band
+movie-browsing | Announced to screen readers
+movie-browsing | Another app on the same origin
+movie-browsing | Another open tab
+movie-browsing | Ascending rating
+movie-browsing | Back after a drill-down
+movie-browsing | Back closes the drawer
+movie-browsing | Back to following the system
+movie-browsing | Blank director
+movie-browsing | Bookmark a filtered view
+movie-browsing | Bookmark from before the new filters
+movie-browsing | Bookmark with the new filters
+movie-browsing | Clear all after searching
+movie-browsing | Co-production counts for each country
+movie-browsing | Control names its setting
+movie-browsing | Corrupted saved filters
+movie-browsing | Count while the drawer is open
+movie-browsing | Counts follow other filters
+movie-browsing | Ctrl-click a name
+movie-browsing | Dashboard thumbnail
+movie-browsing | Dead option disabled
+movie-browsing | Default is any
+movie-browsing | Delete from page 3
+movie-browsing | Descending release date
+movie-browsing | Director and year
+movie-browsing | Drag the year slider
+movie-browsing | Drill-down address can be reopened
+movie-browsing | Drill-down after a saved search
+movie-browsing | Drill-down range beyond the data
+movie-browsing | Editing filters adds no history
+movie-browsing | Empty keywords never match
+movie-browsing | Ends are the data's span
+movie-browsing | Export after sorting
+movie-browsing | Export filename says whether it is filtered | No filters
+movie-browsing | Export right after clearing
+movie-browsing | File edited while the tab was hidden
+movie-browsing | Filter by an actor
+movie-browsing | Filter change on page 3
+movie-browsing | First movie lacks a field
+movie-browsing | First visit on a light-mode system
+movie-browsing | Formula-like column name
+movie-browsing | Formula-like title
+movie-browsing | From the Dashboard
+movie-browsing | Genre filter active
+movie-browsing | Genre filter applied
+movie-browsing | Grid chosen on desktop
+movie-browsing | HTML returned instead of data
+movie-browsing | Hand-added column
+movie-browsing | Hand-edited trailer value
+movie-browsing | Import while searching
+movie-browsing | Imported movie with extended columns
+movie-browsing | Invalid parameter
+movie-browsing | Invalid sort value
+movie-browsing | Keyboard
+movie-browsing | Language column
+movie-browsing | Leave and come back
+movie-browsing | Links for an imported movie
+movie-browsing | More by this director
+movie-browsing | Movie parameter alone restores session filters
+movie-browsing | Movies without a poster
+movie-browsing | New tab without parameters
+movie-browsing | Next in a sorted list
+movie-browsing | No choice yet on a phone
+movie-browsing | Non-TMDB poster
+movie-browsing | Nothing changed
+movie-browsing | Numbered sequels
+movie-browsing | OS preference changes before any choice
+movie-browsing | Older row without extended columns
+movie-browsing | Only a space typed
+movie-browsing | Only local storage blocked
+movie-browsing | Original title equal to the name
+movie-browsing | Page size kept
+movie-browsing | Partial words
+movie-browsing | Pasted title with a trailing space
+movie-browsing | Preferences degrade gracefully without storage | Storage blocked
+movie-browsing | Quick tab switch
+movie-browsing | Quoted phrase
+movie-browsing | Rating drill-down, then lower handle moved
+movie-browsing | Reload and bookmark
+movie-browsing | Reload with an open movie
+movie-browsing | Revenue by keyboard
+movie-browsing | Revenue by keyboard near the top
+movie-browsing | Revenue unknown
+movie-browsing | Row that stops before Genres
+movie-browsing | Saved genre filter, no Genres column
+movie-browsing | Screen reader hears dollars
+movie-browsing | Search by language name
+movie-browsing | Selected option stays removable
+movie-browsing | Server unreachable on return
+movie-browsing | Sorting adds no history
+movie-browsing | Switch views
+movie-browsing | The Movies view and page size are remembered | Storage blocked
+movie-browsing | The result count is shown and announced | No filters
+movie-browsing | Title with a leading tab
+movie-browsing | Unknown missing-data option
+movie-browsing | Unknown movie id
+movie-browsing | Unknown runtime on a grid card
+movie-browsing | Unpaired quote
+movie-browsing | Unrated counts as missing rating
+movie-browsing | Unrated movie in the drawer
+movie-browsing | User choice wins over the OS
+movie-browsing | Window narrowed after sorting by Actors
+movie-browsing | Words in any order
+movie-import-search | Ambiguous name
+movie-import-search | Choosing another person
+movie-import-search | Dialog open
+movie-import-search | Director search
+movie-import-search | Foreign-language film
+movie-import-search | IMDb id
+movie-import-search | Light theme
+movie-import-search | No match
+movie-import-search | Paste a TMDB link
+movie-import-search | Switching person in the dialog
+movie-import-search | TMDB link
+movie-import-search | Title that is a number
+movie-import-search | Two films with the same title
+movie-import-search | Unknown IMDb id
+movie-import-search | View after import
+server-exposure | Another site
+server-exposure | App still works locally
+server-exposure | DNS-rebinding request
+server-exposure | Default dev start
+server-exposure | Deployment listen address
+server-exposure | LAN deployment with configured hosts
+server-exposure | LAN opt-in for the web app
+server-exposure | Local use unaffected
+server-exposure | Never a wildcard
+server-exposure | The configured client
+server-resilience | Broken file removed while running
+server-resilience | Catalogue folder missing
+server-resilience | Catalogue path is a directory
+server-resilience | File repaired while running
+server-resilience | Invalid port
+server-resilience | Load failure is logged in one line
+server-resilience | Missing file
+server-resilience | Port already in use
+server-resilience | Proxy trust set to true
+server-resilience | Rate limited with a long Retry-After
+server-resilience | Rate limited with a short Retry-After
+server-resilience | Signal during a delete
+server-resilience | Stuck request
+server-resilience | TMDB hangs
+server-resilience | TMDB outage during search
+server-resilience | TMDB returns an empty body for an import
+server-resilience | TMDB returns empty credits for an import
+server-resilience | TMDB server error during import
+server-resilience | Unexpected handler error is logged in one line
+server-resilience | Unknown movie still reported as not found
+server-resilience | Unreadable environment file
+server-resilience | Unreadable file at boot

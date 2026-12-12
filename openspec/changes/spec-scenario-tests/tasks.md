@@ -6,8 +6,8 @@
 ## 2. Command
 
 - [x] 2.1 `scripts/check-spec-tests.ts`: read `openspec/specs/**/spec.md`, `openspec/changes/*/specs/**/spec.md` (not `archive/`), tags from `tests/**/*.ts` and `server/__tests__/**/*.ts`, the baseline; print failures with file:line; `--list` prints the map; `--write-baseline` only when the file is missing
-- [ ] 2.2 `package.json` `"check:spec-tests"`; generate `openspec/untested-scenarios.txt` once (expect ~539 lines minus any scenarios already tagged); commit it
-- [ ] 2.3 `.github/workflows/ci.yml`: step `npm run check:spec-tests` after lint — step removed again 2026-12-11 (code review): add it in the commit that adds the list, with `SPEC_BASELINE_BASE` set to the push's previous commit and enough fetch depth
+- [x] 2.2 `package.json` `"check:spec-tests"`; generate `openspec/untested-scenarios.txt` once (expect ~539 lines minus any scenarios already tagged); commit it — generated 2026-12-12: 581 scenarios listed (more than ~539: Batches K/L and the five Batch M changes added scenarios), 4 tagged; commit is the user's
+- [x] 2.3 `.github/workflows/ci.yml`: step `npm run check:spec-tests` after lint — step removed again 2026-12-11 (code review): add it in the commit that adds the list, with `SPEC_BASELINE_BASE` set to the push's previous commit and enough fetch depth — re-added 2026-12-12 after lint: checkout `fetch-depth: 0`, base = PR base sha or the push's `before` (all zeros on a new branch, and the first push's base has no list: both skip only the shrink check, checked locally with a zero sha)
 
 ## 3. Workflow
 
@@ -16,4 +16,4 @@
 
 ## 4. Verify
 
-- [ ] 4.1 Narrowed runs (wait for the go-ahead): `npx tsx --test tests/unit/specTests.test.ts`, `npm run check:spec-tests`, `npm run check:spec-tests -- --list`, `npx eslint` on the new files, `npm run type-check`
+- [x] 4.1 Narrowed runs (wait for the go-ahead): `npx tsx --test tests/unit/specTests.test.ts`, `npm run check:spec-tests`, `npm run check:spec-tests -- --list`, `npx eslint` on the new files, `npm run type-check` — 2026-12-12: specTests unit 14/14, check passes (585 scenarios, 4 tagged), `--list` maps the 4 tags, eslint and type-check clean

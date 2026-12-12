@@ -13,7 +13,7 @@
 ## 3. Windows CI
 
 - [x] 3.1 `.github/workflows/ci.yml`: job `server-and-unit-windows` on `windows-latest` (checkout, setup-node 22 + npm cache, `npm ci`, `npm run test:server`, `npm run test:unit`); token stays read-only
-- [ ] 3.2 Push and read the run; any Windows-only failure → B-ID, fix or decide with the user (design.md risks)
+- [x] 3.2 Push and read the run; any Windows-only failure → B-ID, fix or decide with the user (design.md risks) — 2026-12-12: first run on 3475e87 green (reported by the user), the Windows job included; no Windows-only failure
 
 ## 4. Records
 
@@ -21,4 +21,4 @@
 
 ## 5. Verify
 
-- [ ] 5.1 Narrowed runs (wait for the go-ahead): `npx tsx --test` on the new/changed server test files, `npm run type-check:server`, `npx eslint` on them; the Windows job's first CI run
+- [x] 5.1 Narrowed runs (wait for the go-ahead): `npx tsx --test` on the new/changed server test files, `npm run type-check:server`, `npx eslint` on them; the Windows job's first CI run — done 2026-12-12 (exposure tests and the Windows job green on 3475e87)

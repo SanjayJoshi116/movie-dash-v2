@@ -1,137 +1,9 @@
-# IDEAS — Batch K · Remaining utils + types
-
-Scope: `BUG_BACKLOG.md` §6 Batch K. Rows 53 (`utils/statsHelpers.ts`), 56 (`chartTheme.ts`),
-57 (`formatDate.ts`), 58 (`languages.ts`), 59 (`path.ts`), 60 (`poster.ts`), 61
-(`types/movie.ts`), 75 (`slugify.ts`). All are CR/SR/Fix ☑ (B143–B151; B146/B147
-were open at review time, `fix-utils-types-review`). Explored 2026-12-03; reviewed 2026-12-11
-(below); nothing implemented. **(verify)** = from reading the code. Checked against the real CSV
-(1,989 rows): every `Language` code is in `LANGUAGE_MAP`, and no name collides with
-`Other`/`Unknown`/`constructor`.
-
-Already logged elsewhere (not repeated): parsed-numbers layer `movieNumbers()` (Batch E P2.2, ✅ `movie-numbers-layer`),
-rating-ranking rule + median revenue (I2 P1.2, P2.2, ✅), single theme-token source (D P2.3), unknowns-last
-comparator (H P1.2, ✅). The CPI table (I2 P2.1) was dropped on review 2026-12-11.
-
-```
- statsHelpers.ts (280 lines, as of 0.22.1)
-   ├─ aggregation   splitNames · groupByField · averagesBy · medianBy · topBy/topN · topNWithOther
-   │                (groupByField/averagesBy/medianBy accumulate into plain {} → P1.3)
-   ├─ drill labels  isDrillableLabel · drillableLabelAt · continuousYears
-   ├─ buckets       Bucket · bucketIndexOf · countIntoBuckets · bucketToRange   ←┐ definitions in
-   ├─ votes         VOTE_STEP/MAX · ratingPool · MIN_VOTES…                      │ chartBuckets.ts
-   ├─ figures       Coverage · coverage · qualifyingCategories · FigureSeries · topFilms · filmSeries
-   ├─ chart data    bars · makeDoughnut   (runtime import of CHART_PALETTE)
-   └─ money         formatRevenue (parseVote/parseRevenue re-exported from movieNumbers)
- types/movie.ts: Movie · CATALOGUE_COLUMNS · EXTRA_COLUMNS · FilterState
-```
-
-## Review 2026-12-11: which Batch K ideas stay
-
-Checked against the code as of 0.22.1 (`statsHelpers.ts`, `chartTheme.ts`, `chartBuckets.ts`,
-`languages.ts`, `poster.ts`, `slugify.ts`, `formatDate.ts`, `movieNumbers.ts`, the Stats tabs and
-`Dashboard.tsx`, `server/__tests__/tmdbRow.test.ts`) and the real CSV.
-
-**Proposed 2026-12-11** as three OpenSpec changes, in this order (they touch the same file). The palette was
-run through the dataviz validator first: the current one fails four of five gates in both themes
-(adjacent plum ↔ sky deutan ΔE 1.1, amber ↔ terracotta ΔE 6.8 with normal vision, seven colours too
-grey); the reference palette's dark steps, rotated to start at violet, pass every gate on both
-surfaces, wrap-around pair included:
-
-| Change | Ideas |
-|---|---|
-| `stats-aggregation-safe-keys` | P1.3 (B297) |
-| `chart-palette-validated` | P1.1, P1.2 (new palette; aqua/orange signed pair, not red/green; "Other" a per-theme grey) |
-| `stats-helpers-tidy` | P2.1, P2.2 (no spec delta; direct imports, no re-exports) |
-
-| Idea | Verdict | Why |
-|---|---|---|
-| P1.1 One category, one colour | **kept, trimmed** | Only two charts colour categories by slot: the Dashboard genre doughnut (always the whole catalogue, so its colours never move) and People's company doughnut (scoped, legend-labelled). Ranking colours over the whole catalogue isn't worth it for one chart. What's left: "Other" in a fixed neutral, and Overview's language and country bars, which still pass the whole `CHART_PALETTE` to one series (against the "one colour per single-series chart" rule; the axis already names each bar). |
-| P1.2 Check the palette | **kept, verified** | No test covers `CHART_PALETTE` (`chartTheme.test.ts` checks only the ramp). Violet (slot 4) and sky (slot 5) are adjacent and close to indigo (slot 0); an 8-slice doughnut uses all three. |
-| P1.3 Plain-object aggregations | **kept, verified (bug)** | Ran it: `groupByField` on a genre `constructor` gives `'function Object() { [native code] }1'`, `toString` likewise, `__proto__` disappears; `averagesBy` returns `{}` for both (the values are lost). `medianBy` has the same pattern. `topNWithOther`'s `Object.fromEntries` is safe. The tie-break part is dropped: "ties keep catalogue order" is the app-wide convention (Dashboard, Top 10, rankings). |
-| P2.1 Split `statsHelpers.ts` | **kept, trimmed** | A full five-file split is churn for no behaviour change. Two moves still pay: bucket functions next to their definitions in `chartBuckets.ts`, and the chart-data builders (`bars`, `makeDoughnut`, P1.1's "Other" colour) into their own file, so the pure helpers stop importing the palette at runtime. |
-| P2.2 One column schema | **removed** | The Python copy is gone (0.14.0) and parity is already tested: `tmdbRow.test.ts` checks `NEW_FILE_COLUMNS` holds `CATALOGUE_COLUMNS` + `EXTRA_COLUMNS` + `Date Added` and equals the template header. Extra columns are read with `movieField()`. A JSON schema plus generator costs more than the one remaining copy (the README table). |
-| P2.3 Dates as data | **removed (done)** | `movie-numbers-layer` did it: `movieNumbers().releaseTime`, `releaseCutoff(today)`/`isReleased` handle the UTC-midnight day, `formatDateDDMMYYYY` uses a regex and no `Date`, and lint/CLAUDE.md forbid parsing elsewhere. |
-| P2.4 Leftover parameters and tokens | **kept, trimmed** | `getCardStyle(_isDark?)` still ignores its argument, with 7 call sites passing one. `StatsCounters` is gone (`stats-overview-honest`). The `SPACING`/`FONT_SIZE` lint rule is dropped: CLAUDE.md already settles it (use them only where a raw number matches exactly). |
-| P3.1 `Intl.DisplayNames` | **removed** | The table covers every code in the real CSV, the saving is ~1.5 kB gzip against a landing budget with ~70 kB to spare, and engine-provided names could change what the language search matches. |
-| P3.2 Sentinel labels | **removed** | No real name is "Other"/"Unknown", and changing `topNWithOther`'s shape touches every category chart. P1.3 covers the real hazard of user data as keys. |
-| P3.3 Generated poster placeholders | **removed** | 30 of 1,989 rows have no poster (1.5%); one fallback image is enough. |
-| P3.4 Accent-safe slugs | **removed** | `slugify` only names chart PNG/CSV files, and every chart title is a fixed English string in the code ("Decade × Genre" → `decade-genre` is fine). |
-| P3.5 Locale-aware formatting | **removed** | A one-person app; the entry itself said it's only worth it if shared. |
-
----
-
-## P1 — worth doing next
-
-### P1.1 "Other" in a fixed colour; single-series bars in one colour ✅ Done (`chart-palette-validated`)
-*✅ Done (`chart-palette-validated`).*
-*Trimmed 2026-12-11: whole-catalogue colour ranks dropped.*
-- `makeDoughnut` gives "Other" a fixed neutral (a ninth, non-palette colour, checked like the
-  palette in P1.2) instead of whichever slot it lands on, so "everything else" never looks like a
-  category. Same for "Unknown" if a doughnut ever shows it.
-- Overview's "Movies by Language" and "Movies by Country" bars pass `CHART_PALETTE` as one
-  series' `backgroundColor`; give them one entry, like every other single-series chart.
-
-### P1.2 Check the palette, don't trust it ✅ Done (`chart-palette-validated`)
-*✅ Done (`chart-palette-validated`): the old palette failed; replaced by a measured one.*
-`CHART_PALETTE` has three blue-violet neighbours: indigo `#7C93E0` (slot 0), violet `#8E8FC7`
-(slot 4) and sky `#6FA8C9` (slot 5). In an 8-slice doughnut (Dashboard genres, People companies)
-those may be hard to tell apart, especially for colour-blind readers, and the same mid-tone
-colours serve both the dark and the light background.
-- Run the palette through the dataviz skill's validator (pairwise ΔE under deuteranopia/
-  protanopia simulation, contrast against `--export-bg` on both themes). Reorder so adjacent
-  slots differ most, or adjust the weakest pair.
-- Add a unit test in `chartTheme.test.ts` that locks the checked properties (minimum pairwise
-  distance, P1.1's "Other" neutral included) so a later palette edit can't silently regress.
-
-### P1.3 Aggregations on plain objects break on `constructor`/`toString`/`__proto__` ✅ Done (`stats-aggregation-safe-keys`)
-*✅ Done (`stats-aggregation-safe-keys`, B297).*
-*Verified 2026-12-11 (ran it). A bug, not only an idea: log it as the next B-ID when proposed.*
-`groupByField`, `averagesBy` and `medianBy` accumulate into `{}` keyed by user data (genres,
-companies, actors, directors). `acc['constructor'] ?? 0` returns `Object`, so the count becomes
-the string `'function Object() { [native code] }1'`; `__proto__` re-parents the object and the
-key vanishes; `averagesBy` loses both keys entirely. Names come from TMDB and hand edits.
-- Accumulate in a `Map` and return `Object.fromEntries(map)` (safe: it defines own properties),
-  keeping the public return shape. Unit test with those three names in each function.
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 Two moves out of `statsHelpers.ts` ✅ Done (`stats-helpers-tidy`)
-*✅ Done (`stats-helpers-tidy`): direct imports, no re-exports.*
-*Trimmed 2026-12-11: no full split.*
-- Bucket functions (`Bucket`, `bucketIndexOf`, `countIntoBuckets`, `bucketToRange`) move into
-  `chartBuckets.ts` beside `RATING_BUCKETS`/`VOTE_BUCKETS`/`RUNTIME_BUCKETS`.
-- Chart-data builders (`bars`, `makeDoughnut`, P1.1's neutral) move to a `chartData.ts`, so the
-  pure helpers no longer import `CHART_PALETTE` at runtime.
-- `statsHelpers.ts` re-exports both at first, so no call site has to change in the same change.
-
-### P2.2 Drop `getCardStyle`'s ignored parameter ✅ Done (`stats-helpers-tidy`)
-*✅ Done (`stats-helpers-tidy`).*
-*Trimmed 2026-12-11: `StatsCounters` is already gone; the spacing lint rule is dropped.*
-`getCardStyle(_isDark?)` no longer branches, but 7 call sites still pass `isDark`. Drop the
-parameter and the arguments (mechanical; the type checker finds stragglers), and the CLAUDE.md
-note that it's "kept only for call-site compatibility".
-
----
-
-## P3 — nice to have / speculative
-
-(none left after the 2026-12-11 review)
-
-## Open questions (Batch K)
-- None left: colours stay by slot (only "Other" fixed), the column lists keep their parity tests,
-  and `SPACING`/`FONT_SIZE` stay as CLAUDE.md describes.
-
----
----
-
 # IDEAS — Batch L · Server tests
 
 Scope: `BUG_BACKLOG.md` §6 Batch L. Rows 62 (`server/__tests__/helpers.ts`), 63 (`routes`), 64
 (`persistence`), 65 (`data-format`), 66 (`tmdb-client`), 68 (`hardening`), 70 (`bootstrap`), 71
 (`hosting`). All are CR/SR/Fix ☑ (B152–B161, `fix-server-tests-review`). Explored 2026-12-03 (then
-1,586 lines, 118 tests); reviewed 2026-12-11 (below); nothing implemented, no tests run.
+1,586 lines, 118 tests); reviewed 2026-12-11 (below); all five proposed changes implemented 2026-12-11; three tested and archived 2026-12-12 (0.23.0), `server-test-coverage` is archived (Windows job green on 3475e87) and `spec-scenario-tests` waits for its baseline list.
 
 Already logged elsewhere (not repeated): hermetic e2e server (Batch C P1.1, ✅ `hermetic-e2e-runs`),
 tests that came with each Batch A change (backups, access control, maintenance, …). Python test
@@ -161,13 +33,13 @@ asserts that value, not a missing header; express-rate-limit 8's `standardHeader
 they run under Windows `cmd.exe`; four scenario names repeat inside one capability, so a scenario tag
 needs the requirement name there; Node's built-in coverage through `tsx` is a spike task, not assumed.
 
-| Change | Ideas | Order |
-|---|---|---|
-| `catalogue-roundtrip-properties` | P1.1 (builder + seeded generator + three properties) | first |
-| `catalogue-concurrency-model` | P1.3 (random concurrent batches, invariants after each step) | after the round-trip change (reuses its PRNG) |
-| `server-test-coverage` | P1.4, P1.2 (CORS/compression/rate-limit header tests, coverage report, Windows job) | any time |
-| `api-contract-types` | P2.2, P3.1 (shared `src/types/api.ts`, one recorded TMDB details response; no spec delta) | any time |
-| `spec-scenario-tests` | P2.1 (`// spec:` tags, shrinking baseline, `check:spec-tests`) | last, after the other open changes are archived |
+| Change | Ideas | Order | Status |
+|---|---|---|---|
+| `catalogue-roundtrip-properties` | P1.1 (builder + seeded generator + three properties) | first | archived 2026-12-12 |
+| `catalogue-concurrency-model` | P1.3 (random concurrent batches, invariants after each step) | after the round-trip change (reuses its PRNG) | archived 2026-12-12 |
+| `server-test-coverage` | P1.4, P1.2 (CORS/compression/rate-limit header tests, coverage report, Windows job) | any time | archived 2026-12-12 (Windows job green on 3475e87) |
+| `api-contract-types` | P2.2, P3.1 (shared `src/types/api.ts`, one recorded TMDB details response; no spec delta) | any time | archived 2026-12-12 (fixture: film 155) |
+| `spec-scenario-tests` | P2.1 (`// spec:` tags, shrinking baseline, `check:spec-tests`) | last, after the other open changes are archived | open: baseline list + CI step |
 
 | Idea | Verdict | Why |
 |---|---|---|
@@ -205,7 +77,7 @@ nobody had listed.
   3. every stored cell starting with a formula character is escaped exactly once.
 - On failure, print the seed and the input, so it becomes a fixed regression test.
 
-### P1.2 Run the server and unit tests on Windows in CI ✅ Done (`server-test-coverage`)
+### P1.2 Run the server and unit tests on Windows in CI ✅ Done (`server-test-coverage`, first run green on 3475e87)
 *Trimmed 2026-12-11: Python dropped; e2e stays Linux-only.*
 CI is `ubuntu-latest` only, but the user runs on Windows and runs only narrowed tests locally.
 The code with the most Windows-specific behaviour is server persistence: the rename retry on
@@ -267,7 +139,7 @@ in both the client and the tests, so a renamed field fails the type check instea
 
 ## P3 — nice to have / speculative
 
-### P3.1 One recorded TMDB details response ◐ recorder and test done, fixture not recorded yet (`api-contract-types`)
+### P3.1 One recorded TMDB details response ✅ Done (`api-contract-types`, film 155 recorded 2026-12-12)
 *Trimmed 2026-12-11: details only.*
 `stubTmdb` returns hand-written shapes (`tmdbDetails`, `TMDB_CREDITS`). Import reads the details
 plus five appended parts leniently, so a TMDB field change gives empty cells, not an error. Record
@@ -287,7 +159,7 @@ Scope: `BUG_BACKLOG.md` §6 Batch M. Rows 67 (`tests/app.spec.ts`) and 73 (`test
 Both are CR/SR/Fix ☑ (B162–B171, `fix-e2e-review`). Explored 2026-12-03; **reviewed again
 2026-12-11** against the code as it is now: 4,987 lines, 283 tests in 27 describes, helpers 485
 lines; `tests/a11y.spec.ts` (32 axe scans) and `tests/smoke.mobile.spec.ts` (WebKit phone) beside
-it. Nothing implemented, no tests run.
+it. Nothing implemented, no tests run. **Proposed 2026-12-12** as five OpenSpec changes (below).
 
 Already logged elsewhere (not repeated): spec ↔ test traceability (L P2.1, `spec-scenario-tests`).
 
@@ -324,9 +196,27 @@ Already logged elsewhere (not repeated): spec ↔ test traceability (L P2.1, `sp
 
 ---
 
+## Proposed 2026-12-12
+
+Feasibility checked against the code before proposing: Playwright 1.64 has context-level
+`console`/`weberror` events and `test.outcome() === 'flaky'`; `webServer` is global, not per project,
+so the prod smoke reuses the e2e API in production mode (one process, one temp catalogue) instead of
+a third server; antd's Drawer and Modal already return focus to their opener, but a removed chip's
+button unmounts and focus falls to `body` (an app fix); `generate.ts` imports server code, so only
+its PRNG moves to a shared `tests/seeded.ts`; "a full range filters nothing" holds only for movies
+with a known value (an active range drops unknowns).
+
+| Change | Ideas | Order |
+|---|---|---|
+| `e2e-split-by-area` | P2.1 (ten area files, canvas helpers to `tests/canvas.ts`; pure move, `skip_specs`) | first |
+| `e2e-silent-failures` | P1.1, P2.3 (console/page-error guard with opt-in and allowlist; flaky tests in the CI summary) | after the split |
+| `e2e-production-smoke` | P1.2 (`chromium-prod` project on the built app, CSP violations fail) | any time |
+| `keyboard-focus-journeys` | P2.2 (three keyboard journeys; chip focus hand-off fix) | after the split |
+| `filter-pipeline-properties` | P3.1 (seeded filter-pipeline properties, shared `tests/seeded.ts`) | any time |
+
 ## P1 — worth doing next
 
-### P1.1 Fail a test on any uncaught page error or `console.error`
+### P1.1 Fail a test on any uncaught page error or `console.error` ◐ proposed (`e2e-silent-failures`)
 Only 2 of 283 tests listen for `pageerror`. A React warning, an antd deprecation warning
 (`Warning: [antd: X] y is deprecated`, which is how v6 renames surface), an unhandled rejection or
 a key warning passes silently everywhere else.
@@ -340,7 +230,7 @@ a key warning passes silently everywhere else.
 - Likely finds real warnings on the first run; budget a fix-or-allowlist pass (like
   `A11Y_ALLOWLIST`: each entry with a reason, fails when stale).
 
-### P1.2 A production-build smoke project (CSP, hashed chunks, SPA fallback)
+### P1.2 A production-build smoke project (CSP, hashed chunks, SPA fallback) ◐ proposed (`e2e-production-smoke`)
 Every e2e test runs against Vite dev, which sends no CSP, serves unbundled modules and has no
 `server.ts` static hosting. The CSP (`img-src`, `script-src 'self'`, `connect-src`), immutable
 `assets/*`, the SPA fallback and the built lazy chunks are never exercised in a browser
@@ -360,7 +250,7 @@ Every e2e test runs against Vite dev, which sends no CSP, serves unbundled modul
 
 ## P2 — clear value, more design needed
 
-### P2.1 Split `app.spec.ts` by area
+### P2.1 Split `app.spec.ts` by area ◐ proposed (`e2e-split-by-area`)
 Parallelism no longer needs it (`fullyParallel: true` since `hermetic-e2e-runs`), but the file is
 now 4,987 lines and nearly every OpenSpec change edits it, so changes collide ("rebase whichever
 lands second") and narrowed runs depend on `--grep` matching describe names.
@@ -372,7 +262,7 @@ lands second") and narrowed runs depend on `--grep` matching describe names.
 - A pure move (no test changes), done in one commit while no other change touches the file; the
   `// spec:` tags travel with their tests. Narrowed runs then become `npx playwright test tests/stats.spec.ts`.
 
-### P2.2 Keyboard-only journeys with focus return
+### P2.2 Keyboard-only journeys with focus return ◐ proposed (`keyboard-focus-journeys`)
 Focus is tested for navigation (PageTitle, sidebar, BottomNav) and `selectInDrawer` picks by
 keyboard, but no test finishes a task without the mouse or checks where focus lands after a
 drawer or dialog closes. Three journeys: (1) Tab to the search, type, Tab to a row's name link,
@@ -383,7 +273,7 @@ Import, Enter, the status line reads "Imported X", Escape returns focus to "Add 
 some to fail first (antd Drawer returns focus to the trigger only if it had focus): that's the
 point.
 
-### P2.3 Make flaky tests visible in CI
+### P2.3 Make flaky tests visible in CI ◐ proposed (`e2e-silent-failures`)
 CI keeps `retries: 1`, so a test that fails once and passes on retry is green and nobody looks
 (B264 recurred twice that way before `test.slow()`). Playwright 1.64 has `failOnFlakyTests`; a
 softer option is a reporter step that lists flaky tests in `$GITHUB_STEP_SUMMARY`. Start with the
@@ -393,7 +283,7 @@ summary (no red builds from a WebKit hiccup), switch to failing once the list st
 
 ## P3 — nice to have
 
-### P3.1 Generated filter combinations, at the unit level
+### P3.1 Generated filter combinations, at the unit level ◐ proposed (`filter-pipeline-properties`)
 The filter pipeline is pure end to end (`filtersToSearch` ↔ `filtersFromSearch`,
 `sanitizeFilters`, `filterMovies`, `buildFilterChips`, `mergeDrilldown`), so the interaction bugs
 the old e2e idea aimed at are cheaper to find in `node:test` with the Batch L generator style
@@ -403,9 +293,9 @@ the data = without it, a drill-down merged into a scope never widens the scope's
 existing "Filters in the address" e2e cases as the UI check.
 
 ## Open questions (Batch M)
-- P1.1: ignore every `Failed to load resource` line, or only for routes the test mocked?
-- P1.2: run the prod smoke in every CI run (a few tests) or only on `main` pushes?
-- P2.1: split before or after the open Batch K/L changes land (both touch `app.spec.ts` only lightly)?
+- P1.1: ignore every `Failed to load resource` line, or only for routes the test mocked? **Settled 2026-12-12:** every one (a real failed download still shows as a page error, an error view or a failed assertion).
+- P1.2: run the prod smoke in every CI run (a few tests) or only on `main` pushes? **Settled 2026-12-12:** every CI run.
+- P2.1: split before or after the open Batch K/L changes land (both touch `app.spec.ts` only lightly)? **Settled 2026-12-12:** now — K/L have landed; the split goes first among the Batch M changes.
 
 ---
 ---
@@ -4857,6 +4747,134 @@ slow and tied to pixel layout, and it once hit a neighbouring year under a loade
 ## Open questions (Batch J)
 - None left: the touch hint shows on every clickable chart, and the heatmap key ends at the highest
   value shown (settled in the proposals).
+
+---
+---
+
+# IDEAS — Batch K · Remaining utils + types
+
+Scope: `BUG_BACKLOG.md` §6 Batch K. Rows 53 (`utils/statsHelpers.ts`), 56 (`chartTheme.ts`),
+57 (`formatDate.ts`), 58 (`languages.ts`), 59 (`path.ts`), 60 (`poster.ts`), 61
+(`types/movie.ts`), 75 (`slugify.ts`). All are CR/SR/Fix ☑ (B143–B151; B146/B147
+were open at review time, `fix-utils-types-review`). Explored 2026-12-03; reviewed 2026-12-11
+(below); all three proposed changes implemented, tested and archived 2026-12-12 (0.23.0). **(verify)** = from reading the code. Checked against the real CSV
+(1,989 rows): every `Language` code is in `LANGUAGE_MAP`, and no name collides with
+`Other`/`Unknown`/`constructor`.
+
+Already logged elsewhere (not repeated): parsed-numbers layer `movieNumbers()` (Batch E P2.2, ✅ `movie-numbers-layer`),
+rating-ranking rule + median revenue (I2 P1.2, P2.2, ✅), single theme-token source (D P2.3), unknowns-last
+comparator (H P1.2, ✅). The CPI table (I2 P2.1) was dropped on review 2026-12-11.
+
+```
+ statsHelpers.ts (280 lines, as of 0.22.1)
+   ├─ aggregation   splitNames · groupByField · averagesBy · medianBy · topBy/topN · topNWithOther
+   │                (groupByField/averagesBy/medianBy accumulate into plain {} → P1.3)
+   ├─ drill labels  isDrillableLabel · drillableLabelAt · continuousYears
+   ├─ buckets       Bucket · bucketIndexOf · countIntoBuckets · bucketToRange   ←┐ definitions in
+   ├─ votes         VOTE_STEP/MAX · ratingPool · MIN_VOTES…                      │ chartBuckets.ts
+   ├─ figures       Coverage · coverage · qualifyingCategories · FigureSeries · topFilms · filmSeries
+   ├─ chart data    bars · makeDoughnut   (runtime import of CHART_PALETTE)
+   └─ money         formatRevenue (parseVote/parseRevenue re-exported from movieNumbers)
+ types/movie.ts: Movie · CATALOGUE_COLUMNS · EXTRA_COLUMNS · FilterState
+```
+
+## Review 2026-12-11: which Batch K ideas stay
+
+Checked against the code as of 0.22.1 (`statsHelpers.ts`, `chartTheme.ts`, `chartBuckets.ts`,
+`languages.ts`, `poster.ts`, `slugify.ts`, `formatDate.ts`, `movieNumbers.ts`, the Stats tabs and
+`Dashboard.tsx`, `server/__tests__/tmdbRow.test.ts`) and the real CSV.
+
+**Proposed 2026-12-11** as three OpenSpec changes, in this order (they touch the same file). The palette was
+run through the dataviz validator first: the current one fails four of five gates in both themes
+(adjacent plum ↔ sky deutan ΔE 1.1, amber ↔ terracotta ΔE 6.8 with normal vision, seven colours too
+grey); the reference palette's dark steps, rotated to start at violet, pass every gate on both
+surfaces, wrap-around pair included:
+
+| Change | Ideas | Status |
+|---|---|---|
+| `stats-aggregation-safe-keys` | P1.3 (B297) | archived 2026-12-12 |
+| `chart-palette-validated` | P1.1, P1.2 (new palette; aqua/orange signed pair, not red/green; "Other" a per-theme grey) | archived 2026-12-12 (screenshot check found B304–B308, none a palette problem) |
+| `stats-helpers-tidy` | P2.1, P2.2 (no spec delta; direct imports, no re-exports) | archived 2026-12-12 |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 One category, one colour | **kept, trimmed** | Only two charts colour categories by slot: the Dashboard genre doughnut (always the whole catalogue, so its colours never move) and People's company doughnut (scoped, legend-labelled). Ranking colours over the whole catalogue isn't worth it for one chart. What's left: "Other" in a fixed neutral, and Overview's language and country bars, which still pass the whole `CHART_PALETTE` to one series (against the "one colour per single-series chart" rule; the axis already names each bar). |
+| P1.2 Check the palette | **kept, verified** | No test covers `CHART_PALETTE` (`chartTheme.test.ts` checks only the ramp). Violet (slot 4) and sky (slot 5) are adjacent and close to indigo (slot 0); an 8-slice doughnut uses all three. |
+| P1.3 Plain-object aggregations | **kept, verified (bug)** | Ran it: `groupByField` on a genre `constructor` gives `'function Object() { [native code] }1'`, `toString` likewise, `__proto__` disappears; `averagesBy` returns `{}` for both (the values are lost). `medianBy` has the same pattern. `topNWithOther`'s `Object.fromEntries` is safe. The tie-break part is dropped: "ties keep catalogue order" is the app-wide convention (Dashboard, Top 10, rankings). |
+| P2.1 Split `statsHelpers.ts` | **kept, trimmed** | A full five-file split is churn for no behaviour change. Two moves still pay: bucket functions next to their definitions in `chartBuckets.ts`, and the chart-data builders (`bars`, `makeDoughnut`, P1.1's "Other" colour) into their own file, so the pure helpers stop importing the palette at runtime. |
+| P2.2 One column schema | **removed** | The Python copy is gone (0.14.0) and parity is already tested: `tmdbRow.test.ts` checks `NEW_FILE_COLUMNS` holds `CATALOGUE_COLUMNS` + `EXTRA_COLUMNS` + `Date Added` and equals the template header. Extra columns are read with `movieField()`. A JSON schema plus generator costs more than the one remaining copy (the README table). |
+| P2.3 Dates as data | **removed (done)** | `movie-numbers-layer` did it: `movieNumbers().releaseTime`, `releaseCutoff(today)`/`isReleased` handle the UTC-midnight day, `formatDateDDMMYYYY` uses a regex and no `Date`, and lint/CLAUDE.md forbid parsing elsewhere. |
+| P2.4 Leftover parameters and tokens | **kept, trimmed** | `getCardStyle(_isDark?)` still ignores its argument, with 7 call sites passing one. `StatsCounters` is gone (`stats-overview-honest`). The `SPACING`/`FONT_SIZE` lint rule is dropped: CLAUDE.md already settles it (use them only where a raw number matches exactly). |
+| P3.1 `Intl.DisplayNames` | **removed** | The table covers every code in the real CSV, the saving is ~1.5 kB gzip against a landing budget with ~70 kB to spare, and engine-provided names could change what the language search matches. |
+| P3.2 Sentinel labels | **removed** | No real name is "Other"/"Unknown", and changing `topNWithOther`'s shape touches every category chart. P1.3 covers the real hazard of user data as keys. |
+| P3.3 Generated poster placeholders | **removed** | 30 of 1,989 rows have no poster (1.5%); one fallback image is enough. |
+| P3.4 Accent-safe slugs | **removed** | `slugify` only names chart PNG/CSV files, and every chart title is a fixed English string in the code ("Decade × Genre" → `decade-genre` is fine). |
+| P3.5 Locale-aware formatting | **removed** | A one-person app; the entry itself said it's only worth it if shared. |
+
+---
+
+## P1 — worth doing next
+
+### P1.1 "Other" in a fixed colour; single-series bars in one colour ✅ Done (`chart-palette-validated`)
+*✅ Done (`chart-palette-validated`).*
+*Trimmed 2026-12-11: whole-catalogue colour ranks dropped.*
+- `makeDoughnut` gives "Other" a fixed neutral (a ninth, non-palette colour, checked like the
+  palette in P1.2) instead of whichever slot it lands on, so "everything else" never looks like a
+  category. Same for "Unknown" if a doughnut ever shows it.
+- Overview's "Movies by Language" and "Movies by Country" bars pass `CHART_PALETTE` as one
+  series' `backgroundColor`; give them one entry, like every other single-series chart.
+
+### P1.2 Check the palette, don't trust it ✅ Done (`chart-palette-validated`)
+*✅ Done (`chart-palette-validated`): the old palette failed; replaced by a measured one.*
+`CHART_PALETTE` has three blue-violet neighbours: indigo `#7C93E0` (slot 0), violet `#8E8FC7`
+(slot 4) and sky `#6FA8C9` (slot 5). In an 8-slice doughnut (Dashboard genres, People companies)
+those may be hard to tell apart, especially for colour-blind readers, and the same mid-tone
+colours serve both the dark and the light background.
+- Run the palette through the dataviz skill's validator (pairwise ΔE under deuteranopia/
+  protanopia simulation, contrast against `--export-bg` on both themes). Reorder so adjacent
+  slots differ most, or adjust the weakest pair.
+- Add a unit test in `chartTheme.test.ts` that locks the checked properties (minimum pairwise
+  distance, P1.1's "Other" neutral included) so a later palette edit can't silently regress.
+
+### P1.3 Aggregations on plain objects break on `constructor`/`toString`/`__proto__` ✅ Done (`stats-aggregation-safe-keys`)
+*✅ Done (`stats-aggregation-safe-keys`, B297).*
+*Verified 2026-12-11 (ran it). A bug, not only an idea: log it as the next B-ID when proposed.*
+`groupByField`, `averagesBy` and `medianBy` accumulate into `{}` keyed by user data (genres,
+companies, actors, directors). `acc['constructor'] ?? 0` returns `Object`, so the count becomes
+the string `'function Object() { [native code] }1'`; `__proto__` re-parents the object and the
+key vanishes; `averagesBy` loses both keys entirely. Names come from TMDB and hand edits.
+- Accumulate in a `Map` and return `Object.fromEntries(map)` (safe: it defines own properties),
+  keeping the public return shape. Unit test with those three names in each function.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 Two moves out of `statsHelpers.ts` ✅ Done (`stats-helpers-tidy`)
+*✅ Done (`stats-helpers-tidy`): direct imports, no re-exports.*
+*Trimmed 2026-12-11: no full split.*
+- Bucket functions (`Bucket`, `bucketIndexOf`, `countIntoBuckets`, `bucketToRange`) move into
+  `chartBuckets.ts` beside `RATING_BUCKETS`/`VOTE_BUCKETS`/`RUNTIME_BUCKETS`.
+- Chart-data builders (`bars`, `makeDoughnut`, P1.1's neutral) move to a `chartData.ts`, so the
+  pure helpers no longer import `CHART_PALETTE` at runtime.
+- `statsHelpers.ts` re-exports both at first, so no call site has to change in the same change.
+
+### P2.2 Drop `getCardStyle`'s ignored parameter ✅ Done (`stats-helpers-tidy`)
+*✅ Done (`stats-helpers-tidy`).*
+*Trimmed 2026-12-11: `StatsCounters` is already gone; the spacing lint rule is dropped.*
+`getCardStyle(_isDark?)` no longer branches, but 7 call sites still pass `isDark`. Drop the
+parameter and the arguments (mechanical; the type checker finds stragglers), and the CLAUDE.md
+note that it's "kept only for call-site compatibility".
+
+---
+
+## P3 — nice to have / speculative
+
+(none left after the 2026-12-11 review)
+
+## Open questions (Batch K)
+- None left: colours stay by slot (only "Other" fixed), the column lists keep their parity tests,
+  and `SPACING`/`FONT_SIZE` stay as CLAUDE.md describes.
 
 ---
 ---
