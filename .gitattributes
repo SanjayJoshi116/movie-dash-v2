@@ -1,0 +1,23 @@
+# Line endings are fixed by the repository, not by each machine's core.autocrlf: every text file is
+# stored and checked out with LF, on Linux, macOS and Windows alike (CI runs on Linux and Windows).
+* text=auto eol=lf
+
+# Source and docs are always text, even if a stray CR would make auto-detection call them binary.
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.svg text eol=lf
+*.txt text eol=lf
+
+# The starter catalogue is LF like a file the app creates. (Server test fixtures that need CRLF or a
+# BOM are built in code, so their bytes don't depend on this file.)
+*.csv text eol=lf
+
+*.png binary

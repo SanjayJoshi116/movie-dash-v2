@@ -23,6 +23,15 @@ export type MovieResponse = Movie;
 export type DeleteResponse = Movie;
 export type RestoreResponse = Movie;
 
+/**
+ * The body of `POST /api/movies/bulk-delete` and `POST /api/movies/refresh`. `operation` ties the
+ * chunks of one bulk action together, so the server pins the backup taken before the first one.
+ */
+export interface IdsRequest {
+  ids: string[];
+  operation?: string;
+}
+
 /** `POST /api/movies/bulk-delete`. */
 export interface BulkDeleteResponse {
   deleted: string[];

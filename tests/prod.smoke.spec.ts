@@ -29,9 +29,6 @@ const ROWS = [
   makeMovie(3, { Name: 'Charlie Ridge', Genres: 'Comedy, Drama' }),
 ];
 
-/** A 1×1 transparent PNG: posters are answered locally, so CI needs no network. */
-const STUB_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
-
 interface Violation { directive: string; blocked: string; page: string }
 const violations = new WeakMap<Page, Violation[]>();
 
@@ -55,7 +52,6 @@ test.beforeEach(async ({ page }) => {
       });
     });
   });
-  await page.route('https://image.tmdb.org/**', (route) => route.fulfill({ contentType: 'image/png', body: STUB_PNG }));
   await mockMovies(page, ROWS);
 });
 

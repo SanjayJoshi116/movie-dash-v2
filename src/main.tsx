@@ -4,7 +4,7 @@ import {
   Chart as ChartJS,
   BarController,
   LineController,
-  DoughnutController,
+  DoughnutController,
   ScatterController,
   BarElement,
   LineElement,
@@ -12,7 +12,7 @@ import {
   ArcElement,
   CategoryScale,
   LinearScale,
-  LogarithmicScale,
+  LogarithmicScale,
   Tooltip,
   Legend,
   Filler,
@@ -25,7 +25,7 @@ import { FONT_STACK } from './theme/tokens';
 ChartJS.register(
   BarController,
   LineController,
-  DoughnutController,
+  DoughnutController,
   ScatterController,
   BarElement,
   LineElement,
@@ -33,7 +33,7 @@ ChartJS.register(
   ArcElement,
   CategoryScale,
   LinearScale,
-  LogarithmicScale,
+  LogarithmicScale,
   Tooltip,
   Legend,
   Filler

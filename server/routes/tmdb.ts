@@ -9,7 +9,7 @@ import {
   TMDB_IMAGE_ORIGIN, type ImportRow,
 } from '../tmdbRow';
 import { mapWithConcurrency } from '../pool';
-import { parseIdList } from './catalogue';
+import { parseIdsRequest } from './catalogue';
 import { TmdbRequestError, tmdbErrorStatus, type TmdbClient } from '../tmdb';
 import { describeError } from '../bootstrap';
 import { IMDB_ID, TMDB_ID } from '../../src/utils/tmdbLink';
@@ -313,11 +313,12 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
       res.status(503).json({ error: 'TMDB_API_KEY not configured on server' });
       return;
     }
-    const ids = parseIdList(req.body, REFRESH_MAX);
-    if (!ids) {
-      res.status(400).json({ error: `ids must be 1 to ${REFRESH_MAX} movie ids` });
+    const parsed = parseIdsRequest(req.body, REFRESH_MAX);
+    if ('error' in parsed) {
+      res.status(400).json(parsed);
       return;
     }
+    const { ids, operation } = parsed;
     await store.reloadForRead();
 
     const fetchOne = async (id: string): Promise<Fetched> => {
@@ -358,7 +359,7 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
               return row ? mergeRefreshed(m, row) : m;
             });
             try {
-              await tx.rewrite(rows);
+              await tx.rewrite(rows, { operation });
             } catch (err) {
               // Another writer got there first: redo the merge on its contents (TMDB data reused).
               if (!(err instanceof CatalogueChangedError) || attempt >= REFRESH_MAX_ATTEMPTS) throw err;

@@ -450,3 +450,21 @@ test.describe('Movies Grid Sort', () => {
     expect(lines.at(-1)).toContain('Foxtrot');
   });
 });
+
+test.describe('Poster images', () => {
+  // spec: dev-quality-gates | Catalogue with TMDB poster URLs
+  test('a TMDB poster URL is answered by the local stub, not the network', async ({ page }) => {
+    const name = 'Stubbed Poster';
+    await mockMovies(page, [makeMovie(1, { Name: name, 'Poster URL': 'https://image.tmdb.org/t/p/w500/e2e-stub.jpg' })]);
+    const poster = page.waitForResponse((res) => res.url().startsWith('https://image.tmdb.org/'));
+    await page.goto('/movies');
+    await waitForTable(page);
+    await page.getByText('Grid', { exact: true }).click();
+    const response = await poster;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toBe('image/png');
+    // The stub is 1×1; the placeholder (shown if the request failed) is 200×300.
+    const img = page.getByAltText(`${name} poster`);
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBe(1);
+  });
+});

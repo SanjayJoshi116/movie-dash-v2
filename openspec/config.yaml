@@ -1,32 +1,30 @@
 schema: spec-driven
 
-# Project context (optional)
-# This is shown to AI when creating artifacts.
-# Add your tech stack, conventions, style guides, domain knowledge, etc.
-# Example:
-#   context: |
-#     Tech stack: TypeScript, React, Node.js
-#     We use conventional commits
-#     Domain: e-commerce platform
+# Project context, shown to the AI when it writes change artifacts. The long form is CLAUDE.md.
+context: |
+  MovieDash v2: a local-first, single-user movie catalogue and analytics app.
+  Stack: React 19 + TypeScript 6 + Vite 8 + Ant Design 6 + Chart.js 4 (frontend); Express 5 via tsx
+  (API); Playwright e2e, node:test unit and server tests; ESLint. Node only, no Python.
+  Domain: the catalogue is one CSV file (src/movies.csv, or MOVIES_CSV) and is the user's only copy:
+  the server is its only writer (op queue, backups before rewrites); never add a second writer.
+  TMDB is the only import source; the TMDB key stays on the server.
+  Conventions: British spelling ("catalogue", "colour"); no @media in src (antd Grid.useBreakpoint);
+  test only what changed, and don't start test runs without the user's go-ahead;
+  BUG_BACKLOG.md holds bugs (B-IDs) and the §6 review tracker, IDEAS.md holds ideas, CHANGELOG.md
+  release notes.
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always include a "Non-goals" section
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
-
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+rules:
+  proposal:
+    - Name the IDEAS.md or BUG_BACKLOG.md items the change covers
+    - Use skip_specs only when no behaviour changes (docs, tooling, pure refactor)
+  specs:
+    - "Every new scenario is named by a `// spec: <capability> | <Scenario>` test tag, or gets a line in openspec/untested-scenarios.txt only if a manual check is the sole proof (check:spec-tests)"
+    - Keep each requirement's text under 500 characters
+    - Spell it "catalogue", never "catalog", in new text
+    - Describe behaviour a user or client can observe, not file or function names
+  design:
+    - Record alternatives considered for each decision
+  tasks:
+    - End with tagging the change's scenarios and adding BUG_BACKLOG.md §6 rows for new source files (the archive convention)
+    - List the narrowed test commands at the end and wait for the user's go-ahead before running them
+    - Archiving appends the change's CHANGELOG.md line under [Unreleased] (title, 1–3 bullets from What Changes, any BREAKING note)

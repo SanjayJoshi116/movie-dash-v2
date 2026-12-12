@@ -1,5 +1,8 @@
 # Codebase Audit — 2026-10-08
 
+> **Historical snapshot of v0.8.0 (2026-10-08). Do not use its line references or file names; the code has moved on.**
+> Status: its six groups were archived as OpenSpec changes. The 14 findings in no group (C4 C7 C8 C11 · F7 F10 F12 F15 F16 F17 F18 · S11 S12 S13) were not tracked one by one; spot checks found them fixed by later changes, and every later batch had its own code review.
+
 Read-only audit of movie-dash v0.8.0 (`b5da0d6`). Covers server, scripts, CI/config, pages/contexts/utils, components, charts, e2e tests, and the open `refine-app-ui` OpenSpec change. Line numbers are approximate pointers — re-check before editing.
 
 Severity: **High** = broken today / data loss / CI red · **Med** = wrong behavior users will hit · **Low** = polish, a11y, edge cases.

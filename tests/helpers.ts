@@ -22,6 +22,16 @@ function writeGuard(route: Route) {
   return route.fallback();
 }
 
+/** The TMDB image host, stubbed for every test (posters must never reach the network). */
+export const TMDB_IMAGES = 'https://image.tmdb.org/**';
+/** A 1×1 PNG served for every unmocked TMDB image request. */
+const POSTER_STUB_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+
+/** Answers a TMDB image request locally, so rows with real or made-up poster URLs make no network call. */
+function posterStub(route: Route) {
+  return route.fulfill({ contentType: 'image/png', body: POSTER_STUB_PNG });
+}
+
 const NO_WRITES = 'e2e must not write the catalogue: mock the request with page.route instead';
 
 /** The `request` fixture with every write method refused; `get`/`head` pass through. */
@@ -44,7 +54,9 @@ function getOnly(request: APIRequestContext): APIRequestContext {
  * fixture is GET-only. `page.request` shares the context's API client but isn't routed, so lint
  * bans write calls on any `.request` and new browser contexts in tests/. The e2e API serves a temp
  * copy of the template (or of E2E_CSV, which may hold the developer's real data), so the guard is
- * defence in depth: nothing a test does may write the catalogue.
+ * defence in depth: nothing a test does may write the catalogue. Every TMDB image request is
+ * answered with a local stub PNG (`posterStub`), so posters never reach the network, not even on an
+ * `E2E_CSV` run; a test that routes the image host itself still wins (page routes run first).
  *
  * `consoleGuard` (automatic, `e2e-silent-failures`) collects every console error and uncaught page
  * error of the context and fails the test at teardown on any the test didn't declare with
@@ -54,6 +66,7 @@ function getOnly(request: APIRequestContext): APIRequestContext {
 export const test = base.extend<{ consoleGuard: void }>({
   context: async ({ context }, use) => {
     await context.route('**/api/**', writeGuard);
+    await context.route(TMDB_IMAGES, posterStub);
     await use(context);
   },
   request: async ({ request }, use) => {

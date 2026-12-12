@@ -8,7 +8,7 @@ A full-stack movie analytics dashboard: a React frontend backed by an Express AP
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178c6)
 ![Ant Design](https://img.shields.io/badge/Ant%20Design-6.7-1677ff)
 
-**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 232 Playwright (207 E2E + 24 axe accessibility scans + 1 WebKit phone smoke) + 227 server API + 222 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable) · actor/country/company/keyword/missing-data filters with any/all matching and live option counts · multi-word search
+**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 336 Playwright (299 E2E + 32 axe accessibility scans + 1 WebKit phone smoke + 4 production-build smoke) + 272 server API + 421 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable) · actor/country/company/keyword/missing-data filters with any/all matching and live option counts · multi-word search
 
 No hosted demo — this project runs locally against your own CSV dataset. See [Getting Started](#getting-started).
 
@@ -16,13 +16,19 @@ No hosted demo — this project runs locally against your own CSV dataset. See [
 
 ## Screenshots
 
-| Dashboard | Statistics |
-|---|---|
-| ![Dashboard](./docs/screenshots/dashboard.png) | ![Statistics Overview](./docs/screenshots/stats-overview.png) |
+Taken from a fictional catalogue (every title and name is made up) with `npm run screenshots`.
 
-| Movie Detail Drawer | Mobile |
+| Dashboard | Movies |
 |---|---|
-| ![Movie drawer](./docs/screenshots/movie-drawer.png) | ![Mobile view](./docs/screenshots/mobile.png) |
+| ![Dashboard: stat cards, highlights, mini charts of releases per year, genres and ratings, and recent releases with posters](./docs/screenshots/dashboard.png) | ![Movies table filtered to Drama films from 2000 to 2025, with removable filter chips and the result count](./docs/screenshots/movies-filters.png) |
+
+| Statistics: Overview | Statistics: Box Office |
+|---|---|
+| ![Stats Overview tab: totals, movies released per year, genre and country breakdowns](./docs/screenshots/stats-overview.png) | ![Stats Box Office tab: top grossing films, budget versus revenue on log axes, median revenue by genre](./docs/screenshots/stats-box-office.png) |
+
+| Movie details | Add Movie | Phone |
+|---|---|---|
+| ![Movie details drawer with poster, rating, people, facts and clickable tags](./docs/screenshots/movie-drawer.png) | ![Add Movie dialog with TMDB search results showing posters, years, ratings and overviews](./docs/screenshots/add-movie.png) | ![Dashboard on a phone, with the bottom navigation bar](./docs/screenshots/mobile.png) |
 
 ---
 
@@ -40,6 +46,7 @@ Dashboard, Movies, and Statistics are split into separate pages (`/`, `/movies`,
 - Skeleton placeholder layout while data loads, instead of a bare spinner; the page heading stays above it (and above a load error), so the tab title and screen-reader focus are right in every state
 - A catalogue server that isn't running yet is retried for about 7 s with the skeleton up; if it never answers, the page says "Can't reach the catalogue server" and names `npm run dev` / `npm start`. Returning to the tab after more than a minute quietly re-checks the catalogue (no spinner; sort and page kept)
 - Empty state (0 movies) shows a "Go to Movies" CTA instead of zeroed-out stat cards/charts
+- Everywhere: a background catalogue refresh shows a spinner in the top bar and keeps the current data on screen (a failed refresh offers a retry); the top bar also downloads the CSV template; an unknown address shows a "Page not found" page with a way back
 - CTA cards linking through to Movies and Stats
 
 ### Movies (`/movies`)
@@ -57,7 +64,7 @@ Dashboard, Movies, and Statistics are split into separate pages (`/`, `/movies`,
 - **Add Movie** button opens a modal to search TMDB (by movie name and/or an actor or director — when a name matches several people it shows whose films you're seeing and lets you pick another — optionally narrowed by release year) and import a result straight into the running catalogue — no restart, no leaving the browser. Requires `TMDB_API_KEY` in `.env` (see [Where to get the data](#where-to-get-the-data--tmdb-api)).
 - Detail drawer has a **Delete** button (confirm required) to remove a movie from the catalogue. The notice that follows offers **Undo** for 10 seconds (the server remembers the last 20 deletes until it restarts)
 - Tick rows in table view to **Refresh from TMDB** (updates votes, revenue, posters and other TMDB values in place; your own columns and any value TMDB no longer reports are kept) or **Delete** them in one go; the drawer has its own **Refresh from TMDB** button
-- **Download catalogue file** saves `src/movies.csv` exactly as stored (every row and column, BOM and line endings kept), unlike Export CSV. Before every full rewrite (a delete) the server also copies the file to `src/.backups/movies.<timestamp>.csv` and keeps the newest 5; if that copy fails, the delete is refused and the file is left as it was
+- **Download catalogue file** saves `src/movies.csv` exactly as stored (every row and column, BOM and line endings kept), unlike Export CSV. Before every full rewrite (a delete) the server also copies the file to `src/.backups/movies.<timestamp>.csv` and keeps the newest 5. A bulk refresh or delete sent in several parts also keeps the file from before its first part (`movies.<timestamp>.<operation>.pinned.csv`, newest 3 kept apart from the 5); if that copy fails, the delete is refused and the file is left as it was
 - Posters load at a size suited to where they are shown (a small TMDB size for thumbnails and cards, plus a 2x variant for sharp screens) instead of the stored `w500` file everywhere; the stored `Poster URL` is never rewritten
 - Sidebar auto-collapses to icon rail below 768px (Ant Design `md` breakpoint); manual toggle (a keyboard-operable "Collapse/Expand sidebar" button) still works within a breakpoint; collapsed, each section link shows its name in a tooltip on hover and keyboard focus
 - Below the `sm` breakpoint the sidebar is replaced by a fixed bottom nav bar, table/drawer widths go full-screen, grid view is the default, and table columns (Genres, Actors, Production Company, Country) progressively hide to fit narrow viewports
@@ -96,6 +103,14 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 
 ---
 
+## Known limits
+
+- **No field editing.** Movies are added (TMDB import), refreshed from TMDB or deleted; a stored value can't be edited in the app (edit the CSV by hand — the server picks up the change).
+- **One user, no authentication.** The API trusts whoever can reach it. It listens on `127.0.0.1` by default; `npm run dev:lan` and `HOST=0.0.0.0` are for trusted networks only.
+- **The whole catalogue is held in memory** and every delete or refresh rewrites the whole CSV — fine for thousands of rows, not meant for millions.
+- **TMDB is the only import source.**
+- **Other tabs don't update live.** A change made in one tab shows in another after a refresh, or when you return to that tab more than a minute later.
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -107,7 +122,7 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | HTTP | Axios |
 | Backend | Express 5 (TypeScript, tsx) |
 | Data | CSV file via csv-parser |
-| Testing | Playwright (298 E2E tests, 32 accessibility scans, 1 WebKit phone smoke test, 4 production-build smoke tests), Node `node:test` via tsx (258 server API tests, 409 frontend unit tests) |
+| Testing | Playwright (E2E, axe accessibility scans, a WebKit phone smoke test, production-build smoke tests), Node `node:test` via tsx (server API and frontend unit tests); counts in Highlights above |
 | Linting | ESLint (typescript-eslint, react-hooks, unused-imports) |
 
 ---
@@ -130,6 +145,8 @@ The repository ships with a CSV template at `public/movies.template.csv`. Copy i
 cp public/movies.template.csv src/movies.csv
 ```
 
+Its five sample rows are fictional: their ids (9000001–9000005) are outside TMDB's range, so they never mark a real film as added in **Add Movie**, and they have no poster URLs (the placeholder shows). Delete them once your own movies are in.
+
 The expected columns are:
 
 ```
@@ -138,6 +155,8 @@ Actors/Actresses, Production Company, Production Country,
 Box Office Revenue, Budget, Popularity Score, Vote Average,
 Vote Count, Poster URL, Release Date
 ```
+
+These 17 are the core columns the UI reads. The file may also hold the optional columns from `Keywords/Tags` on (30 columns in all, as in the template; see below).
 
 - **Language** — ISO 639-1 code (`en`, `fr`, `ja`, …)
 - **Genres** — comma-separated (`Action, Adventure`)
@@ -201,10 +220,10 @@ Leave a field **empty** when TMDB has no value — don't write a placeholder lik
 You don't have to build the CSV by hand: the **Add Movie** button on the Movies page searches TMDB and writes the row for you, and **Refresh from TMDB** fills blank cells (a missing poster, trailer, keywords…) in rows you already have. Both need a TMDB key:
 
 ```bash
-cp .env.example .env   # then set TMDB_API_KEY=<your key> in .env
+cp .env.example .env   # then fill in TMDB_API_KEY= in .env
 ```
 
-`.env` is gitignored — the key never gets hardcoded or committed. `server/server.ts` reads it directly; without it, Add Movie shows a "not configured" error but the rest of the app works normally.
+Use TMDB's v3 **API Key** (32 hex characters, from Settings → API), not the v4 Read Access Token (`eyJ…`): TMDB rejects the token here. `.env` and every variant of it (`.env.bak`, `.env.prod`, …) are gitignored — the key never gets hardcoded or committed; only `.env.example` is tracked. `server/server.ts` reads it directly; without it, Add Movie shows a "not configured" error but the rest of the app works normally.
 
 **The web app is the only tool that writes `src/movies.csv`.** The Python tools that used to ship with the project (`movie-search.py`, `backfill_posters.py`) were retired; they are in the git history up to 0.13.0. The server still notices when the file changes on disk (a hand edit, a save from Excel) and reloads it before its next import or delete, so such edits aren't overwritten. Don't copy another program's `movies.csv` over `src/movies.csv` while you also add or delete movies in the app: the copy would replace the app's changes.
 
@@ -259,7 +278,7 @@ To open the app from a phone or another device on the same network (e.g. to chec
 
 ## Project Structure
 
-React talks only to the Express API (`/api/movies`, `/api/movies/:id`, `/api/health`); the API is the sole reader of the CSV, so the frontend never touches the filesystem directly. `MoviesContext` and `ThemeContext` (both under `src/contexts/`) plus the shared hooks in `src/hooks/` keep data-fetching, theme, and filter-persistence logic in one place rather than duplicated per component.
+React talks only to the Express API — the catalogue routes under `/api/movies` (list, delete, restore, refresh, bulk delete), the file download `/api/catalogue/file`, and TMDB search and import under `/api/tmdb/*` (the full list is in [API](#api)); the API is the sole reader of the CSV, so the frontend never touches the filesystem directly. `MoviesContext` and `ThemeContext` (both under `src/contexts/`) plus the shared hooks in `src/hooks/` keep data-fetching, theme, and filter-persistence logic in one place rather than duplicated per component.
 
 ```
 React (Vite, port 3000) → Express API (port 5000) → src/movies.csv → Chart.js / Ant Table
@@ -269,121 +288,36 @@ In production (`npm start`), Express on port 5000 also serves the built React ap
 
 ```
 movie-dash-v2/
-├── public/
-│   ├── movies.template.csv     # CSV template for your own data
-│   ├── favicon.svg             # App icon
-│   └── theme-init.js           # Applies the saved/OS theme before first paint
-├── server/
-│   ├── server.ts               # Entry point: env, createApp(), listen (port 5000)
-│   ├── bootstrap.ts            # Startup helpers: PORT/TRUST_PROXY/ALLOWED_HOSTS/MOVIES_CSV parsing, .env, listen, shutdown
-│   ├── app.ts                  # createApp() — middleware wiring, readiness, error handling
-│   ├── catalogueStore.ts       # CSV catalogue store: load, op queue, append, rewrite, id index
-│   ├── routes/                 # catalogue.ts (list/get/delete/restore/bulk-delete/file download), tmdb.ts (search/import/refresh)
-│   ├── tmdbRow.ts              # TMDB details → catalogue row (import + refresh merge)
-│   ├── pool.ts                 # mapWithConcurrency() for the refresh fetches
-│   ├── hosting.ts              # Built SPA + client-route fallback (production)
-│   ├── hostCheck.ts            # Host-header allowlist (DNS-rebinding guard)
-│   ├── tmdb.ts                 # TMDB client (axios + retries)
-│   └── __tests__/              # Server API tests (node:test, 258 tests; generate.ts = seeded value generator, fixtures/ = one recorded TMDB response)
-├── tests/
-│   ├── *.spec.ts               # Playwright E2E tests, one file per area (290 tests: dashboard, movies, movies-filters,
-│   │                           # movies-mutations, movie-drawer, navigation, stats, charts, theme-motion, edge-cases)
-│   ├── a11y.spec.ts            # axe accessibility scans: 16 views × dark/light (32 tests)
-│   ├── smoke.mobile.spec.ts    # Phone smoke test on WebKit (iPhone 13 profile)
-│   ├── e2eTeardown.ts          # Deletes the e2e run's catalogue copy
-│   ├── helpers.ts              # Shared e2e helpers + mutation-guard fixture
-│   ├── canvas.ts               # Chart test helpers: canvas text recording, pointer-cursor probing
-│   ├── unit/                   # Frontend unit tests (node:test, 388 tests)
-├── docs/
-│   ├── screenshots/            # README screenshots
-│   └── audit-findings-2026-10-08.md  # Codebase audit; findings tracked as OpenSpec changes
-├── openspec/
-│   ├── specs/                  # Current behaviour specs (15 capabilities, e.g. catalog-persistence,
-│   │                           # analytics-drilldown, movie-browsing, accessible-ui, dev-quality-gates)
-│   └── changes/                # In-flight changes; archive/ holds completed ones
-├── playwright.config.ts        # Playwright configuration
-├── scripts/
-│   ├── check-bundle.ts         # Bundle size + composition check (npm run check:bundle)
-│   ├── bundleChecks.ts         # Its pure checks (unit-tested)
-│   ├── check-no-media.mjs      # Lint step: no @media in src/**/*.css
-│   ├── check-spec-tests.ts     # Spec scenarios ↔ tests check (npm run check:spec-tests); logic in specTests.ts
-│   ├── check-review-tracker.ts # Source files without a BUG_BACKLOG §6 row (npm run check:review-tracker); logic in reviewTracker.ts
-│   ├── record-tmdb-details.ts  # Manual: re-record the TMDB fixture (npm run record:tmdb)
-│   └── e2e-api.mjs             # Starts the e2e API on a temp copy of the template CSV
-├── src/
-│   ├── contexts/
-│   │   ├── MoviesContext.tsx    # Global movie data provider (first-load vs background refresh)
-│   │   ├── moviesLoad.ts        # Pure load decisions: error kind, first-load retry delays, tab-return re-check
-│   │   ├── ThemeContext.tsx     # Theme provider: system / light / dark, synced across tabs
-│   │   └── DrilldownContext.tsx # useDrillDown(): chart click → /movies?… pre-filtered (+ Stats scope, utils/drilldownScope.ts)
-│   ├── components/
-│   │   ├── Charts/             # BarChart, LineChart, HorizontalBar, Doughnut, Matrix,
-│   │   │                       # Scatter (all theme-aware), ChartDataTable, chartRegistry (dev-only)
-│   │   ├── StatsTabs/          # OverviewTab, PeopleTab, RatingsTab,
-│   │   │                       # RuntimeTab, BoxOfficeTab, ExploreTab,
-│   │   │                       # ChartBlock (shared card wrapper + PNG export)
-│   │   ├── Sidebar.tsx         # Section links (a list of links, tooltips when collapsed)
-│   │   ├── navItems.tsx        # The sections, shared by Sidebar and BottomNav
-│   │   ├── AppCrashBoundary.tsx # Outermost error screen: plain HTML, one Reload page button
-│   │   ├── TopBar.tsx          # Catalogue count, refresh indicator, template download, theme toggle (pages render their own heading)
-│   │   ├── DashboardSection.tsx # Title + content wrapper, standardizes Dashboard sections
-│   │   ├── FiltersDrawer.tsx   # Category/data-quality/range filters with option counts, opened via the Filters button
-│   │   ├── RangeSlider.tsx     # Range slider that applies on release (filters drawer, Stats year range)
-│   │   ├── ActiveFilters.tsx   # Removable filter chips + "Clear all"
-│   │   ├── LoadingError.tsx    # Shared skeleton-loading / error alert wrapper for page bodies (Dashboard, Movies, Stats)
-│   │   ├── BottomNav.tsx       # Fixed mobile nav bar, replaces Sidebar below the `sm` breakpoint
-│   │   ├── MovieTable.tsx
-│   │   ├── MovieCardGrid.tsx
-│   │   ├── MovieDrawer.tsx     # Detail drawer + Delete button
-│   │   ├── AddMovieModal.tsx   # TMDB search (name/actor/year) + import, opened from the Movies toolbar
-│   │   ├── PosterThumb.tsx     # Shared poster <img> w/ fallback-on-error, used by Dashboard
-│   │   ├── StatCard.tsx
-│   │   └── TopNExplorer.tsx
-│   ├── pages/
-│   │   ├── Dashboard.tsx       # landing page: stat cards, highlights, mini charts, CTAs
-│   │   ├── Movies.tsx          # filterable table/grid catalogue
-│   │   └── Stats.tsx
-│   ├── utils/
-│   │   ├── api.ts              # The browser's API requests over fetch (getJson/postJson/deleteJson, ApiRequestError)
-│   │   ├── chartMotion.ts      # Chart.js animation on/off for reduced motion
-│   │   ├── chartTheme.ts       # CHART_PALETTE + CHART_PRIMARY/POSITIVE/NEGATIVE, STAT_ACCENTS/statValueColor(), withAlpha(), getCardStyle(), SPACING/FONT_SIZE tokens
-│   │   ├── dashboardData.ts    # computeDashboard(movies, today): every Dashboard figure; Last Added and the random pick
-│   │   ├── statsHelpers.ts     # groupByField, topNWithOther, averages and medians, parseRevenue, formatRevenue
-│   │   ├── chartBuckets.ts     # Rating/vote/runtime buckets + countIntoBuckets/bucketToRange (shared with e2e)
-│   │   ├── chartData.ts        # Chart.js data builders: bars(), makeDoughnut()
-│   │   ├── filterChips.ts      # buildFilterChips, isFiltersActive — shared by the Filters button and chips row
-│   │   ├── filterFacets.ts     # LIST_FACETS/RANGE_FACETS — every Movies filter declared once
-│   │   ├── filterMovies.ts     # filterMovies() + countFacetOptions() — the Movies predicate and drawer counts
-│   │   ├── preferences.ts      # readPref/writePref — remembered view and page sizes (localStorage)
-│   │   ├── formatDate.ts       # formatDateDDMMYYYY — release dates rendered as DD-MM-YYYY
-│   │   ├── exportCsv.ts        # moviesToCsv() + download: on-screen order, all catalogue columns, formula-safe, UTF-8 BOM
-│   │   ├── posterSize.ts       # posterSrc(): TMDB poster size + 2x srcset for the displayed width
-│   │   ├── filterSpans.ts      # Data min/max for range sliders + clamping restored ranges
-│   │   ├── filterUrl.ts        # Filters ↔ /movies?… query string
-│   │   ├── movieNumbers.ts     # movieNumbers(): every numeric column parsed once per row, null = unknown
-│   │   ├── path.ts             # normalizePath — trailing-slash-safe nav highlighting
-│   │   ├── search.ts           # SEARCHABLE_FIELDS + matchesSearch() — Movies search (shared with e2e)
-│   │   ├── searchTokens.ts     # foldForSearch + searchTokens — search words/phrases (no language table)
-│   │   ├── slugify.ts          # Chart title → PNG file name
-│   │   └── languages.ts        # ISO code → display name
-│   ├── hooks/
-│   │   ├── useMovies.ts
-│   │   ├── useDebounce.ts
-│   │   ├── useReducedMotion.ts # Follows the OS reduced-motion setting, live
-│   │   └── usePersistedFilters.ts  # Filters: address first, else sessionStorage; validated on restore
-│   ├── theme/
-│   │   ├── resolveTheme.ts     # The theme rule + cycle order (public/theme-init.js checked against it)
-│   │   └── tokens.ts           # Shell colours, one source (checked by tests/unit/themeTokens.test.ts)
-│   └── types/
-│       ├── api.ts              # Every API reply/request shape, shared by server, client and tests
-│       └── movie.ts
+├── public/                 # movies.template.csv (starter catalogue), favicon, theme-init.js (theme before first paint)
+├── server/                 # Express API
+│   ├── server.ts           # Entry point: env, createApp(), listen (port 5000)
+│   ├── app.ts              # createApp(): middleware, readiness, routers, error handling
+│   ├── catalogueStore.ts   # The CSV catalogue: load, op queue, append, rewrite, backups
+│   ├── routes/             # catalogue.ts (list, delete, restore, bulk delete, file download), tmdb.ts (search, import, refresh)
+│   └── __tests__/          # Server tests (node:test), incl. generated round trips and concurrency sequences
+├── src/                    # React app
+│   ├── App.tsx, main.tsx   # Shell, routes, providers; Chart.js registration
+│   ├── pages/              # Dashboard, Movies, Stats
+│   ├── components/         # Shell, filters, table/grid, drawer, Add Movie, …
+│   │   ├── Charts/         # Theme-aware Chart.js wrappers + data tables
+│   │   └── StatsTabs/      # One component per Stats tab, ChartBlock card wrapper
+│   ├── contexts/           # Movies data, theme, drill-downs
+│   ├── hooks/              # Shared hooks (debounce, persisted filters/sort, reduced motion, …)
+│   ├── utils/              # Pure helpers: filters, sort, numbers, chart figures, CSV, API client, …
+│   ├── theme/              # Shell colour tokens, the theme rule
+│   └── types/              # Movie and API types (shared with the server)
+├── tests/                  # Playwright e2e specs (one per area), a11y scans, WebKit and production smokes, helpers
+│   └── unit/               # Frontend unit tests (node:test)
+├── scripts/                # dev runner, bundle/spec/review-tracker checks, e2e API launcher, TMDB fixture recorder
+├── openspec/               # Behaviour specs (specs/) and changes (changes/, archive/)
+└── docs/                   # README screenshots, historical review reports
 ```
 
 ---
 
 ## E2E Testing
 
-Playwright tests cover the full user journey across 30 suites (290 tests), one spec file per area (`tests/dashboard.spec.ts`, `movies`, `movies-filters`, `movies-mutations`, `movie-drawer`, `navigation`, `stats`, `charts`, `theme-motion`, `edge-cases`), so `npx playwright test tests/stats.spec.ts` runs one area:
+Playwright tests cover the full user journey, one spec file per area (`tests/dashboard.spec.ts`, `movies`, `movies-filters`, `movies-mutations`, `movie-drawer`, `navigation`, `stats`, `charts`, `theme-motion`, `edge-cases`), so `npx playwright test tests/stats.spec.ts` runs one area:
 
 - **Dashboard** — layout, highlight cards (click-to-drawer), CTA navigation to Movies/Stats, Total Box Office stat click-to-tab, empty-catalogue state, a click well above a release-trend point still drilling down to that year, no legend on the single-series rating chart, Top Rated matching Stats › Explore Highest Rated (vote-count minimum), a failed movie-details download keeping the page up, retrying on the next click and offering a page reload, a drawer crash shown as the error view (not as a failed download), unknown revenue/ratings not shown as real values, accessible names on cards, Recent Releases as a list of buttons, h4 section headings, Recent Releases' empty message when no movie has a date, every stat card opening its Stats tab (click and keyboard), future-dated films kept out of Newest/Recent but counted in Total Movies, Most Voted by vote count, Last Added with and without an added date, the random pick (only qualifying film, a second press changes it, hidden when nothing qualifies), a failed route download recovering on Try Again (without waiting for the catalogue) and Try Again waiting for the catalogue reload after a crash, sections in order, Total Movies emphasised, a genre slice drilling down and the Other slice not clickable
 - **Movies** — layout, table/grid toggle, drawer from row and card, search, filters drawer (open/close, language/genre filters), empty state, clear/reset, active-filter dot indicator, sorting, pagination, page size, CSV export
@@ -431,7 +365,7 @@ npm run test:e2e:report
 
 The e2e run starts its own servers: the API on port 5100, serving a fresh temporary copy of `public/movies.template.csv` (in `movie-dash-e2e` under your OS temp folder, deleted when the run ends), and Vite on port 3100. It never reuses a running `npm run dev` and never reads your `src/movies.csv`. To run it on a copy of another file, set `E2E_CSV` (e.g. `E2E_CSV=src/movies.csv npm run test:e2e` in Git Bash, or `$env:E2E_CSV='src/movies.csv'; npm run test:e2e` in PowerShell). If port 3100 or 5100 is busy the run fails at once, before any catalogue is copied. In CI a stray `test.only` fails the run (`forbidOnly`). A few smoke tests (`tests/prod.smoke.spec.ts`, project `chromium-prod`) run against the production build served by the API itself, with its Content-Security-Policy, and fail on any policy violation; locally they need `npm run build` first and are skipped without it. A test also fails when a page logs a console error or throws an uncaught error it didn't declare as expected ("Failed to load resource" lines from mocked error responses don't count), and the job summary lists any test that only passed on CI's retry. Tests run in parallel; a local failure keeps a Playwright trace.
 
-**Accessibility scans** (`tests/a11y.spec.ts`, 32 tests): axe (`@axe-core/playwright`, WCAG 2.1 A/AA) scans the Dashboard (also with a chart data table open), the Movies table, grid, movie drawer, filters drawer and Add Movie dialog, every Stats tab, a scoped Stats page, a shown chart data table and the Stats movie drawer, in dark and light. A serious or critical violation fails the test unless a short reviewed allowlist (`A11Y_ALLOWLIST` in `tests/helpers.ts`, one entry today: an antd-internal table row) covers it; an entry that no longer matches fails too. Each test attaches the full axe report as JSON.
+**Accessibility scans** (`tests/a11y.spec.ts`): axe (`@axe-core/playwright`, WCAG 2.1 A/AA) scans the Dashboard (also with a chart data table open), the Movies table, grid, movie drawer, filters drawer and Add Movie dialog, every Stats tab, a scoped Stats page, a shown chart data table and the Stats movie drawer, in dark and light. A serious or critical violation fails the test unless a short reviewed allowlist (`A11Y_ALLOWLIST` in `tests/helpers.ts`, one entry today: an antd-internal table row) covers it; an entry that no longer matches fails too. Each test attaches the full axe report as JSON.
 
 **Phone smoke test** (`tests/smoke.mobile.spec.ts`): one walk-through on WebKit with an iPhone 13 profile (Dashboard, bottom nav, search, a movie's drawer, a genre filter, a Stats tab, the theme toggle, a Dashboard rating bar taking two taps). The test has a 90 s budget (`test.slow()`). The rest of the suite runs on Chromium only.
 
@@ -441,7 +375,7 @@ The e2e run starts its own servers: the API on port 5100, serving a fresh tempor
 npm run test:server
 ```
 
-258 tests (Node's built-in `node:test`, run via `tsx --test`, ~5s) exercise the Express API through `createApp()` (`server/app.ts`), plus the catalogue store on its own (`server/catalogueStore.ts`). Each test gets its own CSV in an OS temp directory — **they never read or write `src/movies.csv`** — and TMDB is stubbed, so no network or API key is needed. Coverage includes every route, helmet headers, rate limiting, TMDB retry/backoff, and the catalogue-safety guarantees: serialized writes (concurrent deletes, import during delete), duplicate-import rejection, external edits surviving in-app writes, BOM / CRLF / missing-trailing-newline files (kept as they are on rewrite), blank trailing header cells, formula-escaping round-trips, commas inside a name stripped on import, `Language` codes trimmed and lower-cased on load, failed-write rollback, and accurate error codes. Also covered: the TMDB key never reaching the logs, a 15 s TMDB deadline (`Retry-After` honoured), unusable TMDB bodies rejected with `502`, unexpected handler errors returning `500` without crashing the server, duplicate-header files never being rewritten, the `ETag` changing across restarts, deletes surviving a concurrent external write, and retries on transient Windows file locks. The startup helpers (`server/bootstrap.ts`) are covered too: strict `PORT` parsing, `.env` read errors, port-in-use errors, graceful shutdown waiting for catalogue writes, and a failed startup load reported as an error instead of an empty list. Production hosting is covered as well: hashed assets cached as immutable and `index.html` as `no-cache`, the client-route fallback, JSON `404` for unknown `/api` paths, the Content-Security-Policy, and `TRUST_PROXY` (off by default; per-client rate limiting behind a proxy). The 0.13.0 routes are covered too: a backup before every rewrite (pruned to the newest 5; a failed backup refuses the rewrite), restoring a deleted movie, the byte-for-byte file download, refresh from TMDB and bulk delete (one rewrite each, a concurrent external write redone), keywords on import, person and director search, and the `Host` allowlist (`421` for unknown names). The 0.14.0 work is covered too: the import's extended columns and `Date Added` (lenient parsing, names de-duplicated as stored, the 30-column header of a new file matching the template), refresh filling blank extended columns without touching `Date Added`, and `MOVIES_CSV` path checks. Also `API_RATE_LIMIT` parsing, and the richer search results (overview, rating, original title) and the TMDB/IMDb id lookup (malformed ids rejected before any TMDB call). Generated cases go beyond hand-picked ones: seeded random values (separators, quotes, line breaks, formula characters, a stray byte-order mark, emoji, right-to-left and long text) round-trip through the file in every format, and seeded random sequences of concurrent adds, deletes, restores, refreshes and outside edits keep the file and the list in step; a failure prints its seed (`MOVIE_DASH_SEED=<n>` replays it). CORS, gzip compression and the `RateLimit-*` headers have their own tests, and the import tests also run on one recorded TMDB response. Runs in CI before e2e, on Linux and on Windows.
+The server tests (Node's built-in `node:test`, run via `tsx --test`, ~5s) exercise the Express API through `createApp()` (`server/app.ts`), plus the catalogue store on its own (`server/catalogueStore.ts`). Each test gets its own CSV in an OS temp directory — **they never read or write `src/movies.csv`** — and TMDB is stubbed, so no network or API key is needed. Coverage includes every route, helmet headers, rate limiting, TMDB retry/backoff, and the catalogue-safety guarantees: serialized writes (concurrent deletes, import during delete), duplicate-import rejection, external edits surviving in-app writes, BOM / CRLF / missing-trailing-newline files (kept as they are on rewrite), blank trailing header cells, formula-escaping round-trips, commas inside a name stripped on import, `Language` codes trimmed and lower-cased on load, failed-write rollback, and accurate error codes. Also covered: the TMDB key never reaching the logs, a 15 s TMDB deadline (`Retry-After` honoured), unusable TMDB bodies rejected with `502`, unexpected handler errors returning `500` without crashing the server, duplicate-header files never being rewritten, the `ETag` changing across restarts, deletes surviving a concurrent external write, and retries on transient Windows file locks. The startup helpers (`server/bootstrap.ts`) are covered too: strict `PORT` parsing, `.env` read errors, port-in-use errors, graceful shutdown waiting for catalogue writes, and a failed startup load reported as an error instead of an empty list. Production hosting is covered as well: hashed assets cached as immutable and `index.html` as `no-cache`, the client-route fallback, JSON `404` for unknown `/api` paths, the Content-Security-Policy, and `TRUST_PROXY` (off by default; per-client rate limiting behind a proxy). The 0.13.0 routes are covered too: a backup before every rewrite (pruned to the newest 5; a failed backup refuses the rewrite), restoring a deleted movie, the byte-for-byte file download, refresh from TMDB and bulk delete (one rewrite each, a concurrent external write redone), keywords on import, person and director search, and the `Host` allowlist (`421` for unknown names). The 0.14.0 work is covered too: the import's extended columns and `Date Added` (lenient parsing, names de-duplicated as stored, the 30-column header of a new file matching the template), refresh filling blank extended columns without touching `Date Added`, and `MOVIES_CSV` path checks. Also `API_RATE_LIMIT` parsing, and the richer search results (overview, rating, original title) and the TMDB/IMDb id lookup (malformed ids rejected before any TMDB call). Generated cases go beyond hand-picked ones: seeded random values (separators, quotes, line breaks, formula characters, a stray byte-order mark, emoji, right-to-left and long text) round-trip through the file in every format, and seeded random sequences of concurrent adds, deletes, restores, refreshes and outside edits keep the file and the list in step; a failure prints its seed (`MOVIE_DASH_SEED=<n>` replays it). CORS, gzip compression and the `RateLimit-*` headers have their own tests, and the import tests also run on one recorded TMDB response. Runs in CI before e2e, on Linux and on Windows.
 
 ### Frontend unit tests
 
@@ -449,7 +383,7 @@ npm run test:server
 npm run test:unit
 ```
 
-409 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`), the stat value colours (`statAccents.test.ts`: every accent and its light-theme shade at 4.5:1 or more, plain and on the hero tint), the Dashboard figures (`dashboardData.test.ts`: unknown values, Most Voted, future dates, the trend end, Last Added and the random pick) the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check), the Movies predicate (`filterMovies.test.ts`: every filter, Any/All, option counts, and each rating/vote/runtime bucket equal to its drill-down's list), multi-word and quoted search (`search.test.ts`) the log-scale revenue slider (`filterSpans.test.ts`), the drawer's sections and allow-listed links (`movieDetails.test.ts`), the shared sort with unknowns last and its address form (`movieSorts.test.ts`) the pasted TMDB/IMDb link parser (`tmdbLink.test.ts`), the Stats drill-down merge with its scope (`drilldownScope.test.ts`), the Top 10 rankings (`topNMetrics.test.ts`), the Decade × Genre figures (`heatmap.test.ts`), the Overview figures (`overviewFigures.test.ts`), the chart data tables and their CSV (`chartTable.test.ts`), the chart palette measured for colour-blind readers (`chartTheme.test.ts`: neighbouring colours, "Other" grey, contrast), category names like `constructor` or `__proto__` counted like any other (`statsHelpers.test.ts`) the spec scenario check (`specTests.test.ts`), the CI workflow's pins and limits (`ciConfig.test.ts`), the compiler settings (`tsconfigSettings.test.ts`), the dev runner's decisions (`devRunner.test.ts`), and generated filter combinations (`filterPipeline.test.ts`: seeded random filters and movies checked across the address encoding, the chips, the range filters and the Stats drill-down merge; a failure prints its seed, `MOVIE_DASH_SEED=<n>` replays it). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
+The unit tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) cover the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`), the stat value colours (`statAccents.test.ts`: every accent and its light-theme shade at 4.5:1 or more, plain and on the hero tint), the Dashboard figures (`dashboardData.test.ts`: unknown values, Most Voted, future dates, the trend end, Last Added and the random pick) the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check), the Movies predicate (`filterMovies.test.ts`: every filter, Any/All, option counts, and each rating/vote/runtime bucket equal to its drill-down's list), multi-word and quoted search (`search.test.ts`) the log-scale revenue slider (`filterSpans.test.ts`), the drawer's sections and allow-listed links (`movieDetails.test.ts`), the shared sort with unknowns last and its address form (`movieSorts.test.ts`) the pasted TMDB/IMDb link parser (`tmdbLink.test.ts`), the Stats drill-down merge with its scope (`drilldownScope.test.ts`), the Top 10 rankings (`topNMetrics.test.ts`), the Decade × Genre figures (`heatmap.test.ts`), the Overview figures (`overviewFigures.test.ts`), the chart data tables and their CSV (`chartTable.test.ts`), the chart palette measured for colour-blind readers (`chartTheme.test.ts`: neighbouring colours, "Other" grey, contrast), category names like `constructor` or `__proto__` counted like any other (`statsHelpers.test.ts`) the spec scenario check (`specTests.test.ts`), the CI workflow's pins and limits (`ciConfig.test.ts`), the compiler settings (`tsconfigSettings.test.ts`), the dev runner's decisions (`devRunner.test.ts`), and generated filter combinations (`filterPipeline.test.ts`: seeded random filters and movies checked across the address encoding, the chips, the range filters and the Stats drill-down merge; a failure prints its seed, `MOVIE_DASH_SEED=<n>` replays it). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
 
 ## API
 
@@ -462,8 +396,8 @@ The Express server exposes JSON endpoints — every response, success or error, 
 | `GET /api/movies/:id` | A single movie by `Movie ID` (re-reads the CSV first if another tool changed it). Returns `404 { error: "Movie not found" }` if no match, or `400 { error: "Invalid movie id" }` if the param is missing/too long |
 | `DELETE /api/movies/:id` | Removes the movie from the catalogue and rewrites `src/movies.csv`. Returns the deleted movie, `404` if no match, or `500` if the file write fails (the file and the served catalogue are left unchanged). Redone on the new contents if another tool writes the file mid-delete; refused (`500`) while the CSV header repeats a column name. Backs the file up to `src/.backups/` first (newest 5 kept); a failed backup is a `500` with nothing changed |
 | `POST /api/movies/:id/restore` | Undo for one of the last 20 deletes since the server started: appends the remembered row again and returns it (`201`). `404` if nothing is remembered for the id, `409` if it's already back in the catalogue, `500 { error: "Failed to restore movie" }` if the write fails |
-| `POST /api/movies/refresh` `{ ids }` | Re-fetches 1–50 catalogue movies from TMDB (4 requests at a time) and updates their TMDB-derived columns (the optional ones such as `Writer` or `Trailer URL` included) in one rewrite, keeping row order, `Movie ID`, `Date Added`, columns the import doesn't produce, and any stored value TMDB returns empty. Returns `{ results: [{ id, status: "refreshed" \| "not_found" \| "failed" }] }`; `400` for a bad id list, `503` without `TMDB_API_KEY` |
-| `POST /api/movies/bulk-delete` `{ ids }` | Removes every row for 1–200 ids in one rewrite (backed up first). Returns `{ deleted, missing }`; `500` leaves the file unchanged; `400` for a bad id list |
+| `POST /api/movies/refresh` `{ ids, operation? }` | Re-fetches 1–50 catalogue movies from TMDB (4 requests at a time) and updates their TMDB-derived columns (the optional ones such as `Writer` or `Trailer URL` included) in one rewrite, keeping row order, `Movie ID`, `Date Added`, columns the import doesn't produce, and any stored value TMDB returns empty. Returns `{ results: [{ id, status: "refreshed" \| "not_found" \| "failed" }] }`; `400` for a bad id list, `503` without `TMDB_API_KEY` |
+| `POST /api/movies/bulk-delete` `{ ids, operation? }` | Removes every row for 1–200 ids in one rewrite (backed up first). Returns `{ deleted, missing }`; `500` leaves the file unchanged; `400` for a bad id list or `operation`. `operation` (1–64 letters, digits, `-`, `_`; refresh takes it too) ties one bulk action's requests together: the backup before the first one is pinned |
 | `GET /api/catalogue/file` | `src/movies.csv` byte-for-byte as an attachment (`movies-YYYY-MM-DD.csv`). Works even while the file can't be parsed; `404` if there is no file yet |
 | `GET /api/tmdb/search?query=&person=&role=&personId=&year=` | Proxies a TMDB movie/person search (server-side only — `TMDB_API_KEY` never reaches the client). `year` (4 digits) narrows by release year. `person` (alias `actor`) searches a person's films: `role=cast` (default) or `director` (`400` otherwise); the reply adds `people` (up to 5 matches with `knownFor`, `department`, `profileUrl`) and the `personId` shown — pass another `personId` to see that person's films. Returns `{ results: [...] }`, each flagged `alreadyImported` against the current file. Person results list each movie once, most popular first. `503` if `TMDB_API_KEY` isn't configured or the CSV is still loading, `400` if both `query` and `actor` are empty |
 | `POST /api/tmdb/import` `{ movieId }` | Fetches the movie's details, credits, keywords, videos, release dates and watch providers from TMDB in one request and appends it to `src/movies.csv`. Returns the new movie (`201`); `409` if already in the catalogue (including a duplicate import still in flight); `404` if TMDB has no such movie; `502` if the TMDB request fails after retries; `500 { error: "Failed to save movie" }` if the CSV write fails; `503` while the CSV is still loading; `400` for an invalid `movieId` |
@@ -481,7 +415,7 @@ Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cac
 - **CORS allowlist** — only `CLIENT_ORIGIN` (env var, defaults to `http://localhost:3000`) may call the API cross-origin, instead of an open `cors()` reflecting any origin. Only needed when a frontend on another origin calls the API — the single-process production setup is same-origin.
 - **Input validation** — `Movie ID` route params are length-checked before use.
 - **Error handling** — a catch-all Express error-handling middleware returns a generic `500 { error: "Internal server error" }` instead of leaking stack traces; errors are still logged server-side. Every async route forwards its errors there, so one bad request can't crash the process. Client errors from body parsing pass through as their real status (`400` malformed JSON, `413` body over 10 KB).
-- **TMDB key stays server-side** — `TMDB_API_KEY` is only ever read in `server/server.ts`; the browser never sees it, and it never appears in server logs (TMDB failures are logged as a status/code/path summary, never the raw HTTP-client error, which would contain the key). CSV rows appended via the in-app Add Movie import are sanitized against formula injection (`=`, `+`, `-`, `@` prefixes get a leading `'`); the server strips that `'` when reading, so the UI shows the original title and rewrites never double-escape.
+- **TMDB key stays server-side** — `TMDB_API_KEY` is only ever read by the server (`server/server.ts` passes it to `createApp()`); the browser never sees it, and it never appears in server logs (TMDB failures are logged as a status/code/path summary, never the raw HTTP-client error, which would contain the key). CSV rows appended via the in-app Add Movie import are sanitized against formula injection (a value starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`); the server strips that `'` when reading, so the UI shows the original title and rewrites never double-escape.
 - CI runs `npm audit --audit-level=high` (no high/critical advisories; `shell-quote` is pinned via `overrides`) before lint, the spec scenario check (`npm run check:spec-tests`), the review-tracker report (`npm run check:review-tracker`, a warning only), server type-check, build, bundle budget (`npm run check:bundle`), server tests, frontend unit tests and e2e. A second job runs the server and unit tests on Windows.
 
 ---
@@ -494,8 +428,8 @@ Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cac
 - **Single fetch, shared context** — movie data fetched once in `MoviesContext` and reused across the dashboard and all stats tabs, not re-fetched per component
 - **Memoization** — derived data (filtered/sorted movie lists, chart datasets, stat aggregations) computed with `useMemo` throughout, so expensive recalculation only happens when the underlying movies or filters actually change; every chart wrapper in `src/components/Charts/*` also memoizes its Chart.js `options` object, so an unrelated parent re-render doesn't force a full chart rebuild
 - **Tree-shaken Chart.js** — `src/main.tsx` registers only the specific controllers/elements/scales/plugins actually used, instead of Chart.js's `registerables` (the entire library)
-- **Code splitting** — Movies and Stats are `React.lazy` routes, and the Dashboard's movie drawer loads on first open. antd isn't forced into one vendor chunk, so each route only downloads the antd components it uses (Table, Slider, Drawer, Modal and so on stay out of the landing page). React and Chart.js get their own long-lived vendor chunks, and antd's theme engine plus the components every route uses go in `vendor-antd-core`/`vendor-antd-shell` (see `vite.config.ts`)
-- **Bundle budget** — `npm run check:bundle` (run in CI after the build) fails if the landing page's initial JavaScript (the entry chunk plus everything it statically imports, gzipped) goes over **400 kB**, or if any chunk is over **500 kB** minified. It also fails if a Movies/Stats-only module or a heavy antd component (table, drawer, modal, slider…) lands on the landing page, a named vendor chunk goes missing, axios (server-only) appears in any chunk, chunks import each other in a cycle, or the Movies (200 kB), Stats (60 kB) or movie-drawer (50 kB gzip) first visit grows past its budget. It prints a per-chunk size table (also to the GitHub Actions job summary). It's currently about 333 kB gzip, down from 517 kB
+- **Code splitting** — Movies and Stats are lazy routes loaded through `retryableLazy()` (a failed chunk download offers a retry or a reload instead of a blank page), and the Dashboard's movie drawer loads on first open. antd isn't forced into one vendor chunk, so each route only downloads the antd components it uses (Table, Slider, Drawer, Modal and so on stay out of the landing page). React and Chart.js get their own long-lived vendor chunks, and antd's theme engine plus the components every route uses go in `vendor-antd-core`/`vendor-antd-shell` (see `vite.config.ts`)
+- **Bundle budget** — `npm run check:bundle` (run in CI after the build) fails if the landing page's initial JavaScript (the entry chunk plus everything it statically imports, gzipped) goes over **400 kB**, or if any chunk is over **500 kB** minified. It also fails if a Movies/Stats-only module or a heavy antd component (table, drawer, modal, slider…) lands on the landing page, a named vendor chunk goes missing, axios (server-only) appears in any chunk, chunks import each other in a cycle, or the Movies (200 kB), Stats (60 kB) or movie-drawer (50 kB gzip) first visit grows past its budget. It prints a per-chunk size table (also to the GitHub Actions job summary). It's currently about 316 kB gzip, down from 517 kB
 - **CSS hover lift** — stat cards and grid cards lift on hover with a CSS transform transition (`.lift-on-hover` in `src/index.css`) instead of an animation library; under reduced motion only the shadow and border change
 
 ---
@@ -561,4 +495,4 @@ MIT — see [LICENSE](./LICENSE).
 
 ## Changelog
 
-`package.json` version follows [Semantic Versioning](https://semver.org/). See [CHANGELOG.md](./CHANGELOG.md) for release notes. See [features.txt](./features.txt) for a plain-text feature list, [BUG_BACKLOG.md](./BUG_BACKLOG.md) for open bugs and the per-module review tracker, and [CLAUDE.md](./CLAUDE.md) for repo/architecture notes aimed at AI coding agents.
+`package.json` version follows [Semantic Versioning](https://semver.org/). See [CHANGELOG.md](./CHANGELOG.md) for release notes. See [BUG_BACKLOG.md](./BUG_BACKLOG.md) for open bugs and the per-module review tracker, and [CLAUDE.md](./CLAUDE.md) for repo/architecture notes aimed at AI coding agents.

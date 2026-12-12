@@ -20,7 +20,7 @@ import { exportMoviesToCsv } from '../utils/exportCsv';
 import { filterMovies } from '../utils/filterMovies';
 import { computeFilterSpans, clampFiltersToSpans } from '../utils/filterSpans';
 import { DEFAULT_FILTERS, type FilterState, type Movie } from '../types/movie';
-import type { BulkDeleteResponse, RefreshResponse, RefreshStatus } from '../types/api';
+import type { BulkDeleteResponse, IdsRequest, RefreshResponse, RefreshStatus } from '../types/api';
 import PageTitle from '../components/PageTitle';
 import { movieNumbers } from '../utils/movieNumbers';
 import { useTheme } from '../contexts/ThemeContext';
@@ -53,6 +53,11 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
 interface BulkResult { type: 'success' | 'warning' | 'error'; message: string }
 
 const CATALOGUE_FILE_HINT = 'Downloads src/movies.csv exactly as stored, every row and column — a full backup copy.';
+
+/** An id for one bulk action's chunks (`getRandomValues`, not `randomUUID`: that needs https, and `dev:lan` is plain http). */
+function newOperationId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 const Movies: React.FC = () => {
   const { movies, loading, refreshing, error, refetch } = useMovies();
@@ -227,8 +232,10 @@ const Movies: React.FC = () => {
     setBulkResult(null);
     const byStatus: Record<RefreshStatus, string[]> = { refreshed: [], not_found: [], failed: [] };
     try {
+      // One id for every chunk: the server pins the backup taken before the first one.
+      const operation = newOperationId();
       for (const ids of chunks(selected, REFRESH_CHUNK)) {
-        const res = await postJson<RefreshResponse>('/api/movies/refresh', { ids });
+        const res = await postJson<RefreshResponse>('/api/movies/refresh', { ids, operation } satisfies IdsRequest);
         for (const r of res.results) byStatus[r.status].push(r.id);
       }
     } catch (err) {
@@ -251,8 +258,9 @@ const Movies: React.FC = () => {
     setBulkResult(null);
     const deleted: string[] = [];
     try {
+      const operation = newOperationId();
       for (const ids of chunks(selected, DELETE_CHUNK)) {
-        const res = await postJson<BulkDeleteResponse>('/api/movies/bulk-delete', { ids });
+        const res = await postJson<BulkDeleteResponse>('/api/movies/bulk-delete', { ids, operation } satisfies IdsRequest);
         deleted.push(...res.deleted);
       }
     } catch (err) {
@@ -339,7 +347,7 @@ const Movies: React.FC = () => {
               </Button>
               <Popconfirm
                 title={`Delete ${selected.length} ${selected.length === 1 ? 'movie' : 'movies'}?`}
-                description="Removes them from src/movies.csv. The file before the delete is kept in src/.backups/."
+                description="Removes them from the catalogue file. The catalogue file before the delete is kept in .backups/ beside it."
                 okText="Delete"
                 okType="danger"
                 onConfirm={() => void handleBulkDelete()}

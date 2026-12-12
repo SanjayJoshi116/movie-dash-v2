@@ -1,6 +1,7 @@
 // Shared test harness for the Express server. Every test runs createApp() against a CSV in its
 // own temp directory — never src/movies.csv. Fixtures are built in code (not checked-in .csv
-// files) because git's autocrlf would silently rewrite their line endings / trailing newlines.
+// files, not the starter template) so each test controls its file's exact bytes (BOM, line
+// endings, trailing newline) and editing the template can't move a server test.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { after } from 'node:test';
 import csv from 'csv-parser';
 import { createApp, type CreateAppOptions } from '../app';
-import { createCatalogueStore, RENAME_RETRY_CODES, type CatalogueStore, type FsHooks } from '../catalogueStore';
+import { createCatalogueStore, NEW_FILE_COLUMNS, RENAME_RETRY_CODES, type CatalogueStore, type FsHooks } from '../catalogueStore';
 import { listen } from '../bootstrap';
 import { TmdbRequestError, type TmdbClient } from '../tmdb';
 import { escapeCsvField, sanitizeCsvValue } from '../../src/utils/csvEscape';
@@ -24,9 +25,23 @@ const TEMPLATE_PATH = path.join(__dirname, '..', '..', 'public', 'movies.templat
 // Built from its code point, not an escape (see CLAUDE.md "Known gotchas").
 export const BOM = String.fromCharCode(0xfeff);
 
+/** The default fixture's rows (ids 1–5), keyed by column, so a change to NEW_FILE_COLUMNS can't shift a value. */
+const BASIC_ROWS: Record<string, string>[] = [
+  { 'Movie ID': '1', Name: 'Example Action Film', Language: 'en', Runtime: '124', 'Release Year': '2022', Genres: 'Action, Adventure, Thriller', Director: 'Jane Smith', 'Actors/Actresses': 'Actor One, Actor Two, Actor Three', 'Production Company': 'Example Studios', 'Production Country': 'United Kingdom, United States of America', 'Box Office Revenue': '850000000', Budget: '180000000', 'Popularity Score': '72.4', 'Vote Average': '7.8', 'Vote Count': '3200', 'Keywords/Tags': 'action hero sequel blockbuster', 'Release Date': '2022-07-15', 'Poster URL': 'https://image.tmdb.org/t/p/w500/example-poster-1.jpg' },
+  { 'Movie ID': '2', Name: 'French Drama', Language: 'fr', Runtime: '98', 'Release Year': '2020', Genres: 'Drama', Director: 'Pierre Dupont', 'Actors/Actresses': 'Marie Claire, Jean-Luc Moreau', 'Production Company': 'Cinéma Français', 'Production Country': 'France', 'Box Office Revenue': '9500000', Budget: '4200000', 'Popularity Score': '18.6', 'Vote Average': '8.1', 'Vote Count': '1450', 'Keywords/Tags': 'drama romance family', 'Release Date': '2020-03-08', 'Poster URL': 'https://image.tmdb.org/t/p/w500/example-poster-2.jpg' },
+  { 'Movie ID': '3', Name: 'Anime Fantasy', Language: 'ja', Runtime: '115', 'Release Year': '2021', Genres: 'Animation, Fantasy, Adventure', Director: 'Hiroshi Tanaka', 'Actors/Actresses': 'Yuki Sato, Kenji Nakamura', 'Production Company': 'Studio Sakura', 'Production Country': 'Japan', 'Box Office Revenue': '420000000', Budget: '95000000', 'Popularity Score': '88.3', 'Vote Average': '8.7', 'Vote Count': '5100', 'Keywords/Tags': 'anime magic coming-of-age', 'Release Date': '2021-11-12', 'Poster URL': 'https://image.tmdb.org/t/p/w500/example-poster-3.jpg' },
+  { 'Movie ID': '4', Name: 'Spanish Thriller', Language: 'es', Runtime: '107', 'Release Year': '2019', Genres: 'Thriller, Mystery', Director: 'Carlos Rodríguez', 'Actors/Actresses': 'Ana López, Diego Martínez', 'Production Company': 'Cine Ibérico', 'Production Country': 'Spain', 'Box Office Revenue': '6200000', Budget: '3000000', 'Popularity Score': '24.9', 'Vote Average': '7.3', 'Vote Count': '980', 'Keywords/Tags': 'thriller suspense crime', 'Release Date': '2019-09-27', 'Poster URL': 'https://image.tmdb.org/t/p/w500/example-poster-4.jpg' },
+  { 'Movie ID': '5', Name: 'Korean Romance', Language: 'ko', Runtime: '131', 'Release Year': '2023', Genres: 'Romance, Drama', Director: 'Kim Ji-young', 'Actors/Actresses': 'Park Min-jun, Lee Soo-yeon', 'Production Company': 'K-Studio Entertainment', 'Production Country': 'South Korea', 'Box Office Revenue': '55000000', Budget: '12000000', 'Popularity Score': '43.1', 'Vote Average': '8.4', 'Vote Count': '2750', 'Keywords/Tags': 'romance drama heartwarming', 'Release Date': '2023-02-14', 'Poster URL': 'https://image.tmdb.org/t/p/w500/example-poster-5.jpg' },
+];
+
+/** The committed starter template, normalized to LF. Read only to check its header (and its own rules). */
+export function readTemplate(): string {
+  return fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n');
+}
+
 export const FIXTURES = {
-  /** The committed template (5 rows, ids 1–5), normalized to LF. */
-  basic: () => fs.readFileSync(TEMPLATE_PATH, 'utf8').replace(/\r\n/g, '\n'),
+  /** 5 rows, ids 1–5 (BASIC_ROWS). */
+  basic: () => csvFile({ header: NEW_FILE_COLUMNS, rows: BASIC_ROWS }),
   bom: () => BOM + [HEADER, csvRow('1', 'One'), csvRow('2', 'Two')].join('\n') + '\n',
   noTrailingNewline: () => [HEADER, csvRow('1', 'One'), csvRow('2', 'Two')].join('\n'),
   /** Stored in escaped form, the way sanitizeCsvValue() writes it. */

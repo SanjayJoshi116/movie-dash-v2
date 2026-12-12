@@ -1,6 +1,6 @@
 {
   "name": "movie-dash",
-  "version": "0.26.0",
+  "version": "0.27.0",
   "private": true,
   "engines": {
     "node": ">=24.20.0"
@@ -43,7 +43,8 @@
     "lint": "eslint . --max-warnings 0 && node scripts/check-no-media.mjs",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
-    "test:e2e:report": "playwright show-report"
+    "test:e2e:report": "playwright show-report",
+    "screenshots": "playwright test --config playwright.screenshots.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

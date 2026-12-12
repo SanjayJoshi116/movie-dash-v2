@@ -1,5 +1,7 @@
 # Code Review Findings — 2026-10-15
 
+> **Historical snapshot of 2026-10-15. Do not use its line references or file names; the code has moved on.**
+
 Review of the uncommitted archive of the `refine-app-ui` OpenSpec change (`openspec/changes/archive/2026-10-08-refine-app-ui/`, plus new main specs `openspec/specs/design-system/` and `openspec/specs/dashboard-layout/`). No application code changed in the diff; findings are spec-vs-code gaps and two real UI bugs surfaced along the way. Each finding was re-checked against the code after the review. Line numbers are approximate pointers — re-check before editing.
 
 **Status (2026-10-28): R1–R6 resolved, R7 no action.** R1 chart colors migrated to `CHART_PALETTE` + `CHART_PRIMARY`/`CHART_POSITIVE`/`CHART_NEGATIVE`/`withAlpha` (`chartTheme.ts`), stat-card accents scoped out of the spec; R2 single color + `groupByField`; R3 scenario reworded; R4 provenance note in archived `tasks.md`; R5 compact doughnut legend + 280px genre card below `md`; R6 scenarios added. Also: Dashboard genre doughnut now uses `topNWithOther` (7 + Other), `StatCard` spreads `getCardStyle()`.
@@ -37,6 +39,8 @@ Severity: **High** = broken today / data loss / CI red · **Med** = wrong behavi
 
 ```
  ┌─ spec wording fix (docs only) ─┐   R3, R6 (+ R1 if narrowing)
- ├─ unify-chart-colors ───────────┤   R1, R2, R5
+ ├─ unify-chart-colors* ──────────┤   R1, R2, R5
  └─ archive commit hygiene ───────┘   R4
 ```
+
+\* Never a separate change: the colour migration shipped in 0.9.1 (`54e8cdf`).

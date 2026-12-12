@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how user state on the Movies page is kept across catalogue refreshes, navigation and browser storage failures: filters, sort, pagination, view and open dialogs. It also defines what Export CSV produces for the current view.
+Defines what a user can do on the Movies page: search, filter, sort and page the catalogue in a table or a card grid, open a movie's details and step through the list, export what is shown, and add, refresh or delete movies. It also defines how that state (filters, sort, page, view, the open movie) survives catalogue refreshes, navigation, the address bar and browser storage failures.
 
 ## Requirements
 

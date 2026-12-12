@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Keeps the API server's credentials out of its logs and keeps the server process running when an individual request hits an unexpected error.
+Two guarantees about the API server. Its TMDB credentials never reach its logs. And it keeps running and reports problems plainly: a failing request, a bad startup setting, a catalogue that won't load, a slow TMDB or a shutdown during a write never crash it silently or lose a write.
 
 ## Requirements
 

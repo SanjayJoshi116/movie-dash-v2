@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import type { Movie } from '../../src/types/movie';
 import type {
-  ApiError, BulkDeleteResponse, DeleteResponse, MovieResponse, MoviesResponse, RestoreResponse,
+  ApiError, IdsRequest, BulkDeleteResponse, DeleteResponse, MovieResponse, MoviesResponse, RestoreResponse,
 } from '../../src/types/api';
 import { CatalogueChangedError, type CatalogueStore, type Logger } from '../catalogueStore';
 import { describeError } from '../bootstrap';
@@ -16,16 +16,24 @@ export const BULK_DELETE_MAX = 200;
 
 interface TrashEntry { id: string; row: Movie; deletedAt: number }
 
+/** An operation id as clients may send it (opaque; it only decides whether a backup is pinned). */
+const OPERATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 /**
- * A request body's `ids`: 1 to `max` movie-id strings of 1–32 characters, de-duplicated in first-seen
- * order. Anything else is null, which the route answers with 400.
+ * A bulk request's body (`IdsRequest`): `ids`, 1 to `max` movie-id strings of 1–32 characters,
+ * de-duplicated in first-seen order, and an optional `operation` (the id tying a bulk action's chunks
+ * together, so the store pins the backup before the first one). Anything else is `{ error }`, which
+ * the route answers with 400.
  */
-export function parseIdList(body: unknown, max: number): string[] | null {
-  const ids = (body as { ids?: unknown } | undefined)?.ids;
-  if (!Array.isArray(ids) || ids.length === 0) return null;
-  if (!ids.every((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= MAX_ID_LENGTH)) return null;
-  const unique = [...new Set(ids)];
-  return unique.length <= max ? unique : null;
+export function parseIdsRequest(body: unknown, max: number): IdsRequest | ApiError {
+  const { ids, operation } = (body ?? {}) as { ids?: unknown; operation?: unknown };
+  const unique = Array.isArray(ids) && ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= MAX_ID_LENGTH)
+    ? [...new Set(ids as string[])] : [];
+  if (unique.length === 0 || unique.length > max) return { error: `ids must be 1 to ${max} movie ids` };
+  if (operation !== undefined && !(typeof operation === 'string' && OPERATION_ID.test(operation))) {
+    return { error: 'operation must be 1 to 64 letters, digits, "-" or "_"' };
+  }
+  return { ids: unique, operation };
 }
 
 /** List, get-by-id and delete. Mounted after the readiness middleware. */
@@ -103,11 +111,12 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
   // Many movies in one rewrite (one backup, one fingerprint check) instead of one per movie. Every
   // row with a listed id goes, repeated ids included. A POST with a body: proxies drop DELETE bodies.
   router.post('/api/movies/bulk-delete', async (req: Request, res: Response<BulkDeleteResponse | ApiError>) => {
-    const ids = parseIdList(req.body, BULK_DELETE_MAX);
-    if (!ids) {
-      res.status(400).json({ error: `ids must be 1 to ${BULK_DELETE_MAX} movie ids` });
+    const parsed = parseIdsRequest(req.body, BULK_DELETE_MAX);
+    if ('error' in parsed) {
+      res.status(400).json(parsed);
       return;
     }
+    const { ids, operation } = parsed;
     try {
       const outcome = await store.enqueue(async (tx) => {
         await tx.reloadIfChanged();
@@ -118,7 +127,7 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
           const removedRows = deleted.map((id) => [id, store.get(id)] as const);
           const gone = new Set(deleted);
           try {
-            await tx.rewrite(store.list().filter((m) => !gone.has(m['Movie ID'])));
+            await tx.rewrite(store.list().filter((m) => !gone.has(m['Movie ID'])), { operation });
           } catch (err) {
             if (!(err instanceof CatalogueChangedError) || attempt >= DELETE_MAX_ATTEMPTS) throw err;
             await tx.reload();

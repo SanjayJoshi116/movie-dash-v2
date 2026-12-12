@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { serverPool, request, postJson, stubTmdb, errnoError, csvRow, HEADER, BOM } from './helpers';
-import { BACKUP_DIR, BACKUPS_KEPT } from '../catalogueStore';
+import { serverPool, request, postJson, stubTmdb, errnoError, csvRow, HEADER, BOM, FIXTURES } from './helpers';
+import { BACKUP_DIR, BACKUPS_KEPT, PINNED_BACKUPS_KEPT } from '../catalogueStore';
 import type { ApiError } from '../../src/types/api';
 
 type MovieJson = Record<string, string>;
@@ -73,6 +73,83 @@ describe('Full rewrites are preceded by a backup', () => {
     assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
     assert.deepEqual(backups(s.dir), []);
   });
+});
+
+describe('A multi-request operation pins the backup before its first request', () => {
+  const isPinned = (n: string) => n.endsWith('.pinned.csv');
+  const pinned = (dir: string) => backups(dir).filter(isPinned);
+  const ordinary = (dir: string) => backups(dir).filter((n) => n.startsWith('movies.') && !isPinned(n));
+  const assertOnePinned = (dir: string, before: Buffer) => {
+    const pins = pinned(dir);
+    assert.equal(pins.length, 1, 'one pinned copy for the whole operation');
+    assert.match(pins[0], /^movies\.\d{8}-\d{6}-\d{3}\.op-[a-z]+\.pinned\.csv$/, 'named after its operation');
+    assert.deepEqual(fs.readFileSync(path.join(dir, BACKUP_DIR, pins[0])), before);
+  };
+
+  // Back to back, with no pause: backup names must not collide within one millisecond either.
+  // spec: catalogue-recovery | A long bulk operation keeps the file from before it
+  it('eight refresh requests with one operation id keep the file from before the first', async () => {
+    const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb() });
+    const before = fs.readFileSync(s.csvPath);
+    for (let i = 0; i < 8; i++) {
+      const res = await postJson(s.baseUrl, '/api/movies/refresh', { ids: [String((i % 5) + 1)], operation: 'op-refresh' });
+      assert.equal(res.status, 200);
+    }
+    assertOnePinned(s.dir, before);
+    assert.equal(ordinary(s.dir).length, BACKUPS_KEPT, 'the ordinary rotation is unchanged');
+  });
+
+  it('bulk deletes with one operation id pin only the first backup; without an id nothing is pinned', async () => {
+    const s = await start();
+    const before = fs.readFileSync(s.csvPath);
+    for (const id of ['1', '2']) {
+      assert.equal((await postJson(s.baseUrl, '/api/movies/bulk-delete', { ids: [id], operation: 'op-delete' })).status, 200);
+    }
+    assert.equal((await postJson(s.baseUrl, '/api/movies/bulk-delete', { ids: ['3'] })).status, 200);
+    assertOnePinned(s.dir, before);
+    assert.equal(ordinary(s.dir).length, 2);
+  });
+
+  it('a restart mid-operation pins nothing new: the folder, not memory, records the pin', async () => {
+    const dir = dirWith(FIXTURES.basic());
+    const before = fs.readFileSync(path.join(dir, 'movies.csv'));
+    const first = await start({ dir });
+    assert.equal((await postJson(first.baseUrl, '/api/movies/bulk-delete', { ids: ['1'], operation: 'op-restart' })).status, 200);
+    await first.close();
+    const second = await start({ dir });
+    assert.equal((await postJson(second.baseUrl, '/api/movies/bulk-delete', { ids: ['2'], operation: 'op-restart' })).status, 200);
+    assertOnePinned(dir, before);
+    assert.equal(ordinary(dir).length, 1);
+  });
+
+  // spec: catalogue-recovery | Only three pinned backups are kept
+  it(`keeps the newest ${PINNED_BACKUPS_KEPT} pinned copies and leaves the ordinary ones alone`, async () => {
+    const s = await start();
+    for (let op = 1; op <= PINNED_BACKUPS_KEPT + 1; op++) {
+      assert.equal((await postJson(s.baseUrl, '/api/movies/bulk-delete', { ids: [String(op)], operation: `op-${op}` })).status, 200);
+    }
+    const pins = pinned(s.dir);
+    assert.equal(pins.length, PINNED_BACKUPS_KEPT);
+    assert.equal(ordinary(s.dir).length, 0, 'each operation made one rewrite, its first, so pinned');
+    // The first operation's copy (the file with all five rows) is the one that went.
+    const rows = pins.map((n) => fs.readFileSync(path.join(s.dir, BACKUP_DIR, n), 'utf8').trim().split('\n').length - 1);
+    assert.deepEqual(rows, [4, 3, 2]);
+  });
+
+  // spec: catalogue-recovery | Malformed operation id
+  for (const route of ['/api/movies/bulk-delete', '/api/movies/refresh']) {
+    for (const operation of ['has space', 'x'.repeat(65), '', 'a/b', 42]) {
+      it(`${route} answers 400 to operation ${JSON.stringify(operation).slice(0, 20)} and writes nothing`, async () => {
+        const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb() });
+        const before = fs.readFileSync(s.csvPath);
+        const res = await postJson<ApiError>(s.baseUrl, route, { ids: ['1'], operation });
+        assert.equal(res.status, 400);
+        assert.match(res.body.error, /operation/);
+        assert.deepEqual(fs.readFileSync(s.csvPath), before);
+        assert.deepEqual(backups(s.dir), []);
+      });
+    }
+  }
 });
 
 describe('The catalogue file can be downloaded as stored', () => {

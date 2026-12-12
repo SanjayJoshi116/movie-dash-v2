@@ -434,3 +434,43 @@ The development command SHALL run the web and API servers as one unit: when the 
 #### Scenario: One server fails to start
 - **WHEN** the API server exits during start-up
 - **THEN** the web server is stopped too and the command exits with a failure, the API's error still on screen
+
+### Requirement: Server tests don't depend on the template
+The server tests SHALL build every catalogue fixture in code. The committed template file SHALL be read by the tests only to check its header against the application's new-file header.
+
+#### Scenario: Editing a template row
+- **WHEN** a sample row's values in the committed template change
+- **THEN** the server tests' outcomes don't change
+
+### Requirement: End-to-end runs make no poster requests to the network
+During an end-to-end run, every request to the TMDB image host SHALL be answered locally with a stub image unless the test routes it itself.
+
+#### Scenario: Catalogue with TMDB poster URLs
+- **WHEN** an e2e test shows rows whose `Poster URL` points at the TMDB image host
+- **THEN** the images load from the local stub and no request reaches the network
+
+### Requirement: The README's mechanical facts are checked
+The unit tests SHALL fail when the README names an `npm run` script `package.json` lacks, when a version badge's number doesn't start the version `package.json` declares (`19` matches `^19.0.0`, `6.7` doesn't match `^6.8.0`), when its Node.js requirement differs from `engines.node`, or when the README, `.env.example` and the server's reads name different environment variables (apart from listed exceptions, each with a reason).
+
+#### Scenario: Script renamed
+- **WHEN** a script is renamed in `package.json` and the README still names the old one
+- **THEN** the unit tests fail, naming the script
+
+#### Scenario: New server variable
+- **WHEN** the server starts reading a new environment variable that neither the README nor `.env.example` lists
+- **THEN** the unit tests fail, naming the variable and where it is missing
+
+#### Scenario: Node bump
+- **WHEN** `engines.node` changes and the README's Node.js line doesn't
+- **THEN** the unit tests fail
+
+### Requirement: The release version is consistent
+The unit tests SHALL fail when the newest released version in `CHANGELOG.md` differs from `package.json` `version`, when released versions don't strictly decrease down the file, or when `[Unreleased]` is not the first section.
+
+#### Scenario: Version bumped in one place
+- **WHEN** `package.json` `version` is bumped without a matching CHANGELOG entry
+- **THEN** the unit tests fail, naming both versions
+
+#### Scenario: Entries out of order
+- **WHEN** a CHANGELOG entry is placed below an older version
+- **THEN** the unit tests fail, naming the out-of-order versions

@@ -11,7 +11,11 @@
 /server/dist
 
 # data
-src/movies.csv
+# the user's catalogue and any copy of it (movies.csv.bak, "movies (1).csv", an Excel save, Excel's
+# ~$ lock file): the committed template lives in public/, so no CSV under src/ is ever committed
+src/*.csv*
+src/*.xlsx
+src/~$*
 # atomic-write temp files: server rewrites (movies.csv.<pid>.<ts>.tmp)
 src/movies.csv*.tmp
 # pre-rewrite copies of the catalogue (server/catalogueStore.ts, newest 5)
@@ -20,20 +24,22 @@ src/.backups/
 /data/
 
 # editor
-.vscode/*
-!.vscode/extensions.json
 .idea
-.claude/
+# Claude Code: local settings and the skills/commands `openspec update` generates stay ignored;
+# the project's own skills (.claude/skills/movie-dash-*/) are committed. (Git can't re-include a
+# path under an ignored folder, hence .claude/* rather than .claude/.)
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/movie-dash-*/
 
 # misc
 .DS_Store
 Thumbs.db
 desktop.ini
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+# every .env variant (.env.bak, .env.prod, ".env copy", …); only the documented template is committed
+.env*
+!.env.example
 
 npm-debug.log*
 yarn-debug.log*

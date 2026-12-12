@@ -9,9 +9,8 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { cleanName, joinNames, NEW_FILE_COLUMNS } from '../catalogueStore';
-import { FIXTURES } from './helpers';
 import { CATALOGUE_COLUMNS } from '../../src/types/movie';
-import { tmdbDetails, EXTENDED_VALUES } from './helpers';
+import { FIXTURES, readTemplate, tmdbDetails, EXTENDED_VALUES } from './helpers';
 
 const WRITING = new Set(['Screenplay', 'Writer', 'Story']);
 const row = (overrides: Record<string, unknown> = {}) =>
@@ -174,7 +173,13 @@ describe('A new catalogue file has the full column set', () => {
   });
 
   it('the committed template has the same header', () => {
-    assert.equal(FIXTURES.basic().split('\n')[0], NEW_FILE_COLUMNS.join(','));
+    assert.equal(readTemplate().split('\n')[0], NEW_FILE_COLUMNS.join(','));
+  });
+
+  // spec: dev-quality-gates | Editing a template row
+  it('the default server fixture is built in code, not read from the template', () => {
+    const ids = FIXTURES.basic().trimEnd().split('\n').slice(1).map((line) => line.split(',')[0]);
+    assert.deepEqual(ids, ['1', '2', '3', '4', '5']);
   });
 });
 

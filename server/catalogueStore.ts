@@ -93,11 +93,17 @@ export class CatalogueChangedError extends Error {
   }
 }
 
-/** How many pre-rewrite copies `.backups/` keeps. */
+/** How many ordinary pre-rewrite copies `.backups/` keeps. */
 export const BACKUPS_KEPT = 5;
+/** How many pinned copies (the file before a multi-request operation) `.backups/` keeps, apart from BACKUPS_KEPT. */
+export const PINNED_BACKUPS_KEPT = 3;
 export const BACKUP_DIR = '.backups';
-
-const BACKUP_STAMP = /^\d{8}-\d{6}-\d{3}$/;
+/**
+ * What follows `<base>.` in a backup's name: the stamp, then for a pinned copy the operation it was
+ * taken before (`<stamp>.<operation>.pinned.csv`). The name is the only record of which operations
+ * are already pinned, so it survives a restart.
+ */
+const BACKUP_TAIL = /^\d{8}-\d{6}-\d{3}(?:\.([A-Za-z0-9_-]{1,64})\.pinned)?\.csv$/;
 
 /** `20261208-041817-123` (UTC): sorts by name in time order. */
 function backupStamp(date: Date): string {
@@ -176,7 +182,15 @@ export interface CatalogueTx {
    * Regenerate the whole file from `rows` (temp file + rename) and swap memory on success. Throws
    * CatalogueChangedError, leaving file and memory untouched, if another writer got there first.
    */
-  rewrite(rows: Movie[]): Promise<void>;
+  rewrite(rows: Movie[], options?: RewriteOptions): Promise<void>;
+}
+
+export interface RewriteOptions {
+  /**
+   * The multi-request operation this rewrite belongs to (one bulk refresh or bulk delete sent in
+   * chunks). The first backup made for an id the store hasn't backed up before is pinned.
+   */
+  operation?: string;
 }
 
 export interface CatalogueStatus {
@@ -229,9 +243,15 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
   };
   const backupDir = path.join(path.dirname(csvPath), BACKUP_DIR);
   const backupBase = path.basename(csvPath, path.extname(csvPath));
-  // Only names this store wrote (<base>.<stamp>.csv), so pruning never touches a user's own file.
-  const isBackupName = (n: string) =>
-    n.startsWith(`${backupBase}.`) && n.endsWith('.csv') && BACKUP_STAMP.test(n.slice(backupBase.length + 1, -4));
+  // Only names this store wrote, so pruning never touches a user's own file: `null` for any other
+  // name, `''` for an ordinary backup, else the operation a pinned backup was taken before.
+  const pinnedFor = (n: string): string | null => {
+    const m = n.startsWith(`${backupBase}.`) ? BACKUP_TAIL.exec(n.slice(backupBase.length + 1)) : null;
+    return m ? m[1] ?? '' : null;
+  };
+  // Backup stamps only move forward, so two backups in one millisecond never share a name (the copy
+  // would overwrite the earlier one).
+  let lastBackupMs = 0;
 
   let movies: Movie[] = [];
   // Movie ID → first row with it (matches the old find() when ids repeat). Rebuilt on every swap.
@@ -410,12 +430,23 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
   // A rewrite is lossy by design (blank columns, stray cells, legacy N/A are dropped), and the file
   // is the user's only copy: keep the file as it was before each rewrite. A failed copy throws, so
   // the rewrite doesn't happen; a failed prune only logs. A missing file (nothing to lose) is skipped.
-  async function backupBeforeRewrite(): Promise<void> {
+  // The first backup of a multi-request operation (a bulk refresh or delete sent in chunks) is pinned:
+  // kept apart from the BACKUPS_KEPT rotation, so the file as it was before the whole operation
+  // survives however many chunks follow. "First" is read from the folder (no pinned name for this
+  // operation yet), so a failed first copy pins on the retry and a restart mid-operation pins nothing new.
+  async function backupBeforeRewrite(operation?: string): Promise<void> {
     if ((await statFingerprint()) === null) return;
+    const pin = operation !== undefined
+      && !(await fsOps.readdir(backupDir).catch((): string[] => [])).some((n) => pinnedFor(n) === operation);
+    lastBackupMs = Math.max(Date.now(), lastBackupMs + 1);
     await fs.promises.mkdir(backupDir, { recursive: true });
-    await fsOps.copyFile(csvPath, path.join(backupDir, `${backupBase}.${backupStamp(new Date())}.csv`));
+    await fsOps.copyFile(csvPath, path.join(backupDir, `${backupBase}.${backupStamp(new Date(lastBackupMs))}${pin ? `.${operation}.pinned` : ''}.csv`));
     try {
-      const old = (await fsOps.readdir(backupDir)).filter(isBackupName).sort().slice(0, -BACKUPS_KEPT);
+      const names = (await fsOps.readdir(backupDir)).sort();
+      const old = [
+        ...names.filter((n) => pinnedFor(n) === '').slice(0, -BACKUPS_KEPT),
+        ...names.filter((n) => pinnedFor(n)).slice(0, -PINNED_BACKUPS_KEPT),
+      ];
       for (const name of old) await fsOps.unlink(path.join(backupDir, name));
     } catch (err) {
       logger.error('Could not prune old catalogue backups:', describeError(err));
@@ -426,13 +457,13 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
   // renamed into place so a crash mid-write can't leave the CSV truncated or half-written. Throws
   // CatalogueChangedError (temp file removed, target untouched) if another tool changed the file
   // since it was last read. Memory is swapped only after the rename succeeds.
-  async function rewriteFile(rows: Movie[]): Promise<void> {
+  async function rewriteFile(rows: Movie[], { operation }: RewriteOptions = {}): Promise<void> {
     const headers = csvHeaders.length ? csvHeaders : [...NEW_FILE_COLUMNS];
     // No duplicate-header check here: loadCatalogue already rejects one, and NEW_FILE_COLUMNS can't repeat.
     const lines = [headers.map(escapeCsvField).join(',')];
     for (const movie of rows) lines.push(toCsvLine(movie, headers));
     const { bom, eol } = fileFormat;
-    await backupBeforeRewrite();
+    await backupBeforeRewrite(operation);
     const tmpPath = `${csvPath}.${process.pid}.${Date.now()}.tmp`;
     let written: FileFingerprint | null;
     try {

@@ -209,9 +209,7 @@ test.describe('Movies Add & Delete', () => {
 
   test('Add Movie: result posters load a small TMDB size, not w500', async ({ page }) => {
     await mockMovies(page, [makeMovie(1)]);
-    // A real (1x1 GIF) image, so the onError fallback never replaces the src under test.
-    const gif = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64');
-    await page.route('https://image.tmdb.org/**', (route) => route.fulfill({ contentType: 'image/gif', body: gif }));
+    // The context's poster stub is a real image, so the onError fallback never replaces the src under test.
     await page.route(/\/api\/tmdb\/search(\?|$)/, (route) => route.fulfill({
       json: { results: [{ ...tmdbResult(999001, 'Sized Poster'), posterUrl: 'https://image.tmdb.org/t/p/w500/x.jpg' }] },
     }));
@@ -353,7 +351,7 @@ test.describe('Movies Add & Delete', () => {
     await page.getByRole('button', { name: 'Delete (2)' }).click();
     await page.locator('.ant-popconfirm').getByRole('button', { name: 'Delete' }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'Deleted 2 movies.' })).toBeVisible();
-    expect(sent).toEqual({ ids: [rows[1]['Movie ID'], rows[2]['Movie ID']] });
+    expect(sent).toEqual({ ids: [rows[1]['Movie ID'], rows[2]['Movie ID']], operation: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
     await expectTotal(page, 1);
     await expect(page.getByRole('button', { name: /^Delete \(/ })).toHaveCount(0);
   });
@@ -377,7 +375,7 @@ test.describe('Movies Add & Delete', () => {
     const summary = page.getByRole('alert').filter({ hasText: 'Refreshed 1 of 2 from TMDB.' });
     await expect(summary).toBeVisible();
     await expect(summary).toContainText(`TMDB failed for ${rows[1].Name}`);
-    expect(sent).toEqual({ ids: [rows[0]['Movie ID'], rows[1]['Movie ID']] });
+    expect(sent).toEqual({ ids: [rows[0]['Movie ID'], rows[1]['Movie ID']], operation: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
   });
 
   test('a new search clears the selection', async ({ page }) => {
