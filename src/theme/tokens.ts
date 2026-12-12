@@ -64,6 +64,12 @@ export const DARK_SURFACES = {
   border: 'rgba(255, 255, 255, 0.12)',
 } as const;
 
+/**
+ * Dark theme Tabs (`theme-focus-and-overrides`, once forced by `!important` rules in index.css): the
+ * inactive label and the nav divider. Hovered and selected tabs take `accentText` in both themes.
+ */
+export const DARK_TABS = { itemColor: 'rgba(255, 255, 255, 0.55)', divider: 'rgba(255, 255, 255, 0.1)' } as const;
+
 /** Light theme's primary button: white text on #4f46e5 is 6.3:1; on ACCENT it was 3.0:1 (B230). */
 export const LIGHT_PRIMARY_BUTTON = { base: THEME.light.accentText, hover: '#4338ca', active: '#3730a3' } as const;
 

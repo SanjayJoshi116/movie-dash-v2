@@ -59,7 +59,7 @@ class ErrorBoundary extends React.Component<Props, State> {
     return state.hasError && state.errorKey === undefined ? { errorKey: props.resetKey ?? '' } : null;
   }
 
-  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+  override componentDidCatch(error: unknown, info: React.ErrorInfo) {
     console.error('Page crashed:', error, info.componentStack);
     // The page may have failed before its PageTitle rendered, leaving the previous page's tab title.
     setDocumentTitle('Something went wrong');
@@ -69,7 +69,7 @@ class ErrorBoundary extends React.Component<Props, State> {
   // fresh boundary. Within a section, a resetKey newer than the one the crash happened under clears the error view;
   // with no error it does nothing, so a healthy page is never remounted. "Try Again" additionally
   // reloads the catalogue and waits for it (handleReset) before re-rendering the page.
-  componentDidUpdate() {
+  override componentDidUpdate() {
     const { hasError, errorKey } = this.state;
     if (hasError && errorKey !== undefined && errorKey !== (this.props.resetKey ?? '')) this.clearError();
   }
@@ -94,7 +94,7 @@ class ErrorBoundary extends React.Component<Props, State> {
     }
   };
 
-  render() {
+  override render() {
     if (this.state.hasError) {
       return (
         <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '48px 24px' }}>

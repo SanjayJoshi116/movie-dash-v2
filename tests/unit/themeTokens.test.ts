@@ -98,3 +98,48 @@ test('FONT_STACK is index.css body font-family (charts, antd and the page use on
   const q = (v: string) => norm(v).replace(/"/g, "'");
   assert.equal(q(declaration(ruleBody(css, 'body', 'index.css'), 'font-family', 'index.css body')), q(FONT_STACK));
 });
+
+// ── Focus rings and forced overrides (theme-focus-and-overrides) ────────────
+
+const cssCode = css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+/** Every `selector { body }` rule of index.css (comments removed; at-rule wrappers are skipped, their inner rules kept). */
+function rules(source: string): Array<{ selector: string; body: string }> {
+  return [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: norm(m[1]), body: m[2] }));
+}
+
+test('--focus-ring is declared once, as the accent text colour (resolved per theme on <html>)', () => {
+  assert.equal(declaration(ruleBody(css, ':root', 'src/index.css'), '--focus-ring', 'src/index.css :root'), 'var(--accent-text)');
+  assert.equal(cssCode.match(/--focus-ring\s*:/g)?.length, 1, '--focus-ring declared exactly once');
+});
+
+for (const { name } of THEMES) {
+  // spec: accessible-ui | Focused movie name on the light theme
+  test(`${name}: the focus ring is at least 3:1 on the page background`, () => {
+    const ratio = contrast(parseColour(THEME[name].accentText), parseColour(THEME[name].exportBg));
+    assert.ok(ratio >= 3, `${name}: focus ring ${THEME[name].accentText} on ${THEME[name].exportBg} is ${ratio.toFixed(2)}:1, under 3:1`);
+  });
+}
+
+// spec: accessible-ui | A fixed focus colour is added
+test('every :focus-visible outline or shadow takes var(--focus-ring), never a fixed colour', () => {
+  const focusRules = rules(cssCode).filter((r) => r.selector.includes(':focus-visible'));
+  assert.ok(focusRules.length >= 8, `expected the app's focus rules, found ${focusRules.length}`);
+  const bad: string[] = [];
+  for (const { selector, body } of focusRules) {
+    for (const m of body.matchAll(/(?:^|[\s;])(outline(?:-color)?|box-shadow)\s*:\s*([^;]+)/g)) {
+      const value = norm(m[2]);
+      if (value === 'none' || value === '0') continue;
+      if (!value.includes('var(--focus-ring)') || /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/.test(value)) bad.push(`${selector} { ${m[1]}: ${value} }`);
+    }
+  }
+  assert.deepEqual(bad, [], 'focus styles must use var(--focus-ring)');
+});
+
+// spec: design-system | A forced override is added
+test('!important appears only in the glass fallback for browsers without backdrop blur', () => {
+  const fallback = /@supports not \(backdrop-filter[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/;
+  assert.match(cssCode, fallback, 'glass fallback block not found');
+  const forced = rules(cssCode.replace(fallback, '')).filter((r) => r.body.includes('!important')).map((r) => r.selector);
+  assert.deepEqual(forced, [], 'forced overrides outside the glass fallback: use a theme token or a more specific selector');
+});

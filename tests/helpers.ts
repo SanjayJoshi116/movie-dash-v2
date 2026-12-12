@@ -499,6 +499,11 @@ export const A11Y_ALLOWLIST: A11yException[] = [
 ];
 
 const A11Y_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+/**
+ * Best-practice rules the scans also run, failing on any impact (`page-outline-and-titles`): axe tags
+ * `page-has-heading-one` "best-practice" and rates it moderate, so the WCAG pass never runs or fails on it.
+ */
+const A11Y_EXTRA_RULES = ['page-has-heading-one'];
 
 /** How many finite animations/transitions are running now (endless spinners don't count). */
 export function runningAnimations(page: Page): Promise<number> {
@@ -508,7 +513,7 @@ export function runningAnimations(page: Page): Promise<number> {
 
 /**
  * Runs axe (WCAG 2.1 A/AA) on the page, or on `include` only, and fails on any serious or critical
- * violation not in A11Y_ALLOWLIST. Waits for finite animations to finish first: antd's fades leave
+ * violation not in A11Y_ALLOWLIST, and on any A11Y_EXTRA_RULES violation (page-level ones run on whole-page scans only). Waits for finite animations to finish first: antd's fades leave
  * half-transparent text that axe would misjudge on contrast. (The scans run with default motion, as
  * most users see the app; the app honours prefers-reduced-motion since `reduced-motion`, covered by the
  * "Reduced motion" suite in theme-motion.spec.ts. Endless spinners are skipped.) The full
@@ -516,7 +521,11 @@ export function runningAnimations(page: Page): Promise<number> {
  */
 export async function expectNoA11yViolations(page: Page, testInfo: TestInfo, { label, include }: { label: string; include?: string }) {
   await expect.poll(() => runningAnimations(page)).toBe(0);
-  let builder = new AxeBuilder({ page }).withTags(A11Y_TAGS);
+  // A rule's own `enabled: true` wins over the tag filter (axe's ruleShouldRun), so one pass runs both;
+  // page-level rules like page-has-heading-one skip themselves when the scan has an `include`.
+  let builder = new AxeBuilder({ page })
+    .options({ rules: Object.fromEntries(A11Y_EXTRA_RULES.map((rule) => [rule, { enabled: true }])) })
+    .withTags(A11Y_TAGS);
   if (include) builder = builder.include(include);
   const { violations } = await builder.analyze();
   await testInfo.attach(`axe-${label}.json`, { body: JSON.stringify(violations, null, 2), contentType: 'application/json' });
@@ -524,7 +533,7 @@ export async function expectNoA11yViolations(page: Page, testInfo: TestInfo, { l
   const used = new Set<A11yException>();
   const blocking: string[] = [];
   for (const v of violations) {
-    if (v.impact !== 'serious' && v.impact !== 'critical') continue;
+    if (v.impact !== 'serious' && v.impact !== 'critical' && !A11Y_EXTRA_RULES.includes(v.id)) continue;
     for (const node of v.nodes) {
       const target = node.target.flat().join(' ');
       const exception = exceptions.find((e) => e.rule === v.id && e.selector.test(target));

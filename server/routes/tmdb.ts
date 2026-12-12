@@ -320,7 +320,7 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
     }
     await store.reloadForRead();
 
-    const fetched = await mapWithConcurrency(ids, REFRESH_CONCURRENCY, async (id): Promise<Fetched> => {
+    const fetchOne = async (id: string): Promise<Fetched> => {
       // Not in the catalogue, or not a TMDB id: nothing to refresh, no TMDB call spent.
       if (!store.has(id) || !/^[1-9]\d*$/.test(id)) return { status: 'not_found' };
       try {
@@ -335,7 +335,8 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
         logger.error(`TMDB refresh failed for ${id}:`, describeError(err));
         return { status: 'failed' };
       }
-    });
+    };
+    const fetched = await mapWithConcurrency(ids, REFRESH_CONCURRENCY, async (id) => [id, await fetchOne(id)] as const);
 
     try {
       const results = await store.enqueue(async (tx) => {
@@ -343,15 +344,14 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
         for (let attempt = 1; ; attempt++) {
           const statuses = new Map<string, RefreshStatus>();
           const updates = new Map<string, ImportRow>();
-          ids.forEach((id, i) => {
-            const f = fetched[i];
+          for (const [id, f] of fetched) {
             if (f.status !== 'ok') statuses.set(id, f.status);
             else if (!store.has(id)) statuses.set(id, 'not_found'); // deleted since the fetch
             else {
               updates.set(id, f.row);
               statuses.set(id, 'refreshed');
             }
-          });
+          }
           if (updates.size > 0) {
             const rows = store.list().map((m) => {
               const row = updates.get(m['Movie ID']);

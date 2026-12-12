@@ -22,12 +22,12 @@ export function parseTmdbLink(text: string): TmdbLink | null {
   const host = url.hostname.toLowerCase();
   if (host === 'themoviedb.org' || host.endsWith('.themoviedb.org')) {
     // /movie/603-the-matrix, also with a language prefix (/en/movie/603)
-    const match = /^(?:\/[a-z]{2}(?:-[A-Z]{2})?)?\/movie\/([1-9]\d{0,9})(?:[-/]|$)/.exec(url.pathname);
-    return match ? { tmdbId: match[1] } : null;
+    const id = /^(?:\/[a-z]{2}(?:-[A-Z]{2})?)?\/movie\/([1-9]\d{0,9})(?:[-/]|$)/.exec(url.pathname)?.[1];
+    return id ? { tmdbId: id } : null;
   }
   if (host === 'imdb.com' || host.endsWith('.imdb.com')) {
-    const match = /^(?:\/[a-z]{2})?\/title\/(tt\d{7,10})(?:\/|$)/.exec(url.pathname);
-    return match ? { imdbId: match[1] } : null;
+    const id = /^(?:\/[a-z]{2})?\/title\/(tt\d{7,10})(?:\/|$)/.exec(url.pathname)?.[1];
+    return id ? { imdbId: id } : null;
   }
   return null;
 }

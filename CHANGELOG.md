@@ -3,6 +3,31 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+## [0.26.0] - 2026-12-12
+
+IDEAS.md Batch O: `page-outline-and-titles`, `theme-focus-and-overrides`, `ci-supply-chain`, `typescript-tighten`, `dev-commands` (proposed, implemented, reviewed and archived 2026-12-12). P3.2 (parallel CI jobs) not proposed.
+
+### Added
+- **One h1 per page, and tab titles that say what is open** (`page-outline-and-titles`). Each page title is the page's only h1 (same look as before); Dashboard sections and Stats chart cards are h2, the Dashboard's call-to-action cards h3, so headings never skip a level. The browser tab reads "Heat (1995) · Movies · MovieDash" while a movie's details are open and "Ratings · Statistics Dashboard · MovieDash" on a Stats tab. The accessibility scans now also run axe's `page-has-heading-one` rule.
+- **`npm run verify`** (`dev-commands`): lint, both type-checks, the spec-scenario check and the review-tracker report in one command, the static checks CI runs before its tests.
+- **A dev runner that cleans up after itself** (`dev-commands`, replaces `concurrently`). `npm run dev` checks ports 3000 and 5000 first and, if one is held, names the process holding it and starts nothing; Ctrl+C, a closed terminal, either server exiting, or the API not listening within 30 s stops both servers and everything they started (after the API's 10 s write drain).
+- **Dependabot and pinned CI actions** (`ci-supply-chain`). Every action is pinned to a full commit SHA (checkout v7.0.1, setup-node v7.2.0, upload-artifact v7.0.2); Dependabot proposes npm and Actions updates weekly; jobs have time limits (45 / 20 min) and a newer push cancels a superseded pull-request run.
+
+### Changed
+- **Node 24.20.0, pinned once** (`ci-supply-chain`): `.nvmrc` drives CI and `engines` (`>=24.20.0`, enforced by `.npmrc` `engine-strict`); `@types/node` 24.
+- **Focus rings readable on both themes; colours from the theme, not overrides** (`theme-focus-and-overrides`). Every custom focus outline uses one `--focus-ring` colour (3:1 or more on both page backgrounds); the dark tabs' muted labels and divider and the table row hover come from antd theme tokens, a hovered dark tab turns the accent, and `!important` remains only in the glass fallback for browsers without backdrop blur.
+- **Stricter TypeScript** (`typescript-tighten`): ES2022 app/test targets and ES2023 on the server, `noImplicitOverride` everywhere, `verbatimModuleSyntax` in the app and tests, `noUncheckedIndexedAccess` on the server; the server build includes its files by glob instead of a hand-kept list.
+
+### Fixed
+- Changing the Movies search quickly no longer brings the previous search back (B316): the page applies an address as new filters only when it arrives by a link, a drill-down or Back/Forward, never its own late address update.
+- Fast keyboard steps on the Stats year slider no longer lose a step (B317): the slider keeps its pending commits until the address catches up.
+- Dev runner review fixes (B312–B315): a failed API start under `tsx watch` stops both servers, orphans of an exited server are stopped, a user stop waits for the write drain before force-killing, and a closed terminal (SIGHUP) stops both servers.
+
+### Tests
+- 21 new unit tests (409 in all): the CI config (pinned actions, limits, concurrency, `.nvmrc`), the compiler settings and server globs, the dev runner's decisions, the focus-ring and `!important` rules, `settleCommit`. New e2e tests: the page outline and tab titles (7) and the dark tab hover (298 area tests in 31 suites).
+
 ## [0.25.0] - 2026-12-12
 
 ### Fixed

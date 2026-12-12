@@ -31,17 +31,17 @@ interface ChunkErrorBoundaryState {
  * fresh boundary: unmount it (Dashboard does, on error) or change its key, and call retryFailedLazies().
  */
 class ChunkErrorBoundary extends React.Component<ChunkErrorBoundaryProps, ChunkErrorBoundaryState> {
-  state: ChunkErrorBoundaryState = { error: null, hasError: false };
+  override state: ChunkErrorBoundaryState = { error: null, hasError: false };
 
   static getDerivedStateFromError(error: unknown): ChunkErrorBoundaryState {
     return { error, hasError: true };
   }
 
-  componentDidCatch(error: unknown) {
+  override componentDidCatch(error: unknown) {
     if (error instanceof ChunkLoadError) this.props.onError();
   }
 
-  render() {
+  override render() {
     if (!this.state.hasError) return this.props.children;
     // React has no way for a boundary to decline an error: rethrow it so the next boundary up gets it.
     if (!(this.state.error instanceof ChunkLoadError)) throw this.state.error;

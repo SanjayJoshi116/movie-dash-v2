@@ -1,9 +1,9 @@
 {
   "name": "movie-dash",
-  "version": "0.25.0",
+  "version": "0.26.0",
   "private": true,
   "engines": {
-    "node": ">=22.22.0"
+    "node": ">=24.20.0"
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
@@ -23,8 +23,9 @@
     "react-router": "^8.3.0"
   },
   "scripts": {
-    "dev": "concurrently \"vite\" \"tsx watch server/server.ts\"",
-    "dev:lan": "concurrently \"vite --host\" \"tsx watch server/server.ts\"",
+    "dev": "tsx scripts/dev.ts",
+    "dev:lan": "tsx scripts/dev.ts --lan",
+    "verify": "npm run lint && npm run type-check && npm run type-check:server && npm run check:spec-tests && npm run check:review-tracker",
     "build": "tsc --noEmit && tsc -p tsconfig.node.json && vite build",
     "check:spec-tests": "tsx scripts/check-spec-tests.ts",
     "check:review-tracker": "tsx scripts/check-review-tracker.ts",
@@ -51,11 +52,10 @@
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",
-    "@types/node": "^22.13.10",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.2.1",
-    "concurrently": "^10.0.6",
     "eslint": "^10.14.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",

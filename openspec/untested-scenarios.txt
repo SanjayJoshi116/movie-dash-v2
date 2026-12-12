@@ -370,7 +370,6 @@ dev-quality-gates | Local failure
 dev-quality-gates | Media query added
 dev-quality-gates | No build locally # manual
 dev-quality-gates | One definition
-dev-quality-gates | Port 3000 taken
 dev-quality-gates | Real catalogue untouched
 dev-quality-gates | Round trip
 dev-quality-gates | Rule that never fires

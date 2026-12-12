@@ -154,7 +154,7 @@ export function buildImportRow(movieId: number, details: TmdbMovieDetails): Impo
     'Name': text(details.title),
     'Language': text(details.original_language),
     'Runtime': text(details.runtime),
-    'Release Year': releaseDate ? releaseDate.split('-')[0] : '',
+    'Release Year': releaseDate.split('-')[0] ?? '',
     'Genres': joinNames(details.genres),
     'Director': list<TmdbCrewMember>(credits.crew).find((c) => c.job === 'Director')?.name ?? '',
     'Actors/Actresses': joinNames(list<TmdbNamedItem>(credits.cast).slice(0, 5)),

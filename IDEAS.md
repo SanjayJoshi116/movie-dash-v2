@@ -1,119 +1,3 @@
-# IDEAS — Batch N · Modules added after the sweep
-
-Scope: `BUG_BACKLOG.md` §6 Batch N. Rows 76 (`hooks/useLatest.ts`), 77
-(`Charts/chartHelpers.ts`), 78 (`utils/httpError.ts`), 79 (`utils/vote.ts`), 80
-(`tests/unit/*.test.ts`), 81 (`components/ChunkErrorBoundary.tsx`), 83 (`utils/csvEscape.ts`),
-85 (`utils/chartBuckets.ts`); row 84 (Python tests) retired with the Python tools in 0.14.0. All
-are CR/SR/Fix ☑ (B178–B186 + B177, `fix-batch-n-review`). Explored 2026-12-03; **reviewed again
-2026-12-11** against the code as it is now. Nothing implemented, no tests run. **Proposed
-2026-12-12** as four OpenSpec changes (below).
-
-Feasibility checked before proposing: a prototype of the tracker check over today's §6 finds
-`src/hooks/useLazyMovieDrawer.tsx` and `tests/unit/fixtures.ts` without rows (the batch column can
-hold digits, retired paths are struck, row 80 is a glob, config rows name files outside the source
-folders); the `/opsx:archive` command files are gitignored, so the archive step is a CLAUDE.md
-convention; `keepUntouched` moves to `filterSpans.ts` unchanged (it only needs the track and the
-scale's converters); axios is 54 modules in the landing `DrilldownContext` chunk (27.5 kB gzip),
-used by 6 client files, and `fetch` keeps the 304-as-200 ETag path; chart extras are numeric, so
-bucket text needs text values in `chartTable.ts` (the CSV already guards text cells).
-
-| Change | Ideas | Order |
-|---|---|---|
-| `review-tracker-check` | P1.1 (CI warning + archive convention; rows for today's gaps) | any time |
-| `range-slider-bound-rule` | P2.1, P3.2 (pure `keepUntouchedBounds`/`boundAt` + unit tests; `useLatest` comment) | any time |
-| `client-fetch-api` | P2.2 (`src/utils/api.ts` over `fetch`, typed errors, bundle guard) | any time |
-| `bucket-tooltip-bounds` | P3.1 (bucket bounds in tooltips and data tables; text extras) | any time |
-
-Already logged elsewhere (not repeated): everything about `chartHelpers` (Batch J), the
-bucket-module merge (✅ `stats-helpers-tidy`), generated CSV round trips (✅ L P1.1).
-
-```
- Batch N = "modules that appeared after the 2026-11-20 sweep": each was found by hand
-   §6 tracker today (2026-12-11) misses: src/hooks/useLazyMovieDrawer.tsx (0.21.0),
-     src/types/api.ts, src/utils/chartData.ts, scripts/specTests.ts, check-spec-tests.ts,
-     record-tmdb-details.ts (open Batch K/L changes)
-   axios (client): MoviesContext · moviesLoad · httpError · AddMovieModal · MovieDrawer · Movies
-     → bundled into the landing DrilldownContext chunk, ~18 kB gzip of ~333 kB
-   RangeSlider.keepUntouched: crossing-handle logic inline in a component, no unit test
-```
-
-**Removed on review (2026-12-11):**
-- *P1.3 One rating scale (tag colours as chart bands).* Colouring the Dashboard rating bars by
-  band breaks the design system's rules (`chart-palette-validated`: a single-series chart takes one
-  colour, a quantity by intensity takes the sequential ramp, no red/green pairs). The tags carry the
-  number, so their colour is a hint, not data; three scales for three purposes are fine.
-- *P2.1 Hook/component tests with a DOM (happy-dom or Vitest).* The project's pattern is to pull
-  logic into pure modules and unit-test those (`moviesLoad`, `filterUrl`, `drilldownScope`, the
-  figure modules), and the boundaries it named are covered end to end: failed chunk downloads for
-  routes and the drawer, "Reload page", `retryFailedLazies`. One real gap remains, and it is pure:
-  P2.1 below.
-- *P3.1 Strip control characters from names.* None seen in the data; stripping at load would
-  change values the load step promises to keep (`catalog-data-format`), and RTL/emoji make the rule
-  easy to get wrong. Revisit only if one shows up.
-
----
-
-## P1 — worth doing next
-
-### P1.1 Catch untracked modules automatically ✅ Done (`review-tracker-check`)
-This whole batch exists because new files were added after the per-module review table was
-built, and were only tracked when someone noticed (Batch O did the same for rows 88–90). It is
-still happening: `src/hooks/useLazyMovieDrawer.tsx` shipped in 0.21.0 and has no §6 row, and the
-open Batch K/L changes add five more files.
-- A small pure check (`scripts/reviewTracker.ts` + `check-review-tracker.ts`, unit-tested like
-  `bundleChecks.ts`): list tracked source files (`src/**`, `server/**` minus `__tests__`/`dist`,
-  `scripts/**`) and compare with the paths named in `BUG_BACKLOG.md` §6. Print files with no row
-  and rows whose file is gone.
-- A warning, not a CI failure (a new file legitimately waits for the next review batch); run it
-  as part of `/opsx:archive`'s checklist so each archived change adds its rows.
-
----
-
-## P2 — clear value, more design needed
-
-### P2.1 Unit-test `RangeSlider`'s untouched-bound rule ✅ Done (`range-slider-bound-rule`)
-`keepUntouched` (`RangeSlider.tsx`) decides which committed bound survives a commit: by index,
-then the other bound when handles crossed, each used once, compared in slider positions on a log
-track. It is the B-rule behind "a drill-down's 3.999 stays 3.999" and only one e2e test touches it
-(no crossing, no log scale). Move it and `valueAt` into `filterSpans.ts` as pure functions of
-`(value, next, scale)` and add unit cases: one handle moved, handles crossed, both moved, a value
-off-step on a 0.1 track, a log-scale revenue track. No DOM needed.
-
-### P2.2 Drop axios from the browser bundle ✅ Done (`client-fetch-api`: landing 333 → 316 kB gzip)
-The browser uses axios in 6 files, so it sits in the landing chunk (~18 kB gzip of ~333 kB). The
-reason for axios (undici TLS resets behind AV/proxy inspection) is server-side only.
-- A small `src/utils/api.ts` over `fetch` (`getJson` returning body + `ETag`, `postJson`, `del`;
-  `AbortSignal`; JSON error body) throwing a typed `ApiRequestError { status?, message, kind:
-  'network' | 'http' | 'aborted' }`, typed with the shared `src/types/api.ts`. `httpError.ts` and
-  `moviesLoad.classifyLoadError` switch on that type instead of `axios.isAxiosError`.
-- Cost: rewrite `moviesLoad.test.ts`'s axios-shaped errors, and keep the `304`-as-`200` ETag path
-  (`fetch` behaves the same). e2e mocks and the write guard are URL-based, so they don't care.
-- Not urgent: the landing budget has ~67 kB of headroom. Worth doing with the next change that
-  touches the client's API calls.
-
----
-
-## P3 — nice to have
-
-### P3.1 Bucket tooltips that say what they include ✅ Done (`bucket-tooltip-bounds`)
-Bars are labelled "4–6" while the bucket is `[4, 6)` and its drill-down is `[4, 3.999…]`-style
-inclusive bounds. The chip shows the real bounds, the bar doesn't. Add a tooltip line built from
-the `Bucket` ("4.0 to under 6.0"), through the existing `extraTooltipLines` path, so the label
-stays short and the data table gets the same column.
-
-### P3.2 Say why `useLatest` isn't `useEffectEvent` ✅ Done (`range-slider-bound-rule`)
-React 19.2's `useEffectEvent` functions may only be called from effects, not from Chart.js
-callbacks or DOM handlers, so `useLatest` stays the right tool. One sentence in its doc comment,
-so a later "modernise" pass doesn't swap it and break chart clicks. Do it with any change that
-touches the file; not worth a change of its own.
-
-## Open questions (Batch N)
-- P1.1: warn in CI, or only as an archive-checklist step? **Settled 2026-12-12:** both — a CI step that warns (never fails) and an archive convention.
-- P2.2: drop axios now, or wait for the next change that touches client API calls? **Settled 2026-12-12:** now, as its own change.
-
----
----
-
 # IDEAS — Batch O · Modules added in 0.11.11–0.12.0, plus config/entry files
 
 Scope: `BUG_BACKLOG.md` §6 Batch O, rows 86–101. Covers:
@@ -123,7 +7,29 @@ Scope: `BUG_BACKLOG.md` §6 Batch O, rows 86–101. Covers:
   `ci.yml`, `robots.txt`, `index.html`, `public/theme-init.js`, `src/index.css`.
 
 All are CR/SR/Fix ☑ (B201–B208). Explored 2026-12-03; **reviewed again 2026-12-11** against the
-code as it is now. Nothing implemented, no tests run.
+code as it is now. **Proposed 2026-12-12** as five OpenSpec changes (below); nothing implemented yet.
+
+Feasibility checked before proposing (2026-12-12): every page scan in `a11y.spec.ts` covers the whole
+page, so axe's `page-has-heading-one` can run as a rule-only pass (it is `best-practice`-tagged, so
+`withTags` can't add it alone); three e2e assertions select Dashboard sections by `level: 4`. Six
+focus outlines are `#818cf8`, two already `var(--accent-text)`; `themeTokens.test.ts` already
+parses `index.css`. Latest action releases are v7 (checkout v7.0.1, setup-node v7.2.0,
+upload-artifact v7.0.2). Local Node is 24.20.0, CI 22. TypeScript flags measured with `tsc
+--noEmit`: app ES2022 and server ES2023 0 errors; `noImplicitOverride` 9 (app, error boundaries
+only); `verbatimModuleSyntax` app/tests 0, server 158 (CommonJS emit); `noUncheckedIndexedAccess`
+app 77, tests 252, server 9, server tests 80. A glob `include` for the server lists the same 15
+files as the hand list. Two tsconfigs carry comments (not plain JSON).
+
+| Change | Ideas | Order |
+|---|---|---|
+| `page-outline-and-titles` | P1.1, P3.1 (one h1 per page, no skipped levels, axe rule; tab titles name the open movie / Stats tab) | any time |
+| `theme-focus-and-overrides` | P1.2, P2.1 (`--focus-ring` at 3:1 on both themes; `!important` only for the glass fallback; dark tab hover = accent) | any time |
+| `ci-supply-chain` | P1.3, P2.3 (actions pinned to v7 SHAs, Dependabot, time limits, PR-only cancel; Node 24.20.0 in `.nvmrc`, engine-strict) | any time |
+| `typescript-tighten` | P2.2, P3.3 (ES2022/ES2023, `noImplicitOverride`, `verbatimModuleSyntax` app+tests, `noUncheckedIndexedAccess` server; glob include) | after `ci-supply-chain` is nicer (Node 24), not required |
+| `dev-commands` | P2.4, P2.5 (`npm run verify`; a dev runner that names a busy port's owner and stops both servers) | any time |
+
+**Not proposed (2026-12-12):** P3.2 *Parallel CI jobs* — each job repeats `npm ci`, and push-to-red
+time isn't a problem today; revisit if it becomes one.
 
 Already logged elsewhere (not repeated): review-tracker drift check (N P1.1), `axios` out of the
 browser (N P2.2), production-build e2e (M P1.2), Windows CI (✅ `server-test-coverage`).
@@ -152,7 +58,7 @@ browser (N P2.2), production-build e2e (M P1.2), Windows CI (✅ `server-test-co
 
 ## P1 — worth doing next
 
-### P1.1 The page has no h1
+### P1.1 The page has no h1 ✅ Done (`page-outline-and-titles`)
 Every page's main heading is `PageTitle` at h3, sections are h4 (`DashboardSection`), chart
 cards h5 (`ChartBlock`, an h3→h5 skip inside Stats tabs), and the only h1 in `src/` is the crash
 screen's. Screen-reader users who jump to "heading level 1" find nothing, and the outline starts
@@ -162,7 +68,7 @@ with it; everything else selects headings by role + name. `a11y.spec.ts` doesn't
 (axe's `page-has-heading-one` is a best-practice rule, not in the WCAG tags it runs): add that rule
 to the scan.
 
-### P1.2 Focus rings fail contrast on the light theme
+### P1.2 Focus rings fail contrast on the light theme ✅ Done (`theme-focus-and-overrides`)
 Six `:focus-visible` outlines in `index.css` are hardcoded `#818cf8` on both themes
 (`.movie-name-button`, `.metric-value-button`, `.tag-drill-button`, `.chip-remove-button`,
 `.recent-release-button`, `.chart-data-scroll`); B209 measured
@@ -172,7 +78,7 @@ Add a `--focus-ring` variable (= `--accent-text`), use it in all of them, and ex
 `themeTokens.test.ts` to fail when a hardcoded colour appears in a `:focus-visible` rule or the
 ring drops under 3:1 on either background.
 
-### P1.3 Harden the CI supply chain
+### P1.3 Harden the CI supply chain ✅ Done (`ci-supply-chain`)
 - Actions are referenced by tag (`actions/checkout@v4`, `setup-node@v4`, `upload-artifact@v4`,
   now in two jobs). A moved tag runs new code with the repo token. Pin each to a full commit SHA
   (tag in a comment).
@@ -187,7 +93,7 @@ ring drops under 3:1 on either background.
 
 ## P2 — clear value, more design needed
 
-### P2.1 Fewer `!important` overrides (three of them fight the theme tokens)
+### P2.1 Fewer `!important` overrides (three of them fight the theme tokens) ✅ Done (`theme-focus-and-overrides`)
 `index.css` has 8 `!important` rules:
 - `.ant-menu-dark .ant-menu-item-selected` / `:hover` (2): dead since `sidebar-nav-links`
   removed antd `Menu` from the Sidebar (the Table filter dropdown's menu isn't `ant-menu-dark`).
@@ -200,7 +106,7 @@ ring drops under 3:1 on either background.
   zebra row stays a class but may not need `!important`.
 - The `@supports not (backdrop-filter)` glass fallback (1): legitimate, keep.
 
-### P2.2 Stricter, more uniform TypeScript
+### P2.2 Stricter, more uniform TypeScript ✅ Done (`typescript-tighten`)
 - Align targets: the app is ES2020 (which is why `languages.ts` uses
   `hasOwnProperty.call` instead of `Object.hasOwn`), the tests ES2022, the server ES2020 on
   Node 22. Move the app to ES2022 (Vite builds to its own browser target anyway; this changes only
@@ -210,18 +116,18 @@ ring drops under 3:1 on either background.
   adopt it per project (server first) only if the number is small. Much of the index-heavy chart
   code now reads through `drillableLabelAt` and the figure modules.
 
-### P2.3 Pin the Node version in one place
+### P2.3 Pin the Node version in one place ✅ Done (`ci-supply-chain`: `.nvmrc` 24.20.0)
 `engines` says `>=22.22.0`, CI uses `node-version: 22` (two jobs), and local is whatever is
 installed. Add `.nvmrc` with the exact version, use `node-version-file: .nvmrc` in both CI jobs,
 and set `engine-strict=true` in `.npmrc` so a too-old local Node fails at install, not at runtime.
 
-### P2.4 One command for the fast checks
+### P2.4 One command for the fast checks ✅ Done (`dev-commands`: `npm run verify`)
 There's no `npm test`/`verify`, and the user's rule is "test only what changed" (full suites only
 on request). So the useful command is the *static* half CI runs, all cheap and whole-repo by
 nature: `npm run verify` = lint → type-check → type-check:server → check:spec-tests (once its
 list exists). The heavy suites stay narrowed or in CI. README's Contributing section points at it.
 
-### P2.5 A dev runner that doesn't orphan processes
+### P2.5 A dev runner that doesn't orphan processes ✅ Done (`dev-commands`)
 CLAUDE.md's Windows section still documents orphaned Vite / `tsx watch` children holding ports
 3000/5000 and folder handles (the Playwright half is gone: e2e uses its own servers). Try
 `concurrently --kill-others --kill-signal SIGKILL` first and check on Windows; only if that
@@ -232,7 +138,7 @@ leaves orphans, a small `scripts/dev.mjs` that starts both, kills each child's t
 
 ## P3 — nice to have
 
-### P3.1 Richer document titles
+### P3.1 Richer document titles ✅ Done (`page-outline-and-titles`)
 `document.title` is "<Page> · MovieDash". Now that the open movie and the Stats tab are in the
 address, the tab title could say so: "Heat (1995) · Movies · MovieDash" while the drawer is open,
 "Ratings · Stats · MovieDash", so history and bookmarks are tellable apart. `setDocumentTitle`
@@ -244,7 +150,7 @@ into `static`, `tests` (server + unit), `build` (uploads `dist`) and `e2e` (need
 M P1.2 it reuses `dist`) so lint failures report in a minute. Each job repeats `npm ci`, so it
 costs runner minutes; worth it only if push-to-red time starts to hurt.
 
-### P3.3 Let the server's `include` follow imports
+### P3.3 Let the server's `include` follow imports ✅ Done (`typescript-tighten`)
 `server/tsconfig.json` hand-lists 15 files, and CLAUDE.md warns that a new server file not listed
 isn't emitted. TypeScript emits every file an included file imports (within `rootDir`), so a
 file `server.ts` reaches is built either way; the list only matters for a file nothing imports.
@@ -253,9 +159,10 @@ shared `src` files come in through imports), confirm with `tsc -p server --listF
 drop the CLAUDE.md warning.
 
 ## Open questions (Batch O)
-- P1.1: real h1 per page (shift everything down), or a visually hidden h1?
-- P2.1: in dark theme, should a hovered tab turn accent (the token) or brighter white (the CSS)?
-- P2.5: `concurrently`'s kill options first, or straight to a custom runner?
+- P1.1: real h1 per page (shift everything down), or a visually hidden h1? **Settled 2026-12-12:** a real h1, levels shifted, same look.
+- P2.1: in dark theme, should a hovered tab turn accent (the token) or brighter white (the CSS)? **Settled 2026-12-12:** accent, as in the light theme.
+- P2.5: `concurrently`'s kill options first, or straight to a custom runner? **Settled 2026-12-12:** a small runner — naming a busy port's owner needs a script anyway.
+- P1.3/P2.3 (asked while proposing): pin actions at v7 (latest) and Node 24.20.0 (local, current LTS). **Settled 2026-12-12.**
 
 ---
 
@@ -1364,7 +1271,7 @@ can run them, so remembering them stops being necessary:
 - **PreToolUse on Bash `npm run test:e2e`**: run the port check (`Get-NetTCPConnection -LocalPort
   3000,5000`) and warn about a stale server (Windows gotcha).
 - **Stop / after edits**: remind to update `BUG_BACKLOG.md` §6 when a new `src/**` module was
-  added (pairs with Batch N P1.1, catch untracked modules).
+  added (pairs with Batch N P1.1, catch untracked modules — ✅ done in 0.25.0 as `check:review-tracker`).
 Each hook replaces a paragraph of prose with a guarantee. Needs `.gitignore` P1.1, so the hook
 config is versioned.
 
@@ -1800,7 +1707,7 @@ The file holds enough history to tune the review process **(verify)**:
 §6 tracks 101 code/config modules. The files explored in IDEAS' "Modules outside §6" (template,
 `.env.example`, `.gitignore`, requirements, README, features.txt, CLAUDE.md, specs, open changes,
 this file, CHANGELOG, lockfile, docs) aren't tracked. Add a **Batch P · data + docs** with those
-rows. Make new-row detection automatic (Batch N P1.1: a script diffs `git ls-files` against §6).
+rows. Make new-row detection automatic (Batch N P1.1: a script diffs `git ls-files` against §6 — ✅ done in 0.25.0, `check:review-tracker`; it covers source files only, so the docs/data rows are still open).
 
 ### P2.4 Fix the section order and naming
 §3b, §3c, §3d, **§3f, §3e**, §3g… (f before e), and lettered sections ran up to §3x. Number the
@@ -1974,7 +1881,7 @@ optional; 17 commits). It's not in §6; it's touched only by `npm audit` in CI a
 `npm ls` and a script over the lockfile today (npm 12.0.2).
 
 Already logged elsewhere (not repeated): Dependabot + SHA-pinned actions (Batch O P1.3); drop axios
-from the browser bundle (Batch N P2.2); pin Node in one place (Batch O P2.3).
+from the browser bundle (Batch N P2.2, ✅ done in 0.25.0); pin Node in one place (Batch O P2.3, ✅ done in 0.26.0).
 
 ```
  lockfile health today (verify)
@@ -2754,6 +2661,128 @@ existing "Filters in the address" e2e cases as the UI check.
 - P1.1: ignore every `Failed to load resource` line, or only for routes the test mocked? **Settled 2026-12-12:** every one (a real failed download still shows as a page error, an error view or a failed assertion).
 - P1.2: run the prod smoke in every CI run (a few tests) or only on `main` pushes? **Settled 2026-12-12:** every CI run.
 - P2.1: split before or after the open Batch K/L changes land (both touch `app.spec.ts` only lightly)? **Settled 2026-12-12:** now — K/L have landed; the split goes first among the Batch M changes.
+
+---
+
+# IDEAS — Batch N · Modules added after the sweep
+
+Scope: `BUG_BACKLOG.md` §6 Batch N. Rows 76 (`hooks/useLatest.ts`), 77
+(`Charts/chartHelpers.ts`), 78 (`utils/httpError.ts`), 79 (`utils/vote.ts`), 80
+(`tests/unit/*.test.ts`), 81 (`components/ChunkErrorBoundary.tsx`), 83 (`utils/csvEscape.ts`),
+85 (`utils/chartBuckets.ts`); row 84 (Python tests) retired with the Python tools in 0.14.0. All
+are CR/SR/Fix ☑ (B178–B186 + B177, `fix-batch-n-review`). Explored 2026-12-03; **reviewed again
+2026-12-11** against the code as it is now. **Proposed 2026-12-12** as four OpenSpec changes
+(below), **all four implemented, tested, reviewed and archived 2026-12-12 (0.25.0)**. The new
+crossed-handles unit test found B311 (a handle dragged past the other set both ends to the old
+bound), fixed in `range-slider-bound-rule`; `/simplify`, `/code-review` (high) and
+`/security-review` left no findings. Landing JS went from 333.3 to 315.9 kB gzip without axios.
+Their new modules are `BUG_BACKLOG.md` §6 Batch AA (rows 202–203; rows 200–201 cover the two gaps
+the tracker found).
+
+Feasibility checked before proposing: a prototype of the tracker check over today's §6 finds
+`src/hooks/useLazyMovieDrawer.tsx` and `tests/unit/fixtures.ts` without rows (the batch column can
+hold digits, retired paths are struck, row 80 is a glob, config rows name files outside the source
+folders); the `/opsx:archive` command files are gitignored, so the archive step is a CLAUDE.md
+convention; `keepUntouched` moves to `filterSpans.ts` unchanged (it only needs the track and the
+scale's converters); axios is 54 modules in the landing `DrilldownContext` chunk (27.5 kB gzip),
+used by 6 client files, and `fetch` keeps the 304-as-200 ETag path; chart extras are numeric, so
+bucket text needs text values in `chartTable.ts` (the CSV already guards text cells).
+
+| Change | Ideas | Status |
+|---|---|---|
+| `review-tracker-check` | P1.1 (CI warning + archive convention; rows for today's gaps) | ✅ archived 2026-12-12 |
+| `range-slider-bound-rule` | P2.1, P3.2 (pure `keepUntouchedBounds`/`boundAt` + unit tests; `useLatest` comment) | ✅ archived 2026-12-12 (found and fixed B311) |
+| `client-fetch-api` | P2.2 (`src/utils/api.ts` over `fetch`, typed errors, bundle guard) | ✅ archived 2026-12-12 |
+| `bucket-tooltip-bounds` | P3.1 (bucket bounds in tooltips and data tables; text extras) | ✅ archived 2026-12-12 |
+
+Already logged elsewhere (not repeated): everything about `chartHelpers` (Batch J), the
+bucket-module merge (✅ `stats-helpers-tidy`), generated CSV round trips (✅ L P1.1).
+
+```
+ Batch N = "modules that appeared after the 2026-11-20 sweep": each was found by hand
+   (as reviewed 2026-12-11; all three fixed in 0.25.0)
+   §6 tracker misses: src/hooks/useLazyMovieDrawer.tsx (0.21.0), tests/unit/fixtures.ts
+     → now: npm run check:review-tracker warns in CI; rows 200-201 added
+   axios (client): MoviesContext · moviesLoad · httpError · AddMovieModal · MovieDrawer · Movies
+     → bundled into the landing DrilldownContext chunk, 27.5 kB gzip
+     → now: src/utils/api.ts over fetch; check:bundle forbids axios; landing 316 kB gzip
+   RangeSlider.keepUntouched: crossing-handle logic inline in a component, no unit test
+     → now: filterSpans.keepUntouchedBounds, unit-tested; the test found B311
+```
+
+**Removed on review (2026-12-11):**
+- *P1.3 One rating scale (tag colours as chart bands).* Colouring the Dashboard rating bars by
+  band breaks the design system's rules (`chart-palette-validated`: a single-series chart takes one
+  colour, a quantity by intensity takes the sequential ramp, no red/green pairs). The tags carry the
+  number, so their colour is a hint, not data; three scales for three purposes are fine.
+- *P2.1 Hook/component tests with a DOM (happy-dom or Vitest).* The project's pattern is to pull
+  logic into pure modules and unit-test those (`moviesLoad`, `filterUrl`, `drilldownScope`, the
+  figure modules), and the boundaries it named are covered end to end: failed chunk downloads for
+  routes and the drawer, "Reload page", `retryFailedLazies`. One real gap remains, and it is pure:
+  P2.1 below.
+- *P3.1 Strip control characters from names.* None seen in the data; stripping at load would
+  change values the load step promises to keep (`catalog-data-format`), and RTL/emoji make the rule
+  easy to get wrong. Revisit only if one shows up.
+
+---
+
+## P1 — worth doing next
+
+### P1.1 Catch untracked modules automatically ✅ Done (`review-tracker-check`)
+This whole batch exists because new files were added after the per-module review table was
+built, and were only tracked when someone noticed (Batch O did the same for rows 88–90). It is
+still happening: `src/hooks/useLazyMovieDrawer.tsx` shipped in 0.21.0 and has no §6 row, and the
+open Batch K/L changes add five more files.
+- A small pure check (`scripts/reviewTracker.ts` + `check-review-tracker.ts`, unit-tested like
+  `bundleChecks.ts`): list tracked source files (`src/**`, `server/**` minus `__tests__`/`dist`,
+  `scripts/**`) and compare with the paths named in `BUG_BACKLOG.md` §6. Print files with no row
+  and rows whose file is gone.
+- A warning, not a CI failure (a new file legitimately waits for the next review batch); run it
+  as part of `/opsx:archive`'s checklist so each archived change adds its rows.
+
+---
+
+## P2 — clear value, more design needed
+
+### P2.1 Unit-test `RangeSlider`'s untouched-bound rule ✅ Done (`range-slider-bound-rule`)
+`keepUntouched` (`RangeSlider.tsx`) decides which committed bound survives a commit: by index,
+then the other bound when handles crossed, each used once, compared in slider positions on a log
+track. It is the B-rule behind "a drill-down's 3.999 stays 3.999" and only one e2e test touches it
+(no crossing, no log scale). Move it and `valueAt` into `filterSpans.ts` as pure functions of
+`(value, next, scale)` and add unit cases: one handle moved, handles crossed, both moved, a value
+off-step on a 0.1 track, a log-scale revenue track. No DOM needed.
+
+### P2.2 Drop axios from the browser bundle ✅ Done (`client-fetch-api`: landing 333 → 316 kB gzip)
+The browser uses axios in 6 files, so it sits in the landing chunk (~18 kB gzip of ~333 kB). The
+reason for axios (undici TLS resets behind AV/proxy inspection) is server-side only.
+- A small `src/utils/api.ts` over `fetch` (`getJson` returning body + `ETag`, `postJson`, `del`;
+  `AbortSignal`; JSON error body) throwing a typed `ApiRequestError { status?, message, kind:
+  'network' | 'http' | 'aborted' }`, typed with the shared `src/types/api.ts`. `httpError.ts` and
+  `moviesLoad.classifyLoadError` switch on that type instead of `axios.isAxiosError`.
+- Cost: rewrite `moviesLoad.test.ts`'s axios-shaped errors, and keep the `304`-as-`200` ETag path
+  (`fetch` behaves the same). e2e mocks and the write guard are URL-based, so they don't care.
+- Not urgent: the landing budget has ~67 kB of headroom. Worth doing with the next change that
+  touches the client's API calls.
+
+---
+
+## P3 — nice to have
+
+### P3.1 Bucket tooltips that say what they include ✅ Done (`bucket-tooltip-bounds`)
+Bars are labelled "4–6" while the bucket is `[4, 6)` and its drill-down is `[4, 3.999…]`-style
+inclusive bounds. The chip shows the real bounds, the bar doesn't. Add a tooltip line built from
+the `Bucket` ("4.0 to under 6.0"), through the existing `extraTooltipLines` path, so the label
+stays short and the data table gets the same column.
+
+### P3.2 Say why `useLatest` isn't `useEffectEvent` ✅ Done (`range-slider-bound-rule`)
+React 19.2's `useEffectEvent` functions may only be called from effects, not from Chart.js
+callbacks or DOM handlers, so `useLatest` stays the right tool. One sentence in its doc comment,
+so a later "modernise" pass doesn't swap it and break chart clicks. Do it with any change that
+touches the file; not worth a change of its own.
+
+## Open questions (Batch N)
+- P1.1: warn in CI, or only as an archive-checklist step? **Settled 2026-12-12:** both — a CI step that warns (never fails) and an archive convention.
+- P2.2: drop axios now, or wait for the next change that touches client API calls? **Settled 2026-12-12:** now, as its own change.
 
 ---
 
@@ -3601,7 +3630,7 @@ code 502" or "Network Error": it doesn't tell the user the API server is down. O
 - Keep the kind in state (not just a string), so `LoadingError` and TopBar can choose wording.
 - Extract the transitions as a pure `moviesLoadReducer(state, event)` (first load, retry, refresh
   error, settle) and unit-test it with `node:test` (was half of P2.6).
-- Independent of Batch N P2.2 (drop axios); whichever lands second adapts the classifier.
+- Independent of Batch N P2.2 (drop axios); whichever lands second adapts the classifier. *(Both done: `client-fetch-api` (0.25.0) moved `classifyLoadError` onto `ApiRequestError`.)*
 
 ### P1.2 The dev-race retry never fires — ✅ Done
 *✅ Done: implemented in `catalogue-load-resilience`, archived 2026-12-09 (0.17.0).*

@@ -16,6 +16,9 @@ import {
 // violation fails the test unless A11Y_ALLOWLIST (tests/helpers.ts) covers it. Mocked rows keep the
 // scanned content the same on every dataset.
 
+// Every whole-page scan also runs axe's best-practice page-has-heading-one rule (page-outline-and-titles).
+// spec: accessible-ui | The scan checks for the top-level heading
+
 // Each scan also fails on an allowlist entry naming it that matched nothing (expectNoA11yViolations),
 // so scans are independent and run in parallel like the rest of the suite (B237).
 

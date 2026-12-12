@@ -9,6 +9,8 @@ import {
   makeMovie,
   mockMovies,
   movieCards,
+  movieNameLink,
+  activeTabPane,
   allowConsoleErrors,
 } from './helpers';
 
@@ -239,7 +241,7 @@ test.describe('Navigation', () => {
     await page.getByRole('link', { name: 'Stats', exact: true }).click();
     const stats = page.getByRole('heading', { name: 'Statistics Dashboard', exact: true });
     await expect(stats).toBeFocused();
-    await expect(page).toHaveTitle('Statistics Dashboard · MovieDash');
+    await expect(page).toHaveTitle('Overview · Statistics Dashboard · MovieDash');
 
     // A tab switch rewrites ?tab= but isn't a new page: focus stays on the tab.
     const people = page.getByRole('tab', { name: /People/ });
@@ -312,5 +314,63 @@ test.describe('Mobile', () => {
 
     await nav.getByRole('link', { name: 'Dashboard', exact: true }).click();
     await expect(page).toHaveURL('/');
+  });
+});
+
+// page-outline-and-titles: one h1 per page, no skipped levels, tab titles naming what is open.
+test.describe('Page outline and titles', () => {
+  const ROWS = [
+    makeMovie(1, { Name: 'Heat', 'Release Year': '1995', 'Release Date': '1995-12-15' }),
+    makeMovie(2, { Name: 'Undated', 'Release Year': '', 'Release Date': '' }),
+    ...Array.from({ length: 4 }, (_, i) => makeMovie(i + 3)),
+  ];
+  test.beforeEach(async ({ page }) => { await mockMovies(page, ROWS); });
+
+  // spec: accessible-ui | Jump to the top-level heading
+  for (const { path, title } of [
+    { path: '/', title: 'Dashboard' },
+    { path: '/movies', title: 'Movies' },
+    { path: '/stats', title: 'Statistics Dashboard' },
+    { path: '/no-such-page', title: 'Page not found' },
+  ]) {
+    test(`${title} has exactly one level-1 heading, its page title`, async ({ page }) => {
+      await page.goto(path);
+      const h1 = page.getByRole('heading', { level: 1 });
+      await expect(h1).toHaveCount(1);
+      await expect(h1).toHaveText(new RegExp(`${title}$`));
+    });
+  }
+
+  // spec: accessible-ui | Stats chart cards follow the page title
+  test('Stats chart card titles sit at level 2, with no level skipped', async ({ page }) => {
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    const pane = activeTabPane(page);
+    await expect(pane.getByRole('heading', { level: 2 }).first()).toBeVisible();
+    await expect(pane.getByRole('heading', { level: 3 })).toHaveCount(0);
+    await expect(pane.getByRole('heading', { level: 4 })).toHaveCount(0);
+    await expect(pane.getByRole('heading', { level: 5 })).toHaveCount(0);
+  });
+
+  // spec: accessible-ui | Stats tab
+  test('the Stats tab title names the shown tab', async ({ page }) => {
+    await page.goto('/stats?tab=ratings');
+    await waitForStats(page);
+    await expect(page).toHaveTitle('Ratings · Statistics Dashboard · MovieDash');
+    await page.getByRole('tab', { name: /Box Office/ }).click();
+    await expect(page).toHaveTitle('Box Office · Statistics Dashboard · MovieDash');
+  });
+
+  // spec: accessible-ui | Movie details open
+  // spec: accessible-ui | Details closed
+  test('the tab title names the open movie, with its year when known', async ({ page }) => {
+    await page.goto('/movies');
+    await waitForTable(page);
+    await movieNameLink(page, 'Heat').click();
+    await expect(page).toHaveTitle('Heat (1995) · Movies · MovieDash');
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveTitle('Movies · MovieDash');
+    await movieNameLink(page, 'Undated').click();
+    await expect(page).toHaveTitle('Undated · Movies · MovieDash');
   });
 });

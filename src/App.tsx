@@ -13,7 +13,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import PageTitle from './components/PageTitle';
 import { noteNavigation } from './utils/firstPage';
 import { retryableLazy, retryFailedLazies } from './utils/retryableLazy';
-import { ACCENT, DARK_SURFACES, FONT_STACK, LIGHT_PRIMARY_BUTTON, STATUS, THEME } from './theme/tokens';
+import { ACCENT, DARK_SURFACES, FONT_STACK, LIGHT_PRIMARY_BUTTON, STATUS, THEME, DARK_TABS } from './theme/tokens';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { setChartAnimation } from './utils/chartMotion';
 
@@ -28,6 +28,17 @@ const PageLoader: React.FC = () => (
 );
 
 const { Content } = Layout;
+
+/**
+ * Heading sizes by level (`page-outline-and-titles`): the page title is the h1 but keeps antd's h3 look,
+ * section and card titles (h2/h3) keep the h5 look they had. One rule for every Title of that level.
+ */
+const BASE_TOKENS = antdTheme.getDesignToken();
+const HEADING_SIZES = {
+  fontSizeHeading1: BASE_TOKENS.fontSizeHeading3, lineHeightHeading1: BASE_TOKENS.lineHeightHeading3,
+  fontSizeHeading2: BASE_TOKENS.fontSizeHeading5, lineHeightHeading2: BASE_TOKENS.lineHeightHeading5,
+  fontSizeHeading3: BASE_TOKENS.fontSizeHeading5, lineHeightHeading3: BASE_TOKENS.lineHeightHeading5,
+};
 
 const NotFound: React.FC = () => {
   const navigate = useNavigate();
@@ -128,6 +139,7 @@ const AppContent: React.FC = () => {
           colorTextDescription: colours.textDescription,
         },
         components: {
+          Typography: HEADING_SIZES,
           // #818cf8 reads well only on the dark background (about 2.8:1 on the light one, B203, B209,
           // B210); the light theme uses #4f46e5 for selected/hovered navigation text. Same pair as
           // index.css's --accent-text.
@@ -146,7 +158,11 @@ const AppContent: React.FC = () => {
             itemActiveColor:   colours.accentText,
             itemSelectedColor: colours.accentText,
             itemHoverColor:    colours.accentText,
+            // The nav divider is drawn in colorBorderSecondary (a global token, overridable per component).
+            ...(isDark ? { itemColor: DARK_TABS.itemColor, colorBorderSecondary: DARK_TABS.divider } : {}),
           },
+          // Row hover from the theme variable; index.css's zebra rule leaves the hovered row to it.
+          Table: { rowHoverBg: 'var(--row-hover)' },
           ...(isDark ? {
             Drawer: {
               colorBgElevated: DARK_SURFACES.bgContainer,

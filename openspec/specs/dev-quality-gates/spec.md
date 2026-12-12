@@ -55,11 +55,11 @@ The production build check SHALL type-check the end-to-end specs, their helpers 
 - **THEN** `npm run lint` ignores it
 
 ### Requirement: The dev server refuses a busy port
-The web dev server SHALL exit with an error when its port is already in use, rather than starting on a different port.
+The web dev server SHALL exit with an error when its port is already in use, rather than starting on a different port. The development command SHALL check both of its ports before starting either server and, when one is held, SHALL name the process holding it and start nothing.
 
 #### Scenario: Port 3000 taken
 - **WHEN** `npm run dev` starts while another process holds port 3000
-- **THEN** the web dev server reports the port as in use and does not start on another port
+- **THEN** it reports port 3000 as in use, names the process holding it, and starts neither server
 
 ### Requirement: Shared display helpers have unit tests
 The shared formatting, colour and grouping helpers used by the charts and tables SHALL have unit tests that run without a browser or server, and CI SHALL fail when any of them fails. These unit tests SHALL NOT be picked up by the end-to-end runner.
@@ -361,3 +361,76 @@ The project SHALL have a check that compares the source files in the repository 
 #### Scenario: Retired rows and wildcard rows
 - **WHEN** a tracker row's path is marked retired, or a row names a wildcard pattern that matches a source file
 - **THEN** the retired path is not reported as gone, and the matched file is not reported as untracked
+
+### Requirement: CI runs pinned action code and proposes updates
+Every action a CI workflow uses SHALL be referenced by a full commit SHA, with its release tag noted beside it. An automated update service SHALL propose npm and action updates weekly, grouping minor and patch updates.
+
+#### Scenario: Action referenced by a tag
+- **WHEN** a workflow step uses an action by a tag or branch name instead of a commit SHA
+- **THEN** the CI configuration check fails and names the step
+
+#### Scenario: Weekly updates are configured
+- **WHEN** the repository's update configuration is read
+- **THEN** it schedules weekly npm and GitHub Actions updates with minor and patch updates grouped
+
+### Requirement: CI runs are bounded
+Every CI job SHALL have a time limit. A newer push to the same pull request SHALL cancel that pull request's running CI run; runs for the main branch SHALL NOT be cancelled.
+
+#### Scenario: Job without a time limit
+- **WHEN** a CI job has no time limit
+- **THEN** the CI configuration check fails and names the job
+
+#### Scenario: Superseded pull-request run
+- **WHEN** a pull request receives a new push while its previous CI run is still going
+- **THEN** the previous run is cancelled, while a run for a push to main always finishes
+
+### Requirement: Local and CI use one Node version
+The Node version SHALL be pinned in one file that CI reads; the package SHALL require at least that version, and installing with an older Node SHALL fail.
+
+#### Scenario: CI Node version
+- **WHEN** a CI job sets up Node
+- **THEN** it takes the version from the pin file, not a version written in the workflow
+
+#### Scenario: Too old Node at install
+- **WHEN** a contributor runs `npm install` with a Node older than the pinned version
+- **THEN** the install fails and names the required version
+
+### Requirement: Compiler settings catch more mistakes
+The TypeScript projects SHALL target a current language level (the app and tests ES2022, the server ES2023), SHALL require an explicit marker on class members that override a base member, SHALL keep type-only imports distinct in the browser and test code, and SHALL make the server code check array and record reads for missing entries.
+
+#### Scenario: Override without its marker
+- **WHEN** a class component method that overrides a base method lacks the override marker
+- **THEN** the type-check fails
+
+#### Scenario: Unchecked read in server code
+- **WHEN** server code passes an array element on without handling a missing entry
+- **THEN** the server type-check fails
+
+#### Scenario: A setting is dropped
+- **WHEN** one of these compiler settings is removed from its project
+- **THEN** the configuration check fails and names the project and the setting
+
+### Requirement: The server build includes its files without a hand-kept list
+Every TypeScript file of the server, outside its tests and build output, SHALL be type-checked and built without being listed by name.
+
+#### Scenario: New server module
+- **WHEN** a developer adds a new TypeScript file to the server folder or its routes folder
+- **THEN** it is type-checked and built without editing the server's compiler configuration
+
+### Requirement: One command runs the static checks
+A single command SHALL run lint, every type-check and the spec and review-tracker checks in that order, stopping at the first failure, and SHALL NOT run test suites.
+
+#### Scenario: Lint error before a push
+- **WHEN** a developer runs the static-check command with a lint error in the tree
+- **THEN** it fails at the lint step and runs none of the later checks
+
+### Requirement: Stopping the dev command stops both servers
+The development command SHALL run the web and API servers as one unit: when the developer stops it (including by closing its terminal), when either server exits, or when the API server never starts listening, both servers and every process they started SHALL stop, leaving their ports free. A stop by the developer SHALL give the servers time to finish work in progress, such as queued catalogue writes, before forcing them.
+
+#### Scenario: Ctrl+C
+- **WHEN** the developer presses Ctrl+C in the terminal running the development command
+- **THEN** both servers and their child processes stop and ports 3000 and 5000 are free
+
+#### Scenario: One server fails to start
+- **WHEN** the API server exits during start-up
+- **THEN** the web server is stopped too and the command exits with a failure, the API's error still on screen

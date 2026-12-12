@@ -41,6 +41,16 @@ const TAB_KEYS = ['overview', 'people', 'ratings', 'runtime', 'boxoffice', 'expl
 /** A Stats tab, as `location.state.tab` and `?tab=` name it (Dashboard's stat cards link with it). */
 export type TabKey = typeof TAB_KEYS[number];
 
+/** Each tab: its name (label and the start of the browser tab title, `page-outline-and-titles`), emoji and body. */
+const TABS: Record<TabKey, { name: string; emoji: string; Body: React.FC<{ movies: Movie[] }> }> = {
+  overview:  { name: 'Overview',   emoji: '📊', Body: OverviewTab },
+  people:    { name: 'People',     emoji: '🎬', Body: PeopleTab },
+  ratings:   { name: 'Ratings',    emoji: '⭐', Body: RatingsTab },
+  runtime:   { name: 'Runtime',    emoji: '⏱', Body: RuntimeTab },
+  boxoffice: { name: 'Box Office', emoji: '💰', Body: BoxOfficeTab },
+  explore:   { name: 'Explore',    emoji: '🔭', Body: ExploreTab },
+};
+
 function isTabKey(value: unknown): value is TabKey {
   return typeof value === 'string' && (TAB_KEYS as readonly string[]).includes(value);
 }
@@ -144,18 +154,15 @@ const Stats: React.FC = () => {
 
   // Memoized on the scoped movies, so the page's own state (drawer, notice) doesn't re-render every
   // visited tab's charts.
-  const tabItems = useMemo(() => [
-    { key: 'overview',   label: <><span aria-hidden="true">📊 </span>Overview</>, children: <OverviewTab   movies={scopedMovies} /> },
-    { key: 'people',     label: <><span aria-hidden="true">🎬 </span>People</>, children: <PeopleTab     movies={scopedMovies} /> },
-    { key: 'ratings',    label: <><span aria-hidden="true">⭐ </span>Ratings</>, children: <RatingsTab    movies={scopedMovies} /> },
-    { key: 'runtime',    label: <><span aria-hidden="true">⏱ </span>Runtime</>, children: <RuntimeTab    movies={scopedMovies} /> },
-    { key: 'boxoffice',  label: <><span aria-hidden="true">💰 </span>Box Office</>, children: <BoxOfficeTab  movies={scopedMovies} /> },
-    { key: 'explore',    label: <><span aria-hidden="true">🔭 </span>Explore</>, children: <ExploreTab    movies={scopedMovies} /> },
-  ], [scopedMovies]);
+  const tabItems = useMemo(() => TAB_KEYS.map((key) => {
+    const { name, emoji, Body } = TABS[key];
+    return { key, label: <><span aria-hidden="true">{emoji} </span>{name}</>, children: <Body movies={scopedMovies} /> };
+  }), [scopedMovies]);
 
   return (
     <div style={{ padding: 24 }}>
-      <PageTitle emoji="📊" title="Statistics Dashboard" />
+      {/* The tab name leads the browser tab title only once the tabs show (not while loading or on an error). */}
+      <PageTitle emoji="📊" title="Statistics Dashboard" context={!loading && !error && movies.length > 0 ? TABS[activeTab].name : undefined} />
       <LoadingError loading={loading} error={error} onRetry={refetch}>
       <Text style={{ display: 'block', color: 'var(--text-secondary)', marginBottom: 24 }}>
         Deep-dive charts and breakdowns across ratings, people, runtime, box office, and more.

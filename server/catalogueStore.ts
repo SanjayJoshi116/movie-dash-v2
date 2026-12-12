@@ -117,8 +117,9 @@ export async function renameWithRetry({ rename, sleep }: Pick<FsHooks, 'rename' 
       return;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
-      if (!code || !RENAME_RETRY_CODES.has(code) || attempt >= RENAME_BACKOFF_MS.length) throw err;
-      await sleep(RENAME_BACKOFF_MS[attempt]);
+      const delay = RENAME_BACKOFF_MS[attempt]; // undefined once the retries are used up
+      if (!code || !RENAME_RETRY_CODES.has(code) || delay === undefined) throw err;
+      await sleep(delay);
     }
   }
 }

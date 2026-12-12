@@ -31,6 +31,10 @@ code {
   --filters-bg: linear-gradient(135deg, #1e293b 0%, #2d3748 100%);
   --filters-border: rgba(255, 255, 255, 0.1);
   --accent-text: #818cf8; /* selected navigation text; App.tsx's accentText is the same pair */
+  /* Every custom :focus-visible outline (theme-focus-and-overrides): 3:1+ on both page backgrounds,
+     checked by themeTokens.test.ts, which also fails on a fixed focus colour. Declared once: data-theme
+     sits on <html> (= :root), so it resolves to each theme's --accent-text. */
+  --focus-ring: var(--accent-text);
   --success-text: #34d399; /* STATUS.success */
   --revenue-text: #fb923c; /* MovieDrawer's revenue value */
   --nav-selected-bg: rgba(129, 140, 248, 0.12); /* Sidebar current link (was antd Menu's darkItemSelectedBg) */
@@ -72,13 +76,11 @@ code {
   --nav-selected-bar: none;
 }
 
-/* ── Table row hover accent ──────────────────────────────────────────────── */
-.ant-table-tbody .ant-table-row:hover > td {
-  background: var(--row-hover) !important;
-}
-
-.movie-row-odd > td {
-  background: var(--row-odd) !important;
+/* ── Table zebra rows ─────────────────────────────────────────────────────── */
+/* Hover comes from the Table token (rowHoverBg, App.tsx); this selector outranks antd's cell, sorted-
+   column and selected-row backgrounds without !important, and leaves the hovered row to the token. */
+.ant-table-wrapper .ant-table-tbody > tr.movie-row-odd:not(:hover) > td {
+  background: var(--row-odd);
 }
 
 /* Movie name in the table: a real <button> (keyboard target; its click bubbles to the row's onClick)
@@ -93,7 +95,7 @@ code {
 }
 
 .movie-name-button:focus-visible {
-  outline: 2px solid #818cf8;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -106,7 +108,7 @@ code {
 }
 
 .metric-value-button:focus-visible {
-  outline: 2px solid #818cf8;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -128,7 +130,7 @@ code {
 }
 
 .tag-drill-button:focus-visible {
-  outline: 2px solid #818cf8;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -155,31 +157,8 @@ code {
 
 .chip-remove-button:focus-visible {
   opacity: 1;
-  outline: 2px solid #818cf8;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
-}
-
-/* ── Ant Design Tabs on dark background ─────────────────────────────────── */
-[data-theme="dark"] .ant-tabs-nav::before {
-  border-bottom-color: rgba(255, 255, 255, 0.1) !important;
-}
-
-[data-theme="dark"] .ant-tabs-tab {
-  color: rgba(255, 255, 255, 0.55) !important;
-}
-
-[data-theme="dark"] .ant-tabs-tab:hover {
-  color: rgba(255, 255, 255, 0.85) !important;
-}
-
-/* ── Ant Design Menu active item accent ─────────────────────────────────── */
-.ant-menu-dark .ant-menu-item-selected {
-  background-color: rgba(129, 140, 248, 0.12) !important;
-  border-left: 3px solid #818cf8;
-}
-
-.ant-menu-dark .ant-menu-item:hover {
-  background-color: rgba(129, 140, 248, 0.07) !important;
 }
 
 /* ── Custom scrollbar ────────────────────────────────────────────────────── */
@@ -202,6 +181,8 @@ code {
 }
 
 /* ── Glassmorphism fallback ───────────────────────────────────────────────── */
+/* The one !important in this file (themeTokens.test.ts allows it only here): inline glass styles
+   would otherwise win over the opaque fallback. */
 @supports not (backdrop-filter: blur(1px)) {
   .glass-panel {
     background: var(--glass-bg) !important;
@@ -283,7 +264,7 @@ html[data-motion='reduce'] .ant-card.lift-on-hover:hover {
 }
 
 .side-nav-link:focus-visible {
-  outline: 2px solid var(--accent-text);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -328,7 +309,7 @@ html[data-motion='reduce'] .ant-card.lift-on-hover:hover {
 }
 
 .app-crash-button:focus-visible {
-  outline: 2px solid var(--accent-text);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -391,7 +372,7 @@ html[data-motion='reduce'] .ant-card.lift-on-hover:hover {
 }
 
 .recent-release-button:focus-visible {
-  outline: 2px solid #818cf8;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -421,7 +402,7 @@ html[data-motion='reduce'] .ant-card.lift-on-hover:hover {
 }
 
 .chart-data-scroll:focus-visible {
-  outline: 2px solid #818cf8;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

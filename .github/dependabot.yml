@@ -1,0 +1,32 @@
+# Weekly update proposals (ci-supply-chain). Minor and patch updates come grouped; majors one by one.
+# An esbuild move also needs package.json's allowScripts entry bumped by hand: tests/unit/allowScripts.test.ts
+# fails the update's PR until it is.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      build-tools:
+        patterns:
+          - vite
+          - esbuild
+          - tsx
+          - "@vitejs/*"
+          - "rolldown*"
+        update-types:
+          - minor
+          - patch
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"

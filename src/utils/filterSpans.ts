@@ -102,6 +102,23 @@ const identity = (v: number) => v;
 /** A value's position on `track` (the value itself on a linear track). */
 export const toPosition = (track: SliderTrack, value: number): number => (track.toSlider ?? identity)(value);
 
+const sameRange = (a: Range, b: Range) => a[0] === b[0] && a[1] === b[1];
+
+/**
+ * A committed value arrived (B317). `inFlight` holds the slider's own commits not seen back yet, oldest
+ * first: where the committed value comes back asynchronously (Stats commits through the address),
+ * a keyboard step can commit again before the previous step lands. If the value is one of them it is
+ * that commit landing: earlier ones are dropped, and the draft resyncs only when no newer commit is
+ * still on its way (resyncing to the older value would make the next step start from it). Any other
+ * value came from outside (a chip, Reset, a drill-down): forget the pending commits and resync.
+ */
+export function settleCommit(inFlight: readonly Range[], value: Range): { inFlight: Range[]; resync: boolean } {
+  const at = inFlight.findIndex((r) => sameRange(r, value));
+  if (at < 0) return { inFlight: [], resync: true };
+  const rest = inFlight.slice(at + 1);
+  return { inFlight: rest, resync: rest.length === 0 };
+}
+
 /**
  * The range a slider commit stands for (`RangeSlider`'s `onCommit`). rc-slider reports positions
  * aligned to `step`, so an end whose new position equals its committed bound's aligned position is

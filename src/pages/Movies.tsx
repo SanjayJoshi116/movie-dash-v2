@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Button, Segmented, Input, Badge, Typography, Grid, Tooltip, Popconfirm, Alert } from 'antd';
-import { useLocation, useNavigate } from 'react-router';
+import { NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { BarChartOutlined, DownloadOutlined, SearchOutlined, FilterOutlined, PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined } from '@ant-design/icons';
 import { useMovies } from '../hooks/useMovies';
 import { useDebounce } from '../hooks/useDebounce';
@@ -22,6 +22,7 @@ import { computeFilterSpans, clampFiltersToSpans } from '../utils/filterSpans';
 import { DEFAULT_FILTERS, type FilterState, type Movie } from '../types/movie';
 import type { BulkDeleteResponse, RefreshResponse, RefreshStatus } from '../types/api';
 import PageTitle from '../components/PageTitle';
+import { movieNumbers } from '../utils/movieNumbers';
 import { useTheme } from '../contexts/ThemeContext';
 import { THEME } from '../theme/tokens';
 import { PREF_KEYS, readPref, writePref } from '../utils/preferences';
@@ -132,11 +133,19 @@ const Movies: React.FC = () => {
   // an earlier row) opens from here instead: no `movie=`, so Back doesn't close it.
   const [localMovie, setLocalMovie] = useState<Movie | null>(null);
   const openMovie = addressMovie ?? localMovie;
+  // The open movie leads the browser tab title: "Heat (1995) · Movies · MovieDash" (`page-outline-and-titles`).
+  const openMovieYear = openMovie ? movieNumbers(openMovie).year : null;
+  const titleContext = openMovie ? (openMovieYear === null ? openMovie.Name : `${openMovie.Name} (${openMovieYear})`) : undefined;
   const filtersSearch = moviesSearch(filters, searchTerm, sort, movieId);
+  const navigationType = useNavigationType();
   const [prevAddress, setPrevAddress] = useState(location.search);
   if (location.search !== prevAddress) {
     setPrevAddress(location.search);
-    const fromAddress = canonicalSearch(location.search) !== filtersSearch ? filtersFromAddress(location.search, DEFAULT_FILTERS) : null;
+    // Only a PUSH or POP (a drill-down, a link, Back/Forward) brings filters from outside. A REPLACE is
+    // this page's own address sync — possibly a late one, written for a search the box has since moved
+    // on from (B316), which must not be re-applied — or a same-URL link, which changes nothing.
+    const external = navigationType !== NavigationType.Replace && canonicalSearch(location.search) !== filtersSearch;
+    const fromAddress = external ? filtersFromAddress(location.search, DEFAULT_FILTERS) : null;
     if (fromAddress) {
       // New filters from the address (a drill-down from the drawer's tags, Back/Forward): a drawer
       // opened from local state belonged to the old list, so it closes (B284).
@@ -144,7 +153,7 @@ const Movies: React.FC = () => {
       setAddressSearch(fromAddress.search);
       setFilters(movies.length > 0 ? clampFiltersToSpans(fromAddress, computeFilterSpans(movies)) : fromAddress);
     }
-    if ((fromAddress || hasSortParam(location.search)) && canonicalSearch(location.search) !== filtersSearch) {
+    if (external && (fromAddress || hasSortParam(location.search))) {
       setSort(sortFromSearch(location.search));
     }
   }
@@ -285,7 +294,7 @@ const Movies: React.FC = () => {
 
   return (
     <div style={{ padding: 24 }}>
-      <PageTitle emoji="🎬" title="Movies" />
+      <PageTitle emoji="🎬" title="Movies" context={titleContext} />
       <LoadingError loading={loading} error={error} onRetry={refetch}>
       <Text style={{ display: 'block', color: 'var(--text-secondary)', marginBottom: 24 }}>
         Browse, search, and filter your full movie catalogue in table or grid view.

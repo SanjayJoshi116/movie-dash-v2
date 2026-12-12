@@ -107,14 +107,14 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | HTTP | Axios |
 | Backend | Express 5 (TypeScript, tsx) |
 | Data | CSV file via csv-parser |
-| Testing | Playwright (290 E2E tests, 32 accessibility scans, 1 WebKit phone smoke test, 4 production-build smoke tests), Node `node:test` via tsx (258 server API tests, 364 frontend unit tests) |
+| Testing | Playwright (298 E2E tests, 32 accessibility scans, 1 WebKit phone smoke test, 4 production-build smoke tests), Node `node:test` via tsx (258 server API tests, 409 frontend unit tests) |
 | Linting | ESLint (typescript-eslint, react-hooks, unused-imports) |
 
 ---
 
 ## Getting Started
 
-Requires **Node.js 22.22+** (raised from 20+ — `react-router@8` requires it).
+Requires **Node.js 24.20+** (`.nvmrc` pins 24.20.0, which CI uses too; `.npmrc` sets `engine-strict`, so `npm install` refuses an older Node).
 
 ### 1. Install dependencies
 
@@ -225,7 +225,8 @@ To open the app from a phone or another device on the same network (e.g. to chec
 ### Development
 | Script | Description |
 |---|---|
-| `npm run dev` | Start Vite dev server + Express backend concurrently |
+| `npm run dev` | Start the Vite dev server and the Express backend together (`scripts/dev.ts`): if port 3000 or 5000 is taken it names the process holding it and starts nothing; Ctrl+C, or either server exiting, stops both and everything they started |
+| `npm run verify` | The static checks CI runs before its tests: lint, both type-checks, the spec-scenario check and the review-tracker report (no test suites); stops at the first failure |
 | `npm run dev:lan` | Same as `dev`, but the web app — and, through Vite's `/api` proxy, the API — is reachable from other devices on your network (`vite --host`); trusted networks only |
 | `npm run preview` | Preview the production build locally |
 
@@ -448,7 +449,7 @@ npm run test:server
 npm run test:unit
 ```
 
-388 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`), the stat value colours (`statAccents.test.ts`: every accent and its light-theme shade at 4.5:1 or more, plain and on the hero tint), the Dashboard figures (`dashboardData.test.ts`: unknown values, Most Voted, future dates, the trend end, Last Added and the random pick) the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check), the Movies predicate (`filterMovies.test.ts`: every filter, Any/All, option counts, and each rating/vote/runtime bucket equal to its drill-down's list), multi-word and quoted search (`search.test.ts`) the log-scale revenue slider (`filterSpans.test.ts`), the drawer's sections and allow-listed links (`movieDetails.test.ts`), the shared sort with unknowns last and its address form (`movieSorts.test.ts`) the pasted TMDB/IMDb link parser (`tmdbLink.test.ts`), the Stats drill-down merge with its scope (`drilldownScope.test.ts`), the Top 10 rankings (`topNMetrics.test.ts`), the Decade × Genre figures (`heatmap.test.ts`), the Overview figures (`overviewFigures.test.ts`), the chart data tables and their CSV (`chartTable.test.ts`), the chart palette measured for colour-blind readers (`chartTheme.test.ts`: neighbouring colours, "Other" grey, contrast), category names like `constructor` or `__proto__` counted like any other (`statsHelpers.test.ts`) the spec scenario check (`specTests.test.ts`), and generated filter combinations (`filterPipeline.test.ts`: seeded random filters and movies checked across the address encoding, the chips, the range filters and the Stats drill-down merge; a failure prints its seed, `MOVIE_DASH_SEED=<n>` replays it). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
+409 tests (Node's built-in `node:test`, run via `tsx --test`, no browser or server) for the shared display helpers in `src/utils` and the chart wrappers' `formatNumber`: revenue labels at unit boundaries (`$1.0M`, not `$1000K`), `withAlpha` colour parsing (`#RGB`/`#RRGGBB`, anything else throws), `DD-MM-YYYY` date formatting (input trimmed, other shapes passed through, missing or blank values give an empty string), language-name lookup (including inherited keys like `constructor`), multi-valued grouping, top-7-plus-Other, the half-open chart buckets used by drill-downs, the range-slider helpers (rc-slider step alignment, readable revenue step, runtime 0 left out of the slider span), `parseVote` (vote 0 = unrated), accent-folded search, saved-filter validation, the shared ranking/average helpers, chart ink colours, CSV formula escaping, and the install-script allowlist matching the locked esbuild version, distinct colours for 7 + Other categories, and the CSV export's columns (every row's keys, not just the first row's; header names guarded). Poster size selection (`posterSrc`: the smallest TMDB width that fits, a 2x variant, non-TMDB URLs left alone) is covered too, and so are the shell theme colours (`themeTokens.test.ts`: the copies in `index.css`/`index.html` match `src/theme/tokens.ts`, and shell text keeps 4.5:1), the theme rule (`themeInit.test.ts`: `public/theme-init.js` run in `node:vm` agrees with `resolveTheme` for every saved value × OS setting), filters ↔ address encoding (`filterUrl.test.ts`), the catalogue number rules (`movieNumbers.test.ts`), the stat value colours (`statAccents.test.ts`: every accent and its light-theme shade at 4.5:1 or more, plain and on the hero tint), the Dashboard figures (`dashboardData.test.ts`: unknown values, Most Voted, future dates, the trend end, Last Added and the random pick) the catalogue load decisions (`moviesLoad.test.ts`: error kinds, retry delays, tab-return re-check), the Movies predicate (`filterMovies.test.ts`: every filter, Any/All, option counts, and each rating/vote/runtime bucket equal to its drill-down's list), multi-word and quoted search (`search.test.ts`) the log-scale revenue slider (`filterSpans.test.ts`), the drawer's sections and allow-listed links (`movieDetails.test.ts`), the shared sort with unknowns last and its address form (`movieSorts.test.ts`) the pasted TMDB/IMDb link parser (`tmdbLink.test.ts`), the Stats drill-down merge with its scope (`drilldownScope.test.ts`), the Top 10 rankings (`topNMetrics.test.ts`), the Decade × Genre figures (`heatmap.test.ts`), the Overview figures (`overviewFigures.test.ts`), the chart data tables and their CSV (`chartTable.test.ts`), the chart palette measured for colour-blind readers (`chartTheme.test.ts`: neighbouring colours, "Other" grey, contrast), category names like `constructor` or `__proto__` counted like any other (`statsHelpers.test.ts`) the spec scenario check (`specTests.test.ts`), the CI workflow's pins and limits (`ciConfig.test.ts`), the compiler settings (`tsconfigSettings.test.ts`), the dev runner's decisions (`devRunner.test.ts`), and generated filter combinations (`filterPipeline.test.ts`: seeded random filters and movies checked across the address encoding, the chips, the range filters and the Stats drill-down merge; a failure prints its seed, `MOVIE_DASH_SEED=<n>` replays it). Playwright ignores `tests/unit/`. Runs in CI after the server tests.
 
 ## API
 
@@ -503,7 +504,7 @@ Responses are gzip-compressed; `/api/movies` is sent with `Cache-Control: no-cac
 
 Production is a single Node process: the Express server serves the built app from `dist/` **and** the `/api` routes on one port, so the frontend's relative `/api` calls just work — no separate static host, no CORS setup.
 
-Requires **Node.js 22.22+** (`engines` in `package.json`).
+Requires **Node.js 24.20+** (`engines` in `package.json`, `.nvmrc`).
 
 ```bash
 npm ci
@@ -547,7 +548,7 @@ Ideas under consideration, not commitments:
 
 1. Fork the repo and create a branch off `main`.
 2. Make your changes, keeping with the existing code style (`npm run lint`).
-3. Run `npm run lint`, `npm run test:server`, `npm run test:unit` and `npm run test:e2e` before opening a PR.
+3. Run `npm run verify` (lint, type-checks, spec and tracker checks), then `npm run test:server`, `npm run test:unit` and `npm run test:e2e`, before opening a PR.
 4. Open a PR describing the change and why.
 
 ---

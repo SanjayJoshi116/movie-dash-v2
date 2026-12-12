@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Slider } from 'antd';
 import type { SliderRangeProps } from 'antd/es/slider';
-import { boundAt, keepUntouchedBounds, toPosition, type SliderRange as Range, type SliderScale, type SliderTrack } from '../utils/filterSpans';
+import { boundAt, keepUntouchedBounds, settleCommit, toPosition, type SliderRange as Range, type SliderScale, type SliderTrack } from '../utils/filterSpans';
 
 interface RangeSliderProps extends Omit<SliderRangeProps, 'range' | 'value' | 'defaultValue' | 'onChange' | 'onChangeComplete' | 'ariaLabelForHandle' | 'ariaValueTextFormatterForHandle'> {
   /** What the range filters (e.g. "Release year"); names the handles "<label> minimum"/"<label> maximum". */
@@ -38,14 +38,23 @@ const RangeSlider: React.FC<RangeSliderProps> = ({ label, value, onCommit, forma
   const toDraft = (v: Range): Range => [toPosition(track, v[0]), toPosition(track, v[1])];
   const valueAt = (p: number) => boundAt(value, p, track);
   const [draft, setDraft] = useState<Range>(() => toDraft(value));
-  // Committed value changed from outside (chip removed, "Clear all", drill-down), or the scale did
-  // (the data's span moved, so the same values sit at other positions) — resync the draft.
-  // Render-phase prev-value pattern, not an effect (see App.tsx / CLAUDE.md).
+  // This slider's commits not seen back in `value` yet (B317: Stats commits through the address).
+  const [inFlight, setInFlight] = useState<Range[]>([]);
+  // Committed value changed — from outside (chip removed, "Clear all", drill-down) or an own commit
+  // landing (`settleCommit` decides) — or the scale did (the data's span moved, so the same values sit
+  // at other positions): resync the draft. Render-phase prev-value pattern, not an effect (see App.tsx / CLAUDE.md).
   const [prev, setPrev] = useState({ value, scale });
   if (value[0] !== prev.value[0] || value[1] !== prev.value[1] || scale !== prev.scale) {
     setPrev({ value, scale });
-    setDraft(toDraft(value));
+    const settled = scale !== prev.scale ? { inFlight: [], resync: true } : settleCommit(inFlight, value);
+    setInFlight(settled.inFlight);
+    if (settled.resync) setDraft(toDraft(value));
   }
+  const commit = (positions: Range) => {
+    const next = keepUntouchedBounds(value, positions, track);
+    if (next[0] !== value[0] || next[1] !== value[1]) setInFlight((list) => [...list, next]);
+    onCommit(next);
+  };
 
   return (
     <Slider
@@ -61,7 +70,7 @@ const RangeSlider: React.FC<RangeSliderProps> = ({ label, value, onCommit, forma
       ariaLabelForHandle={[`${label} minimum`, `${label} maximum`]}
       value={draft}
       onChange={(v) => setDraft(v as Range)}
-      onChangeComplete={(v) => onCommit(keepUntouchedBounds(value, v as Range, track))}
+      onChangeComplete={(v) => commit(v as Range)}
     />
   );
 };

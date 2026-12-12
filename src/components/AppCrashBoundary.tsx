@@ -13,18 +13,18 @@ interface State {
  * Page crashes are handled by App's route ErrorBoundary, which can retry in place.
  */
 class AppCrashBoundary extends React.Component<{ children: React.ReactNode }, State> {
-  state: State = { message: null };
+  override state: State = { message: null };
 
   static getDerivedStateFromError(error: unknown): State {
     return { message: error instanceof Error ? error.message : 'An unexpected error occurred.' };
   }
 
-  componentDidCatch(error: unknown, info: React.ErrorInfo) {
+  override componentDidCatch(error: unknown, info: React.ErrorInfo) {
     console.error('App crashed:', error, info.componentStack);
     setDocumentTitle('Something went wrong');
   }
 
-  render() {
+  override render() {
     if (this.state.message === null) return this.props.children;
     return (
       <div className="app-crash" role="alert">

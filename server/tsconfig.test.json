@@ -3,7 +3,9 @@
   // Never emits; build:server keeps using tsconfig.json. The server files the tests import are checked with them.
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "noEmit": true
+    "noEmit": true,
+    // The server code checks unchecked index reads; its tests don't (80 reads, typescript-tighten).
+    "noUncheckedIndexedAccess": false
   },
   "include": ["./__tests__/*.ts"]
 }

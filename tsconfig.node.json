@@ -11,6 +11,8 @@
     "isolatedModules": true,
     "noEmit": true,
     "strict": true,
+    "noImplicitOverride": true,
+    "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "types": ["node"]
   },

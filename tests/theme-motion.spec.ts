@@ -47,6 +47,16 @@ test.describe('Theme', () => {
     await expect(active).toHaveCSS('color', 'rgb(79, 70, 229)'); // #4f46e5, after the colour transition
   });
 
+  // spec: design-system | Hovered tab on the dark theme
+  test('an inactive Stats tab is muted on the dark theme and turns the accent on hover', async ({ page }) => {
+    await page.goto('/stats');
+    await waitForStats(page);
+    const inactive = page.getByRole('tab', { name: /People/ });
+    await expect(inactive).toHaveCSS('color', 'rgba(255, 255, 255, 0.55)'); // DARK_TABS.itemColor
+    await inactive.hover();
+    await expect(inactive).toHaveCSS('color', 'rgb(129, 140, 248)'); // accentText, as on the light theme
+  });
+
   test('link buttons use the darker accent on the light theme (B265)', async ({ page }) => {
     await page.goto('/');
     const link = page.getByRole('button', { name: /Full analytics$/ });

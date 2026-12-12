@@ -127,7 +127,8 @@ const CtaCard: React.FC<{ title: string; text: string; buttonText: string; icon:
 }) => (
   <div style={{ ...getCardStyle(), padding: SPACING.xxl, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.lg, flexWrap: 'wrap', height: '100%' }}>
     <div>
-      <Title level={5} style={{ color: 'var(--text-primary)', margin: 0 }}>{title}</Title>
+      {/* h3 inside its section's h2. */}
+      <Title level={3} style={{ color: 'var(--text-primary)', margin: 0 }}>{title}</Title>
       <Text style={{ color: 'var(--text-secondary)' }}>{text}</Text>
     </div>
     <Button type={primary ? 'primary' : 'default'} icon={icon} onClick={onClick}>

@@ -351,7 +351,7 @@ test.describe('Dashboard', () => {
   test('sections render in order: Overview, Highlights, Trends & Breakdown, Explore More', async ({ page }) => {
     await mockMovies(page, Array.from({ length: 6 }, (_, i) => makeMovie(i + 1)));
     await page.goto('/');
-    const headings = page.getByRole('heading', { level: 4 });
+    const headings = page.getByRole('heading', { level: 2 });
     await expect(headings.first()).toBeVisible();
     expect(await headings.allInnerTexts()).toEqual(['Overview', 'Highlights', 'Trends & Breakdown', 'Explore More']);
   });
@@ -445,8 +445,8 @@ test.describe('Dashboard', () => {
     const rows = Array.from({ length: 6 }, (_, i) => makeMovie(i + 1));
     await mockMovies(page, rows);
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 4, name: 'Highlights' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 4, name: 'Overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Highlights' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Overview' })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Total Box Office\s*\$.+, view details$/ })).toBeVisible();
 
     const list = page.getByText('Recent Releases', { exact: true }).locator('xpath=..').getByRole('list');

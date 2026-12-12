@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alignToStep, boundAt, clampRange, computeFilterSpans, keepUntouchedBounds, niceStep, logScale, roundSignificant, LOG_FLOOR, LOG_STEPS, type SliderTrack } from '../../src/utils/filterSpans';
+import { alignToStep, boundAt, clampRange, computeFilterSpans, keepUntouchedBounds, niceStep, settleCommit, logScale, roundSignificant, LOG_FLOOR, LOG_STEPS, type SliderTrack } from '../../src/utils/filterSpans';
 import type { Movie } from '../../src/types/movie';
 
 test('alignToStep: matches rc-slider alignment (B117)', () => {
@@ -146,4 +146,15 @@ test('boundAt: a handle on a committed bound reads that exact bound, elsewhere t
   const lowPos = alignToStep(scale.toSlider(exactLow), scale.min, scale.max, scale.step);
   assert.equal(boundAt([exactLow, 2_800_000_000], lowPos, scale), exactLow);
   assert.equal(boundAt([exactLow, 2_800_000_000], 50, scale), scale.fromSlider(50));
+});
+
+test('settleCommit: an own commit landing late never pulls the draft back while a newer one is pending (B317)', () => {
+  // Three keyboard steps committed before the first address update lands.
+  let state = { inFlight: [[1951, 1960], [1952, 1960], [1953, 1960]] as [number, number][], resync: false };
+  state = settleCommit(state.inFlight, [1951, 1960]);
+  assert.deepEqual(state, { inFlight: [[1952, 1960], [1953, 1960]], resync: false }, 'older step landed: keep the draft');
+  state = settleCommit(state.inFlight, [1953, 1960]);
+  assert.deepEqual(state, { inFlight: [], resync: true }, 'the newest landed (a skipped one dropped): resync');
+  assert.deepEqual(settleCommit([[1951, 1960]], [1955, 1958]), { inFlight: [], resync: true }, 'an outside change resyncs and forgets pending commits');
+  assert.deepEqual(settleCommit([], [1950, 1960]), { inFlight: [], resync: true }, 'nothing pending: plain resync');
 });
