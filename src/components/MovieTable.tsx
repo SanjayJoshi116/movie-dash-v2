@@ -8,6 +8,7 @@ import { MOVIE_SORTS, isSortField, type SortField, type SortState } from '../uti
 import { PREF_KEYS } from '../utils/preferences';
 import { usePageSizePref } from '../hooks/usePageSizePref';
 import { handleNameLinkClick } from '../utils/nameLink';
+import { rowKey, selectionAfterChange, selectionKeys } from '../utils/rowKeys';
 
 interface MovieTableProps {
   movies: Movie[];
@@ -113,6 +114,7 @@ const PAGE_SIZE_OPTIONS = ['5', '10', '20', '50'] as const;
 
 const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey, selectedIds, onSelectionChange, sort, onSortChange, movieHref }) => {
   const screens = Grid.useBreakpoint();
+  const tickedKeys = useMemo(() => selectionKeys(selectedIds ?? [], movies), [selectedIds, movies]);
   // Pagination is controlled (not Ant-internal) so it survives a catalogue refresh and can reset on a
   // filter change. The sort is the page's (shared with the grid); antd only draws the arrows.
   const [page, setPage] = useState(1);
@@ -167,10 +169,13 @@ const MovieTable: React.FC<MovieTableProps> = ({ movies, onRowClick, filtersKey,
           setPage(pagination.current ?? 1);
           setPageSize(pagination.pageSize ?? pageSize);
         }}
-        rowKey="Movie ID"
+        // Unique even when the catalogue repeats an id (B310).
+        rowKey={rowKey}
         rowSelection={onSelectionChange && {
-          selectedRowKeys: selectedIds as React.Key[] | undefined,
-          onChange: (keys) => onSelectionChange(keys.map(String)),
+          // Rows repeating an id tick and untick together: the selection holds ids, and bulk actions act
+          // on every row with the id, so the table shows exactly what they will change.
+          selectedRowKeys: tickedKeys,
+          onChange: (keys) => onSelectionChange(selectionAfterChange(selectedIds ?? [], movies, keys.map(String))),
           // Named per movie: antd's default is the same "Select" on every row. antd stops the
           // checkbox click from reaching the row, so ticking doesn't open the drawer.
           getCheckboxProps: (record) => ({ 'aria-label': `Select ${record.Name}` }),

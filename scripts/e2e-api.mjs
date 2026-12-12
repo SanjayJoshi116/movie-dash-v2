@@ -46,7 +46,12 @@ const cleanup = () => {
   }
 };
 
-const child = spawn(process.execPath, ['--import', 'tsx', path.join('server', 'server.ts')], {
+// --production: the same process also serves the built app from dist/ (when dist/index.html exists),
+// with its CSP and static hosting, for the chromium-prod smoke project (e2e-production-smoke). One
+// process means one catalogue copy and one teardown; production mode changes only static hosting
+// and NODE_ENV, and no route reads NODE_ENV, so the /api the dev-server tests reach through Vite's
+// proxy behaves the same. Without a build the server logs a warning and serves the API only.
+const child = spawn(process.execPath, ['--import', 'tsx', path.join('server', 'server.ts'), '--production'], {
   stdio: 'inherit',
   env: {
     ...process.env,

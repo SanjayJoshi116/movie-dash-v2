@@ -239,3 +239,110 @@ on Linux, for every push and pull request to the main branch, so behaviour that 
 #### Scenario: End-to-end stays on Linux
 - **WHEN** CI runs
 - **THEN** the Windows job runs no build, lint or end-to-end tests, only the two suites
+
+### Requirement: Spec scenarios name the tests that prove them
+Every scenario in the current specifications and in open changes' delta specifications SHALL either
+be named by at least one automated test, or appear in a recorded list of older untested scenarios.
+That list SHALL only shrink: an automated check SHALL fail when a scenario is neither tested nor
+listed, when a listed scenario is now tested or no longer exists, and when a test names a scenario
+that doesn't exist or matches more than one.
+
+#### Scenario: A new scenario without a test
+- **WHEN** a change adds a scenario to a delta spec and no test names it
+- **THEN** the check fails and names the scenario
+
+#### Scenario: A listed scenario gets a test
+- **WHEN** a test is tagged with a scenario that is still on the untested list
+- **THEN** the check fails until that line is removed from the list
+
+#### Scenario: A renamed scenario
+- **WHEN** a change renames a scenario that a test names
+- **THEN** the check fails on the test's tag until it uses the new name
+
+#### Scenario: Which tests to run
+- **WHEN** a developer asks the check for its map
+- **THEN** it lists each tagged scenario with the test files that name it
+
+### Requirement: End-to-end tests fail on unexpected browser errors
+Every end-to-end test SHALL fail when a page it opened reports an uncaught error or logs a console
+error that the test did not declare as expected, and the failure SHALL show the messages. Messages
+reporting that a resource failed to load SHALL NOT count, since mocked error responses produce them
+on purpose. A test SHALL be able to declare an expected error by pattern, and a shared list of
+accepted messages SHALL give each entry a reason and SHALL fail the run when an entry matched nothing
+although the tests it applies to ran.
+
+#### Scenario: A warning nobody asserted on
+- **WHEN** a page logs a console error during a test that doesn't expect one (for example a deprecated component property warning)
+- **THEN** the test fails and its report shows the logged message
+
+#### Scenario: A mocked server error
+- **WHEN** a test mocks a 500 response and the browser logs that the resource failed to load
+- **THEN** that message doesn't fail the test
+
+#### Scenario: An error the test provokes
+- **WHEN** a test crashes a page on purpose and declares the expected error message
+- **THEN** the test passes as long as only the declared errors were logged
+
+#### Scenario: A stale accepted message
+- **WHEN** an entry in the shared accepted-message list matched no message although the tests it applies to ran
+- **THEN** the run fails, naming the entry
+
+### Requirement: Flaky end-to-end tests are reported in CI
+A CI end-to-end run SHALL list every test that failed and then passed on retry, by file and title,
+in the run's summary, so a flaky test is visible even though the run passes.
+
+#### Scenario: A test passes on retry
+- **WHEN** a test fails on its first attempt in CI and passes on the retry
+- **THEN** the run passes and its summary lists that test as flaky
+
+#### Scenario: No flaky tests
+- **WHEN** every test passes on its first attempt
+- **THEN** the summary states that no test was flaky
+
+### Requirement: The built app is smoke-tested in a browser under its production headers
+The end-to-end run SHALL include a small set of browser tests against the production build served
+by the application's own server, with its Content-Security-Policy and static hosting, on the same
+throwaway catalogue as the other end-to-end tests. These tests SHALL fail on any Content-Security-
+Policy violation the page reports. They SHALL run on every CI run; locally, when no build exists,
+they SHALL be skipped with a message saying how to build.
+
+#### Scenario: Reloading a deep address
+- **WHEN** the built app is open at a Stats tab or a filtered Movies address and the page is reloaded
+- **THEN** the app loads again at that address, with the same tab or filters
+
+#### Scenario: A movie opened from its address
+- **WHEN** the built app is opened at a Movies address that names a movie
+- **THEN** that movie's details drawer is shown
+
+#### Scenario: Lazy parts of the built app
+- **WHEN** the user opens a Stats tab, a movie's details and the Add Movie dialog in the built app
+- **THEN** each loads and no policy violation is reported
+
+#### Scenario: A blocked resource
+- **WHEN** a change makes the built app load something its Content-Security-Policy doesn't allow
+- **THEN** the production smoke test fails, naming the violated directive and the blocked address
+
+#### Scenario: No build locally
+- **WHEN** the end-to-end run starts locally without a production build
+- **THEN** the production smoke tests are skipped with a message to run the build first, and the other tests run as usual
+
+### Requirement: The filter pipeline is tested on generated filter combinations
+The unit test suite SHALL check the Movies and Stats filter rules against each other on generated
+combinations of filters and movies, not only hand-picked ones: a filter state written to the address
+SHALL read back as the same state apart from the documented normalisations; the active-filter chips
+SHALL correspond one to one with the active parts of the state; a range covering all known values
+SHALL leave out only movies whose value is unknown; and a drill-down merged into a scope SHALL never
+match a movie outside the scope. The generated cases SHALL be the same on every run, and a failure
+SHALL report the seed and the filter state so the case can be replayed.
+
+#### Scenario: A filter state that doesn't survive the address
+- **WHEN** a change to the address encoding makes some generated filter state read back differently
+- **THEN** the unit run fails and prints the seed and that filter state
+
+#### Scenario: A drill-down that widens the scope
+- **WHEN** a change to the drill-down merge lets the merged filters match a movie the scope excludes
+- **THEN** the unit run fails and prints the seed, the scope and the drill-down
+
+#### Scenario: Replaying a failure
+- **WHEN** the filter properties run with a reported seed
+- **THEN** the same filter state and movies are generated and the same check fails

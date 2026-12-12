@@ -5,43 +5,14 @@
 import { NEW_FILE_COLUMNS } from '../catalogueStore';
 import { FORMULA_PREFIXES } from '../../src/utils/csvEscape';
 import { csvLine, type CsvFileSpec } from './helpers';
-
-export type Rand = () => number;
-
-/** mulberry32: a tiny 32-bit PRNG, uniform in [0, 1). Good enough for test inputs. */
-export function mulberry32(seed: number): Rand {
-  let a = seed | 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** How many seeds a property runs by default (tuned so roundtrip.test.ts stays under ~5 s). */
-export const DEFAULT_SEED_COUNT = 50;
-
-/** `1..count`, or only `MOVIE_DASH_SEED` when it is set (a whole number; anything else throws). */
-export function seeds(count = DEFAULT_SEED_COUNT, env: NodeJS.ProcessEnv = process.env): number[] {
-  const raw = env.MOVIE_DASH_SEED?.trim();
-  if (raw) {
-    if (!/^\d+$/.test(raw)) throw new Error(`MOVIE_DASH_SEED must be a whole number, got ${JSON.stringify(raw)}`);
-    return [Number(raw)];
-  }
-  return Array.from({ length: count }, (_, i) => i + 1);
-}
-
-/** A failure's seed, with how to replay it. */
-export const seedLabel = (seed: number): string => `seed ${seed} (replay: MOVIE_DASH_SEED=${seed})`;
+// The PRNG lives in tests/seeded.ts (shared with the filter-pipeline unit test); re-exported so callers keep importing it from here.
+import { int, pick, seedLabel, type Rand } from '../../tests/seeded';
+export { type Rand, mulberry32, DEFAULT_SEED_COUNT, seeds, seedLabel, int, pick } from '../../tests/seeded';
 
 /** How a failing case names itself, so it can be replayed and pasted into a fixed regression test. */
 export function caseLabel(seed: number, column: string, value: string): string {
   return `${seedLabel(seed)}, column ${JSON.stringify(column)}, value ${JSON.stringify(value)}`;
 }
-
-export const int = (rand: Rand, min: number, max: number): number => min + Math.floor(rand() * (max - min + 1));
-export const pick = <T>(rand: Rand, items: readonly T[]): T => items[Math.floor(rand() * items.length)];
 
 // Every special character is built from its code point, never typed as an escape (CLAUDE.md
 // "Known gotchas": editing tools turn the BOM escape into a literal invisible character).

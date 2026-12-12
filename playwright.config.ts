@@ -8,6 +8,7 @@ const API_PORT = 5100;
 const WEB_PORT = 3100;
 const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
 const MOBILE_SMOKE = /smoke\.mobile\.spec\.ts$/;
+const PROD_SMOKE = /prod\.smoke\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './tests',
@@ -25,7 +26,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   // No retries locally so flakiness surfaces; CI keeps one and traces that retry.
   retries: process.env.CI ? 1 : 0,
-  reporter: [['html', { open: 'never' }], ['list']],
+  // flakyReporter lists tests that passed only on retry (log + CI job summary); it never fails the run.
+  reporter: [['html', { open: 'never' }], ['list'], ['./tests/flakyReporter.ts']],
   use: {
     baseURL: WEB_ORIGIN,
     // With no local retries, 'on-first-retry' would never record a local trace.
@@ -37,7 +39,14 @@ export default defineConfig({
   },
   projects: [
     // The full suite runs on Chromium; the phone smoke spec runs on WebKit only.
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: MOBILE_SMOKE },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: [MOBILE_SMOKE, PROD_SMOKE] },
+    // The built app (dist/) as the e2e API serves it in production mode, with its CSP and static
+    // hosting (e2e-production-smoke). 127.0.0.1, not localhost: the API binds IPv4 loopback only.
+    {
+      name: 'chromium-prod',
+      use: { ...devices['Desktop Chrome'], baseURL: `http://127.0.0.1:${API_PORT}` },
+      testMatch: PROD_SMOKE,
+    },
     // Headed on Linux CI (under xvfb-run, see ci.yml): headless WebKit on Linux (the WPE backend)
     // can stop firing requestAnimationFrame, so every action hangs in Playwright's "stable" check
     // (B250, microsoft/playwright#33057). Headed Linux WebKit uses the GTK backend instead.

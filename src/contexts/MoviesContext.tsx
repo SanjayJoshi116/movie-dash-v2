@@ -3,6 +3,7 @@ import axios from 'axios';
 import { CATALOGUE_COLUMNS, type Movie } from '../types/movie';
 import type { MoviesResponse } from '../types/api';
 import { classifyLoadError, firstLoadRetryDelay } from './moviesLoad';
+import { assignRowKeys } from '../utils/rowKeys';
 
 /**
  * Every catalogue column becomes a string (`''` when missing or not a string) — a short row
@@ -120,7 +121,7 @@ export const MoviesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const etag: unknown = response.headers.etag;
         const sameData = typeof etag === 'string' && etag === etagRef.current;
         etagRef.current = typeof etag === 'string' ? etag : undefined;
-        if (!sameData) setMovies(response.data.map(normalizeMovie));
+        if (!sameData) setMovies(assignRowKeys(response.data.map(normalizeMovie)));
         setLoading(false);
         setRefreshing(false);
         setRefreshError(null);

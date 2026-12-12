@@ -29,8 +29,10 @@ const PageTitle: React.FC<PageTitleProps> = ({ title, emoji, style }) => {
   }, [title]);
 
   // Mount only: the page mounts once per navigation into it; a ?tab= change must not steal focus.
+  // The focus move waits for a microtask (B309): the nav link it blurs sits in an antd Tooltip whose
+  // blur handler calls flushSync, which React refuses (and warns about) while it is still committing.
   useEffect(() => {
-    if (noteNavigation(pathname)) ref.current?.focus({ preventScroll: true });
+    if (noteNavigation(pathname)) queueMicrotask(() => ref.current?.focus({ preventScroll: true }));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only, see above
   }, []);
 

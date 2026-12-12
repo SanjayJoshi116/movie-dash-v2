@@ -39,6 +39,7 @@ import { useDrillDown } from '../contexts/DrilldownContext';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
 import type { Movie } from '../types/movie';
 import PageTitle from '../components/PageTitle';
+import { rowKey } from '../utils/rowKeys';
 
 /** The vote badge text, or null when the movie is unrated (parseVote's rule). */
 const formatVoteBadge = (raw: string): string | null => (parseVote(raw) === null ? null : `⭐ ${raw}`);
@@ -311,7 +312,7 @@ const Dashboard: React.FC = () => {
                     const date = formatDateDDMMYYYY(movie['Release Date']);
                     const badge = formatVoteBadge(movie['Vote Average']);
                     return (
-                      <li key={movie['Movie ID']} style={{ padding: '10px 4px', borderBlockEnd: '1px solid var(--glass-border)' }}>
+                      <li key={rowKey(movie)} style={{ padding: '10px 4px', borderBlockEnd: '1px solid var(--glass-border)' }}>
                         <button
                           type="button"
                           className="recent-release-button"

@@ -1,7 +1,6 @@
 # Spec scenarios with no tagged test (spec-scenario-tests). This list may only shrink:
 # tag a test with `// spec: <capability> | <Scenario>`, then delete its line. Never add lines.
 accessible-ui | Accent keeps its decorative role
-accessible-ui | Add Movie by keyboard
 accessible-ui | Aggregate row
 accessible-ui | Allowlisted exception
 accessible-ui | App-level crash in dark theme
@@ -13,7 +12,6 @@ accessible-ui | Box office card
 accessible-ui | Broken poster in search results
 accessible-ui | Charts
 accessible-ui | Clean view
-accessible-ui | Clear all
 accessible-ui | Collapsed sidebar logo
 accessible-ui | Collapsed sidebar names
 accessible-ui | Contrast regression
@@ -33,7 +31,6 @@ accessible-ui | Import announced
 accessible-ui | Keyboard drill-down
 accessible-ui | Keyboard drill-down from the Dashboard
 accessible-ui | Keyboard navigation
-accessible-ui | Last scope chip on Stats
 accessible-ui | Light theme
 accessible-ui | Light-theme Dashboard stat cards
 accessible-ui | Light-theme Stats Overview metrics
@@ -43,8 +40,6 @@ accessible-ui | Light-theme rank badges
 accessible-ui | Link to a new section
 accessible-ui | Missing director
 accessible-ui | Mobile navigation links
-accessible-ui | Movie details from the grid by keyboard
-accessible-ui | Movie details from the table by keyboard
 accessible-ui | Movies heading
 accessible-ui | Navigate away from a crash
 accessible-ui | Navigation roles
@@ -60,8 +55,6 @@ accessible-ui | Recent Releases
 accessible-ui | Recent releases
 accessible-ui | Refresh after adding a movie
 accessible-ui | Regression caught without a browser
-accessible-ui | Removing a chip among several
-accessible-ui | Removing the last chip
 accessible-ui | Scatter chart
 accessible-ui | Scope change
 accessible-ui | Screen reader
@@ -355,15 +348,6 @@ design-system | Storage blocked
 design-system | Theme switch
 design-system | Theme toggle updates all cards consistently
 dev-quality-gates | A Windows-only failure
-dev-quality-gates | A blocked resource
-dev-quality-gates | A drill-down that widens the scope
-dev-quality-gates | A filter state that doesn't survive the address
-dev-quality-gates | A mocked server error
-dev-quality-gates | A movie opened from its address
-dev-quality-gates | A stale accepted message
-dev-quality-gates | A test passes on retry
-dev-quality-gates | A warning nobody asserted on
-dev-quality-gates | An error the test provokes
 dev-quality-gates | An odd value breaks the round trip
 dev-quality-gates | An ordering regression
 dev-quality-gates | Another program edits the file during a bulk delete
@@ -382,15 +366,12 @@ dev-quality-gates | End-to-end stays on Linux
 dev-quality-gates | Error object as a conditional branch
 dev-quality-gates | Fault point moves
 dev-quality-gates | Fixed sleep in a test
-dev-quality-gates | Lazy parts of the built app
 dev-quality-gates | Local failure
 dev-quality-gates | Media query added
-dev-quality-gates | No build locally
-dev-quality-gates | No flaky tests
+dev-quality-gates | No build locally # manual
 dev-quality-gates | One definition
 dev-quality-gates | Port 3000 taken
 dev-quality-gates | Real catalogue untouched
-dev-quality-gates | Reloading a deep address
 dev-quality-gates | Round trip
 dev-quality-gates | Rule that never fires
 dev-quality-gates | Run on a copy of another dataset
@@ -403,7 +384,6 @@ dev-quality-gates | Slow machine
 dev-quality-gates | Smoke run
 dev-quality-gates | Spec imports the unguarded runner
 dev-quality-gates | The catalogue file format is tested on generated values | Replaying a failure
-dev-quality-gates | The filter pipeline is tested on generated filter combinations | Replaying a failure
 dev-quality-gates | Throwaway script present
 dev-quality-gates | Type-only import
 dev-quality-gates | Unused variable

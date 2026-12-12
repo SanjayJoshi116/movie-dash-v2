@@ -208,7 +208,7 @@ with a known value (an active range drops unknowns).
 
 | Change | Ideas | Order |
 |---|---|---|
-| `e2e-split-by-area` | P2.1 (ten area files, canvas helpers to `tests/canvas.ts`; pure move, `skip_specs`) | first |
+| `e2e-split-by-area` | P2.1 (ten area files, canvas helpers to `tests/canvas.ts`; pure move, `skip_specs`) | first (all five archived 2026-12-12) |
 | `e2e-silent-failures` | P1.1, P2.3 (console/page-error guard with opt-in and allowlist; flaky tests in the CI summary) | after the split |
 | `e2e-production-smoke` | P1.2 (`chromium-prod` project on the built app, CSP violations fail) | any time |
 | `keyboard-focus-journeys` | P2.2 (three keyboard journeys; chip focus hand-off fix) | after the split |
@@ -216,7 +216,7 @@ with a known value (an active range drops unknowns).
 
 ## P1 — worth doing next
 
-### P1.1 Fail a test on any uncaught page error or `console.error` ◐ proposed (`e2e-silent-failures`)
+### P1.1 Fail a test on any uncaught page error or `console.error` ✅ Done (`e2e-silent-failures`, 2026-12-12)
 Only 2 of 283 tests listen for `pageerror`. A React warning, an antd deprecation warning
 (`Warning: [antd: X] y is deprecated`, which is how v6 renames surface), an unhandled rejection or
 a key warning passes silently everywhere else.
@@ -230,7 +230,7 @@ a key warning passes silently everywhere else.
 - Likely finds real warnings on the first run; budget a fix-or-allowlist pass (like
   `A11Y_ALLOWLIST`: each entry with a reason, fails when stale).
 
-### P1.2 A production-build smoke project (CSP, hashed chunks, SPA fallback) ◐ proposed (`e2e-production-smoke`)
+### P1.2 A production-build smoke project (CSP, hashed chunks, SPA fallback) ✅ Done (`e2e-production-smoke`, 2026-12-12)
 Every e2e test runs against Vite dev, which sends no CSP, serves unbundled modules and has no
 `server.ts` static hosting. The CSP (`img-src`, `script-src 'self'`, `connect-src`), immutable
 `assets/*`, the SPA fallback and the built lazy chunks are never exercised in a browser
@@ -250,7 +250,7 @@ Every e2e test runs against Vite dev, which sends no CSP, serves unbundled modul
 
 ## P2 — clear value, more design needed
 
-### P2.1 Split `app.spec.ts` by area ◐ proposed (`e2e-split-by-area`)
+### P2.1 Split `app.spec.ts` by area ✅ Done (`e2e-split-by-area`, 2026-12-12)
 Parallelism no longer needs it (`fullyParallel: true` since `hermetic-e2e-runs`), but the file is
 now 4,987 lines and nearly every OpenSpec change edits it, so changes collide ("rebase whichever
 lands second") and narrowed runs depend on `--grep` matching describe names.
@@ -262,7 +262,7 @@ lands second") and narrowed runs depend on `--grep` matching describe names.
 - A pure move (no test changes), done in one commit while no other change touches the file; the
   `// spec:` tags travel with their tests. Narrowed runs then become `npx playwright test tests/stats.spec.ts`.
 
-### P2.2 Keyboard-only journeys with focus return ◐ proposed (`keyboard-focus-journeys`)
+### P2.2 Keyboard-only journeys with focus return ✅ Done (`keyboard-focus-journeys`, 2026-12-12)
 Focus is tested for navigation (PageTitle, sidebar, BottomNav) and `selectInDrawer` picks by
 keyboard, but no test finishes a task without the mouse or checks where focus lands after a
 drawer or dialog closes. Three journeys: (1) Tab to the search, type, Tab to a row's name link,
@@ -273,7 +273,7 @@ Import, Enter, the status line reads "Imported X", Escape returns focus to "Add 
 some to fail first (antd Drawer returns focus to the trigger only if it had focus): that's the
 point.
 
-### P2.3 Make flaky tests visible in CI ◐ proposed (`e2e-silent-failures`)
+### P2.3 Make flaky tests visible in CI ✅ Done (`e2e-silent-failures`, 2026-12-12)
 CI keeps `retries: 1`, so a test that fails once and passes on retry is green and nobody looks
 (B264 recurred twice that way before `test.slow()`). Playwright 1.64 has `failOnFlakyTests`; a
 softer option is a reporter step that lists flaky tests in `$GITHUB_STEP_SUMMARY`. Start with the
@@ -283,7 +283,7 @@ summary (no red builds from a WebKit hiccup), switch to failing once the list st
 
 ## P3 — nice to have
 
-### P3.1 Generated filter combinations, at the unit level ◐ proposed (`filter-pipeline-properties`)
+### P3.1 Generated filter combinations, at the unit level ✅ Done (`filter-pipeline-properties`, 2026-12-12)
 The filter pipeline is pure end to end (`filtersToSearch` ↔ `filtersFromSearch`,
 `sanitizeFilters`, `filterMovies`, `buildFilterChips`, `mergeDrilldown`), so the interaction bugs
 the old e2e idea aimed at are cheaper to find in `node:test` with the Batch L generator style

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Button, Segmented, Input, Badge, Typography, Grid, Tooltip, Popconfirm, Alert } from 'antd';
 import axios from 'axios';
 import { useLocation, useNavigate } from 'react-router';
@@ -71,6 +71,7 @@ const Movies: React.FC = () => {
   const [view, setView] = useState<View>(savedView ?? 'table');
   const [viewDefaulted, setViewDefaulted] = useState(savedView !== null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersButtonRef = useRef<HTMLButtonElement>(null);
   const [addMovieOpen, setAddMovieOpen] = useState(false);
   // Table rows ticked for a bulk action; the per-movie outcome of the last one.
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -318,7 +319,7 @@ const Movies: React.FC = () => {
           {/* Accent text colour: 3:1+ against the toolbar on both themes (`themeTokens.test.ts`). */}
           <Badge dot={filtersActive} offset={[-6, 6]} color={THEME[isDark ? 'dark' : 'light'].accentText}>
             {/* The badge dot is colour-only — say it in the accessible name too. */}
-            <Button icon={<FilterOutlined />} onClick={() => setFiltersOpen(true)} aria-label={filtersActive ? 'Filters, active' : 'Filters'}>
+            <Button ref={filtersButtonRef} icon={<FilterOutlined />} onClick={() => setFiltersOpen(true)} aria-label={filtersActive ? 'Filters, active' : 'Filters'}>
               Filters
             </Button>
           </Badge>
@@ -414,7 +415,8 @@ const Movies: React.FC = () => {
         />
       )}
 
-      <ActiveFilters filters={filters} onChange={setFilters} onClearAll={() => setFilters(DEFAULT_FILTERS)} />
+      {/* With no chip left, keyboard focus goes to the Filters button rather than the page body. */}
+      <ActiveFilters filters={filters} onChange={setFilters} onClearAll={() => setFilters(DEFAULT_FILTERS)} focusWhenEmpty={() => filtersButtonRef.current?.focus()} />
 
       {/* Stays mounted, so screen readers announce each new count (polite, after the search applies). */}
       <div role="status" style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 12 }}>

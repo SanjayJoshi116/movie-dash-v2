@@ -13,6 +13,7 @@ import { MOVIE_SORTS, SORT_FIELDS, isSortField, type SortState } from '../utils/
 import { PREF_KEYS } from '../utils/preferences';
 import { usePageSizePref } from '../hooks/usePageSizePref';
 import { handleNameLinkClick } from '../utils/nameLink';
+import { rowKey as keyOf } from '../utils/rowKeys';
 
 interface MovieCardGridProps {
   movies: Movie[];
@@ -104,7 +105,8 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
         const { vote, runtime } = movieNumbers(movie);
         const yearLanguage = [movie['Release Year'].trim(), getLanguageName(movie.Language)].filter(Boolean).join(' · ');
         // The name button's description: every visible detail except the name (already its label).
-        const detailsId = `movie-card-${movie['Movie ID']}-details`;
+        const rowKey = keyOf(movie);
+        const detailsId = `movie-card-${rowKey}-details`;
         const describedBy = [
           vote !== null && `${detailsId}-vote`,
           yearLanguage && `${detailsId}-year`,
@@ -113,7 +115,7 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
           runtime !== null && `${detailsId}-runtime`,
         ].filter(Boolean).join(' ') || undefined;
         return (
-          <Col key={movie['Movie ID']} xs={24} sm={12} md={8} lg={6} xl={4}>
+          <Col key={rowKey} xs={24} sm={12} md={8} lg={6} xl={4}>
             <Card
               className="lift-on-hover"
               hoverable

@@ -5,6 +5,7 @@ import { MIN_VOTES_FOR_RATING } from '../utils/statsHelpers';
 import { DEFAULT_TOP_N_METRIC, TOP_N_METRICS, rankTopN, topNMetric, type TopNMetricKey } from '../utils/topNMetrics';
 import { PREF_KEYS, readPref, writePref } from '../utils/preferences';
 import { useOpenMovie } from './StatsTabs/statsMovie';
+import { rowKey } from '../utils/rowKeys';
 
 const { Text } = Typography;
 
@@ -69,7 +70,7 @@ const TopNExplorer: React.FC<TopNExplorerProps> = ({ movies, isDark = true }) =>
 
           return (
             <li
-              key={movie['Movie ID']}
+              key={rowKey(movie)}
               style={{
                 display: 'flex',
                 alignItems: 'center',

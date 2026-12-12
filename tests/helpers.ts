@@ -1,9 +1,14 @@
-import { test as base, expect, type Page, type Locator, type APIRequestContext, type Route, type TestInfo } from '@playwright/test';
+import { test as base, expect, type Page, type Locator, type APIRequestContext, type Route, type TestInfo, type BrowserContext, type ConsoleMessage, type WebError } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { matchesSearch } from '../src/utils/search';
 import { getLanguageName } from '../src/utils/languages';
+import { CONSOLE_ALLOWLIST, judgeBrowserErrors, recordTally, type BrowserError } from './consoleGuard';
+import { E2E_CATALOGUE_DIR } from './e2eCatalogueDir';
+export { CONSOLE_ALLOWLIST, type ConsoleException } from './consoleGuard';
 export { STORAGE_KEY as FILTERS_STORAGE_KEY } from '../src/hooks/usePersistedFilters';
+export { PREF_KEYS } from '../src/utils/preferences';
 
 /** A movie row as `/api/movies` returns it (every CSV column is a string). */
 export type ApiMovie = Record<string, string>;
@@ -40,8 +45,13 @@ function getOnly(request: APIRequestContext): APIRequestContext {
  * bans write calls on any `.request` and new browser contexts in tests/. The e2e API serves a temp
  * copy of the template (or of E2E_CSV, which may hold the developer's real data), so the guard is
  * defence in depth: nothing a test does may write the catalogue.
+ *
+ * `consoleGuard` (automatic, `e2e-silent-failures`) collects every console error and uncaught page
+ * error of the context and fails the test at teardown on any the test didn't declare with
+ * `allowConsoleErrors` and `CONSOLE_ALLOWLIST` doesn't accept (`Failed to load resource` lines are
+ * ignored: mocked error responses and guard aborts produce them). Rules: tests/consoleGuard.ts.
  */
-export const test = base.extend({
+export const test = base.extend<{ consoleGuard: void }>({
   context: async ({ context }, use) => {
     await context.route('**/api/**', writeGuard);
     await use(context);
@@ -49,7 +59,46 @@ export const test = base.extend({
   request: async ({ request }, use) => {
     await use(getOnly(request));
   },
+  consoleGuard: [async ({ context }, use, testInfo) => {
+    const errors: BrowserError[] = [];
+    const onConsole = (msg: ConsoleMessage) => {
+      if (msg.type() === 'error') errors.push({ kind: 'console.error', text: msg.text() });
+    };
+    const onError = (webError: WebError) => {
+      const err = webError.error();
+      errors.push({ kind: 'page error', text: err.stack ?? `${err.name}: ${err.message}` });
+    };
+    context.on('console', onConsole);
+    context.on('weberror', onError);
+    await use();
+    context.off('console', onConsole);
+    context.off('weberror', onError);
+
+    const file = path.basename(testInfo.file);
+    const { unexpected, hits } = judgeBrowserErrors(errors, expectedErrors.get(context) ?? [], CONSOLE_ALLOWLIST, file);
+    if (CONSOLE_ALLOWLIST.some((e) => e.files.includes(file))) recordTally(E2E_CATALOGUE_DIR, { file, hits });
+    if (unexpected.length === 0) return;
+    await testInfo.attach('console-errors.json', { body: JSON.stringify(unexpected, null, 2), contentType: 'application/json' });
+    // A test that already failed (or was skipped) keeps its own failure; the attachment still shows the messages.
+    if (testInfo.status !== testInfo.expectedStatus || testInfo.status === 'skipped') return;
+    throw new Error(`${unexpected.length} unexpected browser error(s) (declare an expected one with allowConsoleErrors, see console-errors.json):\n`
+      + unexpected.map((e) => `  ${e.kind}: ${e.text.split('\n')[0]}`).join('\n'));
+  }, { auto: true }],
 });
+
+/** Patterns of browser errors each test declared as expected, per browser context. */
+const expectedErrors = new WeakMap<BrowserContext, RegExp[]>();
+
+/**
+ * Declares console errors / uncaught page errors this test provokes on purpose (a crashed route, a
+ * failed chunk), so the browser-error guard (the `consoleGuard` fixture above, `e2e-silent-failures`)
+ * doesn't fail it. Applies to every page of the test's context; matched against the message text
+ * (a page error's stack included).
+ */
+export function allowConsoleErrors(page: Page, ...patterns: RegExp[]) {
+  const context = page.context();
+  expectedErrors.set(context, [...(expectedErrors.get(context) ?? []), ...patterns]);
+}
 
 export { expect };
 
@@ -121,8 +170,13 @@ export async function waitForStats(page: Page) {
   await activeTabPane(page).waitFor({ timeout: 30000 });
 }
 
+/** The Movies toolbar's Filters button (named "Filters" or "Filters, active"). */
+export function filtersButton(page: Page) {
+  return page.getByRole('button', { name: /^Filters/ });
+}
+
 export async function openFiltersDrawer(page: Page) {
-  await page.getByRole('button', { name: /^Filters/ }).click();
+  await filtersButton(page).click();
   await expect(page.getByRole('combobox', { name: 'Language' })).toBeVisible();
 }
 
@@ -457,7 +511,7 @@ export function runningAnimations(page: Page): Promise<number> {
  * violation not in A11Y_ALLOWLIST. Waits for finite animations to finish first: antd's fades leave
  * half-transparent text that axe would misjudge on contrast. (The scans run with default motion, as
  * most users see the app; the app honours prefers-reduced-motion since `reduced-motion`, covered by the
- * "Reduced motion" suite in app.spec.ts. Endless spinners are skipped.) The full
+ * "Reduced motion" suite in theme-motion.spec.ts. Endless spinners are skipped.) The full
  * violation list, every impact level, is attached to the test as JSON.
  */
 export async function expectNoA11yViolations(page: Page, testInfo: TestInfo, { label, include }: { label: string; include?: string }) {
@@ -482,4 +536,27 @@ export async function expectNoA11yViolations(page: Page, testInfo: TestInfo, { l
     if (!used.has(e)) blocking.push(`stale A11Y_ALLOWLIST entry (${e.ref}): ${e.rule} ${e.selector} matched nothing in this scan; remove ${label} from its views`);
   }
   expect(blocking, `${label}: serious/critical accessibility violations`).toEqual([]);
+}
+
+/** Asserts the first two `names` are in the app's text order (numeric, case- and accent-insensitive; dir 1 = A–Z, -1 = Z–A), compared in the browser. */
+export async function expectFirstTwoOrdered(page: Page, names: Locator, dir: 1 | -1) {
+  const [a, b] = await names.evaluateAll((els) => els.slice(0, 2).map((e) => e.textContent ?? ''));
+  const cmp = await page.evaluate(([x, y]) => x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' }), [a, b] as const);
+  expect(dir * cmp, `"${a}" vs "${b}"`).toBeLessThanOrEqual(0);
+}
+
+/** One movie per year from `from` to `to`, released on 1 March. */
+export const yearRows = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) =>
+  makeMovie(i + 1, { 'Release Year': String(from + i), 'Release Date': `${from + i}-03-01` }));
+
+/**
+ * Presses Tab until `target` has focus (keyboard-only journeys, `keyboard-focus-journeys`: no
+ * click() or focus() moves focus there), failing if it isn't reached within `maxPresses`.
+ */
+export async function tabTo(page: Page, target: Locator, maxPresses = 80) {
+  for (let i = 0; i < maxPresses; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press('Tab');
+  }
+  await expect(target, `reached by Tab within ${maxPresses} presses`).toBeFocused();
 }

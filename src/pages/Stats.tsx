@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Typography, Tabs, Button, Alert } from 'antd';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useMovies } from '../hooks/useMovies';
@@ -50,6 +50,8 @@ const Stats: React.FC = () => {
   const { isDark } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
+  /** The Release Year Range card: its slider takes focus when the last scope chip goes. */
+  const yearCardRef = useRef<HTMLDivElement>(null);
   // Drill-down hand-off (location.state) wins, then ?tab=, then Overview — an unknown key from
   // either source falls through instead of rendering a tab bar with nothing selected.
   const [activeTab, setActiveTab] = useState<TabKey>(() => {
@@ -162,7 +164,7 @@ const Stats: React.FC = () => {
         <EmptyState description="No movies yet — add one to see analytics here." actionLabel="Go to Movies" onAction={() => navigate('/movies')} />
       ) : (
       <>
-      <div style={{ ...getCardStyle(), padding: '16px 24px', marginBottom: 24 }}>
+      <div ref={yearCardRef} style={{ ...getCardStyle(), padding: '16px 24px', marginBottom: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
           <Text style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase' }}>
             Release Year Range
@@ -196,6 +198,8 @@ const Stats: React.FC = () => {
         filters={otherScope}
         onChange={(next) => setScope({ ...next, yearRange: shownScope.yearRange })}
         onClearAll={() => setScope(DEFAULT_FILTERS)}
+        // With no chip left, keyboard focus goes to the Release year minimum handle, not the page body.
+        focusWhenEmpty={() => yearCardRef.current?.querySelector<HTMLElement>('[role="slider"]')?.focus()}
       />
       {loadErrorAlert}
       {noticeText && (
