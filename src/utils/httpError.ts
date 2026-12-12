@@ -1,12 +1,12 @@
-import axios from 'axios';
+import { ApiRequestError } from './api';
 
 /**
- * The server's `{ error }` text from a failed axios request, or `undefined` when it sent none.
- * Blank text counts as none, so callers' `??` fallback still shows a message (B180).
+ * The server's `{ error }` text from a failed request (`ApiRequestError`), or `undefined` when it
+ * sent none. Blank text counts as none, so callers' `??` fallback still shows a message (B180).
  */
 export function serverErrorMessage(err: unknown): string | undefined {
-  if (!axios.isAxiosError(err)) return undefined;
-  const body: unknown = err.response?.data;
+  if (!(err instanceof ApiRequestError)) return undefined;
+  const body = err.body;
   if (typeof body === 'object' && body !== null) {
     const { error } = body as { error?: unknown };
     if (typeof error === 'string' && error.trim()) return error;
@@ -14,7 +14,7 @@ export function serverErrorMessage(err: unknown): string | undefined {
   return undefined;
 }
 
-/** True when `err` is an axios error whose response has this HTTP status. */
+/** True when `err` is a failed request whose answer had this HTTP status. */
 export function hasStatus(err: unknown, status: number): boolean {
-  return axios.isAxiosError(err) && err.response?.status === status;
+  return err instanceof ApiRequestError && err.status === status;
 }

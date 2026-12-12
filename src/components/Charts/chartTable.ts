@@ -1,6 +1,7 @@
 import type { ChartData } from 'chart.js';
 import { escapeCsvField, sanitizeCsvValue } from '../../utils/csvEscape';
 import { formatNumber } from './chartHelpers';
+import { bucketRangeText, type Bucket, type BucketUnit } from '../../utils/chartBuckets';
 
 /** A heatmap cell (`MatrixChart`'s point shape; declared here so the unit tests' Node project needn't read a .tsx). */
 export interface MatrixCell {
@@ -15,8 +16,8 @@ export interface MatrixCell {
 
 export interface ChartTableRow {
   label: string;
-  /** Raw numbers, for the CSV; `null` = no value. */
-  values: (number | null)[];
+  /** Raw values, for the CSV (numbers as they are, text formula-guarded); `null` = no value. */
+  values: (number | string | null)[];
   /** As the chart's tooltips show them. */
   display: string[];
 }
@@ -37,6 +38,8 @@ interface LabelledData {
 }
 
 const numberOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** An extra's value: a finite number, non-blank text (`bucket-tooltip-bounds`), else none. */
+const extraValue = (v: unknown): number | string | null => (typeof v === 'string' ? (v.trim() ? v : null) : numberOrNull(v));
 
 /**
  * A per-element figure shown beside a chart's value (`stats-honest-averages`): an extra tooltip line
@@ -45,23 +48,31 @@ const numberOrNull = (v: unknown): number | null => (typeof v === 'number' && Nu
 export interface ChartExtra {
   /** The data-table column header. */
   label: string;
-  /** One value per chart element (label index); `null` = none. */
-  values: readonly (number | null)[];
-  /** Display format for the table and the default tooltip line; default `formatNumber`. */
+  /** One value per chart element (label index); `null` = none. Text is shown as it is (no `format`/`tooltip`). */
+  values: readonly (number | string | null)[];
+  /** Display format for numbers in the table and the default tooltip line; default `formatNumber`. */
   format?: (n: number) => string;
-  /** The tooltip line; default "<label>: <format(n)>". */
+  /** The tooltip line for a number; default "<label>: <format(n)>". */
   tooltip?: (n: number) => string;
+}
+
+/**
+ * `extra`'s cell for element `index`: the raw value (CSV), its table text and its tooltip line, or
+ * null when it has no value there. Text is shown as it is; numbers go through `format`/`tooltip`.
+ */
+function extraCell(extra: ChartExtra, index: number): { raw: number | string; display: string; tooltip: string } | null {
+  const raw = extraValue(extra.values[index]);
+  if (raw === null) return null;
+  if (typeof raw === 'string') return { raw, display: raw, tooltip: raw };
+  const display = (extra.format ?? formatNumber)(raw);
+  return { raw, display, tooltip: extra.tooltip ? extra.tooltip(raw) : `${extra.label}: ${display}` };
 }
 
 /** The tooltip line of `extra` for element `index`, or null when it has no value there. */
 export function extraTooltipLine(extra: ChartExtra, index: number): string | null {
-  const v = numberOrNull(extra.values[index]);
-  if (v === null) return null;
-  if (extra.tooltip) return extra.tooltip(v);
-  return `${extra.label}: ${(extra.format ?? formatNumber)(v)}`;
+  return extraCell(extra, index)?.tooltip ?? null;
 }
 
-/** The "Films" extra for averages: "12 films" in the tooltip, the count in the table. */
 /**
  * A wrapper's latest `extras` (`useLatest`), read inside its memoized table builder. A function so the
  * React Compiler doesn't take the ref read for a dependency of the builder (`preserve-manual-memoization`).
@@ -75,12 +86,21 @@ export function extraTooltipLines(extras: readonly ChartExtra[] | undefined, ind
   return (extras ?? []).map((e) => extraTooltipLine(e, index)).filter((l): l is string => l !== null);
 }
 
+/** The "Films" extra for averages: "12 films" in the tooltip, the count in the table. */
 export function filmsExtra(counts: readonly (number | null)[] | undefined): ChartExtra {
   return {
     label: 'Films',
     values: counts ?? [],
     tooltip: (n) => `${n.toLocaleString('en-US')} film${n === 1 ? '' : 's'}`,
   };
+}
+
+/**
+ * The "Includes" extra for a bucketed chart (`bucket-tooltip-bounds`): each bucket's real bounds in
+ * words ("4.0 to under 6.0"), as a tooltip line and a data-table column, one per bucket in order.
+ */
+export function bucketsExtra(buckets: readonly Bucket[], unit: BucketUnit): ChartExtra {
+  return { label: 'Includes', values: buckets.map((b) => bucketRangeText(b, unit)) };
 }
 
 /**
@@ -101,14 +121,11 @@ export function tableFromChartData(
     ],
     rows: labels.map((label, i) => {
       const values = datasets.map((d) => numberOrNull(d.data[i]));
-      const extraValues = extras.map((e) => numberOrNull(e.values[i]));
+      const cells = extras.map((e) => extraCell(e, i));
       return {
         label,
-        values: [...values, ...extraValues],
-        display: [
-          ...values.map((v) => (v === null ? '—' : format(v))),
-          ...extraValues.map((v, j) => (v === null ? '—' : (extras[j].format ?? formatNumber)(v))),
-        ],
+        values: [...values, ...cells.map((c) => c?.raw ?? null)],
+        display: [...values.map((v) => (v === null ? '—' : format(v))), ...cells.map((c) => c?.display ?? '—')],
       };
     }),
   };
@@ -156,7 +173,7 @@ export function chartTableToCsv(table: ChartTable): string {
   const text = (v: string) => escapeCsvField(sanitizeCsvValue(v));
   const lines = [
     table.columns.map(text).join(','),
-    ...table.rows.map((r) => [text(r.label), ...r.values.map((v) => (v === null ? '' : String(v)))].join(',')),
+    ...table.rows.map((r) => [text(r.label), ...r.values.map((v) => (v === null ? '' : typeof v === 'string' ? text(v) : String(v)))].join(',')),
   ];
   return lines.join('\n');
 }

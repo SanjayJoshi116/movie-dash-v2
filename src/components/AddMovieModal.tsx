@@ -1,12 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Modal, Input, Button, Space, Alert, Avatar, Tag, Typography, Spin, Empty, Segmented } from 'antd';
 import { SearchOutlined, CheckOutlined, PlusOutlined } from '@ant-design/icons';
-import axios from 'axios';
 import { useMovies } from '../hooks/useMovies';
 import { getLanguageName } from '../utils/languages';
 import { POSTER_FALLBACK, showPosterFallback } from '../utils/poster';
 import { posterSrc } from '../utils/posterSize';
 import { hasStatus, serverErrorMessage } from '../utils/httpError';
+import { getJson, isAborted, postJson } from '../utils/api';
 import { parseTmdbLink, type TmdbLink } from '../utils/tmdbLink';
 import type { PersonCandidate, SearchResponse as TmdbSearchResponse, SearchResult as TmdbSearchResult } from '../types/api';
 
@@ -92,7 +92,7 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose, onViewMovi
     setSearching(true);
     setError(null);
     try {
-      const res = await axios.get<TmdbSearchResponse>('/api/tmdb/search', {
+      const res = await getJson<TmdbSearchResponse>('/api/tmdb/search', {
         params: params.link
           ? params.link
           : {
@@ -109,7 +109,7 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose, onViewMovi
       setLinkLookup(params.link ? (res.data.results.length > 0 ? 'found' : 'none') : null);
       setAnnouncement(countText(res.data.results.length));
     } catch (err) {
-      if (searchId !== searchIdRef.current || axios.isCancel(err)) return;
+      if (searchId !== searchIdRef.current || isAborted(err)) return;
       setError(requestError(err));
       setResults([]);
       setPersonSearch(null);
@@ -124,7 +124,7 @@ const AddMovieModal: React.FC<AddMovieModalProps> = ({ open, onClose, onViewMovi
     // Doesn't clear `error`: an earlier failure stays visible until dismissed or a new search.
     setImportingIds((prev) => new Set(prev).add(movieId));
     try {
-      await axios.post('/api/tmdb/import', { movieId }).catch((err: unknown) => {
+      await postJson('/api/tmdb/import', { movieId }).catch((err: unknown) => {
         // 409 = already in the catalogue (e.g. added from another tab): same end state as an import.
         if (!hasStatus(err, 409)) throw err;
       });

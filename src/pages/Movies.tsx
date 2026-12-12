@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { Button, Segmented, Input, Badge, Typography, Grid, Tooltip, Popconfirm, Alert } from 'antd';
-import axios from 'axios';
 import { useLocation, useNavigate } from 'react-router';
 import { BarChartOutlined, DownloadOutlined, SearchOutlined, FilterOutlined, PlusOutlined, SaveOutlined, SyncOutlined, DeleteOutlined } from '@ant-design/icons';
 import { useMovies } from '../hooks/useMovies';
@@ -27,6 +26,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { THEME } from '../theme/tokens';
 import { PREF_KEYS, readPref, writePref } from '../utils/preferences';
 import { serverErrorMessage } from '../utils/httpError';
+import { postJson } from '../utils/api';
 
 /** Marks a history entry the drawer was opened on, so closing it can go back. */
 const MOVIE_OPENED = 'movieOpened';
@@ -219,8 +219,8 @@ const Movies: React.FC = () => {
     const byStatus: Record<RefreshStatus, string[]> = { refreshed: [], not_found: [], failed: [] };
     try {
       for (const ids of chunks(selected, REFRESH_CHUNK)) {
-        const res = await axios.post<RefreshResponse>('/api/movies/refresh', { ids });
-        for (const r of res.data.results) byStatus[r.status].push(r.id);
+        const res = await postJson<RefreshResponse>('/api/movies/refresh', { ids });
+        for (const r of res.results) byStatus[r.status].push(r.id);
       }
     } catch (err) {
       const done = byStatus.refreshed.length ? ` ${byStatus.refreshed.length} refreshed before it stopped.` : '';
@@ -243,8 +243,8 @@ const Movies: React.FC = () => {
     const deleted: string[] = [];
     try {
       for (const ids of chunks(selected, DELETE_CHUNK)) {
-        const res = await axios.post<BulkDeleteResponse>('/api/movies/bulk-delete', { ids });
-        deleted.push(...res.data.deleted);
+        const res = await postJson<BulkDeleteResponse>('/api/movies/bulk-delete', { ids });
+        deleted.push(...res.deleted);
       }
     } catch (err) {
       const done = deleted.length ? ` ${deleted.length} deleted before it stopped.` : '';

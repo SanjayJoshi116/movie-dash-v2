@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  denylistHits, findChunk, findCycles, findForbiddenStrings, landingFiles, missingBudgetKeys, missingChunks, routeCosts, summaryMarkdown,
+  denylistHits, findChunk, findCycles, findForbiddenStrings, forbiddenModuleHits, landingFiles, missingBudgetKeys, missingChunks, routeCosts, summaryMarkdown,
   unmatchedPatterns, type ChunkMap, type Manifest,
 } from '../../scripts/bundleChecks';
 
@@ -136,4 +136,20 @@ test('findForbiddenStrings: reports an asset holding dev-only code, passes a cle
   assert.deepEqual(findForbiddenStrings(assets), [{ file: 'assets/Stats.js', needle: '__charts' }]);
   assert.deepEqual(findForbiddenStrings({ 'assets/index.js': 'const a=1;' }), []);
   assert.deepEqual(findForbiddenStrings(assets, ['const']), [{ file: 'assets/index.js', needle: 'const' }]);
+});
+
+// spec: frontend-performance | HTTP client library back in the bundle
+test('forbiddenModuleHits: axios in any chunk fails, naming chunk and module; a clean build passes', () => {
+  assert.deepEqual(forbiddenModuleHits(chunks()), []);
+  const withAxios: ChunkMap = {
+    ...chunks(),
+    'assets/DrilldownContext.js': { name: 'DrilldownContext', moduleIds: ['src/contexts/MoviesContext.tsx', 'node_modules/axios/lib/axios.js', 'node_modules/axios/lib/core/Axios.js'] },
+  };
+  const hits = forbiddenModuleHits(withAxios);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].file, 'assets/DrilldownContext.js');
+  assert.equal(hits[0].moduleId, 'node_modules/axios/lib/axios.js');
+  assert.match(hits[0].reason, /server-only/);
+  // A package merely named like it is not matched.
+  assert.deepEqual(forbiddenModuleHits({ 'assets/x.js': { name: 'x', moduleIds: ['node_modules/axios-mock/index.js'] } }), []);
 });

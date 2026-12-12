@@ -3,7 +3,21 @@
 All notable changes to this project are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.25.0] - 2026-12-12
+
+### Fixed
+- **Dragging a range handle past the other one no longer sets both ends to the old bound** (B311, found by the new `range-slider-bound-rule` unit tests). A drill-down range like vote 2–3.999 with the lower handle dragged above the upper one now commits 3.999–5.0, not 3.999–3.999.
+
+### Changed
+- **Bucketed charts say what each bar includes** (`bucket-tooltip-bounds`). The Dashboard rating chart, Ratings' Vote Average Distribution and Runtime's two bucket charts keep their short labels ("4–6") and add an "Includes" tooltip line and data-table column ("4.0 to under 6.0", "9.0 to 10.0", "180 min and over"), built from the same bounds the counts and drill-downs use. Chart extras may now be text (CSV cells formula-guarded).
+- **The browser no longer ships axios** (`client-fetch-api`, no visible change). Every API call goes through `src/utils/api.ts` over `fetch`, with one typed error (`ApiRequestError`: http / network / aborted); error texts, retries and aborts read as before. Landing JS 333.3 → 315.7 kB gzip. `check:bundle` fails if axios reaches any chunk again; the server keeps axios for TMDB.
+- **The range sliders' untouched-bound rule is a tested pure function** (`range-slider-bound-rule`, no visible change). The rule that keeps a bound the user didn't move exact (a drill-down's 3.999 stays 3.999), even when the handles cross or the track is the order-of-magnitude revenue one, moved from `RangeSlider` into `filterSpans.ts` (`keepUntouchedBounds`, `boundAt`) with unit tests; before, one e2e test touched it. `useLatest` says why it isn't `useEffectEvent`.
+
+### Added
+- **Source files without a review row are reported** (`review-tracker-check`). `npm run check:review-tracker` lists source files that no `BUG_BACKLOG.md` §6 row names, and rows whose file is gone; CI runs it after the spec check as a warning that never fails. Its first run found `src/hooks/useLazyMovieDrawer.tsx` (0.21.0) and `tests/unit/fixtures.ts` without rows (now rows 200–201), plus two stale rows (67 struck, 177 given full paths). Archiving a change now adds §6 rows for its new files.
+
+### Tests
+- 24 new unit tests (388 in all): the fetch layer, the review tracker, the slider bound rule, bucket texts and text extras, the axios bundle guard. The runtime drill-down e2e test also checks the data table's "Includes" column and the drilled-down chip.
 
 ## [0.24.0] - 2026-12-12
 
@@ -16,6 +30,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Archived** the five Batch M changes (`e2e-split-by-area`, `e2e-silent-failures`, `e2e-production-smoke`, `keyboard-focus-journeys`, `filter-pipeline-properties`), synced into `dev-quality-gates` (four requirements) and `accessible-ui` (two).
 - **Archived** `spec-scenario-tests` (CI green on e2fd99c, which added the scenario list and the CI step; synced into `dev-quality-gates`).
 - **The end-to-end tests are split by area** (`e2e-split-by-area`, tests only). `tests/app.spec.ts` (4,987 lines, 283 tests) was edited by nearly every change, so changes collided and narrowed runs had to find tests by suite name. It is now ten files, one per area, each holding whole suites unchanged: `dashboard`, `movies`, `movies-filters`, `movies-mutations`, `movie-drawer`, `navigation`, `stats`, `charts`, `theme-motion` and `edge-cases` (`.spec.ts`). The canvas text and pointer helpers moved to `tests/canvas.ts`, two shared helpers to `tests/helpers.ts`. `npx playwright test --list` shows the same 283 test titles as before.
+- **IDEAS.md:** Batch L (`spec-scenario-tests` archived) and Batch M (all five archived, statuses in its change table, two later decisions noted) moved to the ✅ Done part.
 - **Reviewed** the Batch M working tree: `/simplify` (row keys assigned once by the catalogue and used by every movie list, allowlist matching per file inside the pure guard, shared `filtersButton`/`movieNameLink`/`PREF_KEYS` in the specs, one in-scope pass per drill-down scope), `/code-review` high (two B310 follow-ups, both fixed: a disabled repeat checkbox let Delete remove an unticked row, and a generated key could equal a real id such as `77#2`), `/security-review`: no findings. Narrowed runs afterwards: unit 17/17, e2e 28/28, production smoke 4/4, `check:bundle` OK.
 - **Tested** all five Batch M changes (2026-12-12): full e2e 308/328 on the first run (17 failures were B309, 1 B310, 1 a keyboard-journey step, 1 the throwaway flaky check, 1 an a11y scan timeout under load); after the fixes every failed test passes (65/65), keyboard tests 15/15, WebKit smoke 1/1, production smoke 4/4 (and 4 skipped without a build), the flaky reporter lists a test passing on retry; unit 12/12 new + 2/2 `rowKeys`, `roundtrip.test.ts` 4/4; the `img-src`, `lang` and drill-down mutations are caught.
 

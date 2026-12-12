@@ -712,6 +712,7 @@ test.describe('Stats film clicks', () => {
 
 test.describe('Stats regrouped tabs', () => {
 
+  // spec: analytics-drilldown | Bounds agree with the drill-down
   test('a Runtime Distribution bar opens Movies with exactly the films it counts', async ({ page }) => {
     // 90–120 min holds 95, 100 and 119; 120 is the next bucket's (half-open buckets).
     await mockMovies(page, [95, 100, 119, 120, 200, 0].map((r, i) => makeMovie(i + 1, { Runtime: String(r) })));
@@ -719,8 +720,20 @@ test.describe('Stats regrouped tabs', () => {
     await waitForStats(page);
     const canvas = chartCanvas(page, 'Runtime Distribution');
     await expect(canvas).toBeVisible();
+
+    // The data table states each bucket's real bounds (bucket-tooltip-bounds).
+    await statsChartCard(page, 'Runtime Distribution').getByRole('button', { name: 'Show data' }).click();
+    const table = page.getByRole('table', { name: 'Runtime Distribution' });
+    await expect(table.getByRole('columnheader', { name: 'Includes' })).toBeVisible();
+    const row = (label: string) => table.getByRole('row').filter({ has: page.getByRole('rowheader', { name: label, exact: true }) });
+    await expect(row('90–120 min')).toContainText('90 to under 120 min');
+    await expect(row('90–120 min')).toContainText('3');
+    await expect(row('> 180 min')).toContainText('180 min and over');
+
     await clickChartElement(page, 'Runtime Distribution', 2);
     await expectMoviesPage(page);
+    // The bucket's inclusive range is 90–119; Movies clamps the lower bound to the shortest film (95).
+    await expect(filterChip(page, 'Runtime: 95–119m')).toBeVisible();
     await expectTotal(page, 3);
   });
 

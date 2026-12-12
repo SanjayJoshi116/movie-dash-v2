@@ -1,4 +1,4 @@
-import axios from 'axios';
+import { ApiRequestError } from '../utils/api';
 import { serverErrorMessage } from '../utils/httpError';
 
 /**
@@ -7,7 +7,7 @@ import { serverErrorMessage } from '../utils/httpError';
  *   empty-bodied 502), or a 500 with no error text (Express always sends `{ error }`, so that one
  *   came from something in between);
  * - `loading`: 503, the server is still loading the catalogue;
- * - `server`: any other status: the server's text, else axios's message;
+ * - `server`: any other status: the server's text, else the request's message;
  * - `bad-response`: not an HTTP failure (e.g. a 200 that isn't a list).
  */
 export type LoadErrorKind = 'unreachable' | 'loading' | 'server' | 'bad-response';
@@ -23,14 +23,14 @@ export const UNREACHABLE_MESSAGE =
 /** Delays before each automatic first-load retry (7.5 s in all); only for `unreachable`/`loading`. */
 export const FIRST_LOAD_RETRY_DELAYS: readonly number[] = [500, 1000, 2000, 4000];
 
-/** A cancelled request is not a failure: the caller checks `axios.isCancel` before classifying. */
+/** A cancelled request is not a failure: the caller checks `isAborted` and never classifies it. */
 export function classifyLoadError(err: unknown): LoadError {
-  if (!axios.isAxiosError(err)) {
+  if (!(err instanceof ApiRequestError)) {
     return { kind: 'bad-response', message: err instanceof Error ? err.message : 'Unknown error' };
   }
   const text = serverErrorMessage(err);
-  const status = err.response?.status;
-  if (status === undefined || status === 502 || status === 504 || (status === 500 && text === undefined)) {
+  const status = err.status;
+  if (err.kind !== 'http' || status === 502 || status === 504 || (status === 500 && text === undefined)) {
     return { kind: 'unreachable', message: UNREACHABLE_MESSAGE };
   }
   if (status === 503) return { kind: 'loading', message: text ?? err.message };

@@ -1,3 +1,5 @@
+import { VOTE_MAX } from './statsHelpers';
+
 /**
  * Chart buckets in one file: the type, the counting and drill-down helpers, and the definitions shared
  * by the charts that count with them, their drill-down clicks and the e2e tests that check those
@@ -37,6 +39,26 @@ export function bucketToRange(bucket: Bucket, step: number, domainMax: number): 
     ? Number((bucket.maxExclusive - step).toFixed(decimals))
     : Math.max(bucket.min, domainMax);
   return [bucket.min, hi];
+}
+
+/** What a bucket's values are measured in, for `bucketRangeText`. */
+export type BucketUnit = 'vote' | 'runtime';
+
+/**
+ * What a bucket includes, in words (`bucket-tooltip-bounds`): the bar keeps its short label ("4–6"),
+ * the tooltip and the data table say "4.0 to under 6.0". Built from `min`/`maxExclusive`, the same
+ * bounds the counting and `bucketToRange` use. Votes: one decimal, the open last bucket reaches 10.0.
+ * Runtime: whole minutes; a bucket from 0 is "under N min", the open last one "N min and over".
+ */
+export function bucketRangeText(bucket: Bucket, unit: BucketUnit): string {
+  const open = !Number.isFinite(bucket.maxExclusive);
+  if (unit === 'vote') {
+    const v = (n: number) => n.toFixed(1);
+    return open ? `${v(bucket.min)} to ${v(VOTE_MAX)}` : `${v(bucket.min)} to under ${v(bucket.maxExclusive)}`;
+  }
+  if (open) return `${bucket.min} min and over`;
+  if (bucket.min <= 0) return `under ${bucket.maxExclusive} min`;
+  return `${bucket.min} to under ${bucket.maxExclusive} min`;
 }
 
 /** Dashboard "Rating Distribution": half-open; the last bucket also takes 10.0. */

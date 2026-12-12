@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alignToStep, clampRange, computeFilterSpans, niceStep, logScale, roundSignificant, LOG_FLOOR, LOG_STEPS } from '../../src/utils/filterSpans';
+import { alignToStep, boundAt, clampRange, computeFilterSpans, keepUntouchedBounds, niceStep, logScale, roundSignificant, LOG_FLOOR, LOG_STEPS, type SliderTrack } from '../../src/utils/filterSpans';
 import type { Movie } from '../../src/types/movie';
 
 test('alignToStep: matches rc-slider alignment (B117)', () => {
@@ -96,4 +96,54 @@ test('logScale: a value round-trips to within one position', () => {
   for (let p = 1; p < LOG_STEPS; p++) {
     assert.ok(Math.abs(s.toSlider(s.fromSlider(p)) - p) < 1, String(p));
   }
+});
+
+// The range sliders' untouched-bound rule (RangeSlider, range-slider-bound-rule).
+const VOTE_TRACK: SliderTrack = { min: 0, max: 10, step: 0.1 };
+
+test('keepUntouchedBounds: one handle moved keeps the other bound exactly', () => {
+  // A drill-down's 2–3.999 shows as 2–4.0; the lower handle moves to 2.5.
+  assert.deepEqual(keepUntouchedBounds([2, 3.999], [2.5, 4], VOTE_TRACK), [2.5, 3.999]);
+  assert.deepEqual(keepUntouchedBounds([2, 3.999], [2, 6], VOTE_TRACK), [2, 6]);
+});
+
+// spec: movie-browsing | Handles dragged past each other
+test('keepUntouchedBounds: crossed handles keep the untouched bound at the other index', () => {
+  // The lower handle dragged past the upper one to 5.0: rc-slider reports [4.0, 5.0], sorted.
+  assert.deepEqual(keepUntouchedBounds([2, 3.999], [4, 5], VOTE_TRACK), [3.999, 5]);
+  // The upper handle dragged below the lower one.
+  assert.deepEqual(keepUntouchedBounds([2.001, 6], [1, 2], VOTE_TRACK), [1, 2.001]);
+});
+
+test('keepUntouchedBounds: both moved, equal ends, and each bound used once', () => {
+  assert.deepEqual(keepUntouchedBounds([2, 3.999], [5, 7], VOTE_TRACK), [5, 7]);
+  // Both handles on one position: one is the committed bound, the other the plain position.
+  assert.deepEqual(keepUntouchedBounds([3.999, 6], [4, 4], VOTE_TRACK), [3.999, 4]);
+  // Unchanged commit (a keyboard step that hit an end) returns the exact committed range.
+  assert.deepEqual(keepUntouchedBounds([2.04, 3.999], [2, 4], VOTE_TRACK), [2.04, 3.999]);
+  // No step: positions aren't aligned, so only an exact match counts as untouched.
+  assert.deepEqual(keepUntouchedBounds([1.5, 7], [1.5, 8], { min: 0, max: 10, step: null }), [1.5, 8]);
+});
+
+// spec: movie-browsing | Revenue bound on the order-of-magnitude track
+test('keepUntouchedBounds: on a log revenue track positions are compared and a moved end is converted back', () => {
+  const scale = logScale(500_000, 2_800_000_000)!;
+  const track: SliderTrack = scale;
+  const exactLow = 12_345_678; // a drill-down bound between two positions
+  const lowPos = alignToStep(scale.toSlider(exactLow), scale.min, scale.max, scale.step);
+  const result = keepUntouchedBounds([exactLow, 2_800_000_000], [lowPos, 80], track);
+  assert.equal(result[0], exactLow);
+  assert.equal(result[1], scale.fromSlider(80));
+  assert.notEqual(result[1], 80); // dollars, not a position
+});
+
+test('boundAt: a handle on a committed bound reads that exact bound, elsewhere the position value', () => {
+  assert.equal(boundAt([2, 3.999], 4, VOTE_TRACK), 3.999);
+  assert.equal(boundAt([2, 3.999], 2, VOTE_TRACK), 2);
+  assert.equal(boundAt([2, 3.999], 5.3, VOTE_TRACK), 5.3);
+  const scale = logScale(500_000, 2_800_000_000)!;
+  const exactLow = 12_345_678;
+  const lowPos = alignToStep(scale.toSlider(exactLow), scale.min, scale.max, scale.step);
+  assert.equal(boundAt([exactLow, 2_800_000_000], lowPos, scale), exactLow);
+  assert.equal(boundAt([exactLow, 2_800_000_000], 50, scale), scale.fromSlider(50));
 });

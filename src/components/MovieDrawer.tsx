@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Drawer, Descriptions, Tag, Typography, Grid, Image, Button, Popconfirm, Alert, notification } from 'antd';
 import { FireOutlined, LikeOutlined, DeleteOutlined, SyncOutlined, ExportOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import axios from 'axios';
 import type { Movie } from '../types/movie';
 import type { RefreshResponse } from '../types/api';
 import { useDrillDown } from '../contexts/DrilldownContext';
@@ -12,6 +11,7 @@ import { posterSrc } from '../utils/posterSize';
 import { useMovies } from '../hooks/useMovies';
 import { useLatest } from '../hooks/useLatest';
 import { hasStatus, serverErrorMessage } from '../utils/httpError';
+import { deleteJson, postJson } from '../utils/api';
 import { voteColor } from '../utils/vote';
 import { movieDetails, movieLinks } from '../utils/movieDetails';
 import { glassDrawerStyles } from '../utils/glassDrawer';
@@ -103,7 +103,7 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
   const handleUndo = async (id: string, name: string, key: string) => {
     notify.destroy(key);
     try {
-      await axios.post(`/api/movies/${encodeURIComponent(id)}/restore`);
+      await postJson(`/api/movies/${encodeURIComponent(id)}/restore`);
       notify.success({ title: `Restored “${name}”`, duration: 3 });
     } catch (err) {
       notify.error({ title: 'Undo failed', description: serverErrorMessage(err) ?? 'Restore failed', duration: 6 });
@@ -135,8 +135,8 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
     setActionError(null);
     let error: string | null = null;
     try {
-      const res = await axios.post<RefreshResponse>('/api/movies/refresh', { ids: [id] });
-      const status = res.data.results[0]?.status;
+      const res = await postJson<RefreshResponse>('/api/movies/refresh', { ids: [id] });
+      const status = res.results[0]?.status;
       if (status === 'not_found') error = 'TMDB has no movie with this id';
       else if (status !== 'refreshed') error = 'TMDB refresh failed — try again';
     } catch (err) {
@@ -158,7 +158,7 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
     setActionError(null);
     let error: string | null = null;
     try {
-      await axios.delete(`/api/movies/${encodeURIComponent(id)}`);
+      await deleteJson(`/api/movies/${encodeURIComponent(id)}`);
       // Offered even if the drawer moved on: the notice is about this movie, not what's shown.
       showUndo(id, name);
     } catch (err) {

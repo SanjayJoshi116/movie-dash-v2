@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AxiosError, AxiosHeaders, type AxiosResponse } from 'axios';
+import { ApiRequestError } from '../../src/utils/api';
 import {
   FIRST_LOAD_RETRY_DELAYS,
   UNREACHABLE_MESSAGE,
@@ -9,23 +9,17 @@ import {
   type LoadErrorKind,
 } from '../../src/contexts/moviesLoad';
 
-/** An axios error as a failed request produces it: with a response (status + body) or none. */
-function httpError(status?: number, data?: unknown): AxiosError {
-  const config = { headers: new AxiosHeaders() };
-  const response: AxiosResponse | undefined = status === undefined
-    ? undefined
-    : { status, statusText: '', headers: {}, config, data };
-  return new AxiosError(
-    status === undefined ? 'Network Error' : `Request failed with status code ${status}`,
-    status === undefined ? 'ERR_NETWORK' : 'ERR_BAD_RESPONSE',
-    config,
-    undefined,
-    response,
-  );
+/** A failed request as the request layer reports it: with an answer (status + body) or none. */
+function httpError(status?: number, data?: unknown): ApiRequestError {
+  if (status === undefined) return new ApiRequestError('network', 'Network Error');
+  // The layer keeps only a JSON object body; an empty or text body is no body.
+  const body = typeof data === 'object' && data !== null ? data : undefined;
+  return new ApiRequestError('http', `Request failed with status code ${status}`, status, body);
 }
 
+// spec: frontend-performance | Load failures read the same as before
 test('classifyLoadError: unreachable server', () => {
-  const cases: [string, AxiosError][] = [
+  const cases: [string, ApiRequestError][] = [
     ['no response', httpError()],
     ["Vite proxy's empty 502", httpError(502, '')],
     ['502 with a body', httpError(502, { error: 'Bad gateway' })],
@@ -44,7 +38,7 @@ test("classifyLoadError: the server's own error text", () => {
   assert.deepEqual(classifyLoadError(httpError(404, { error: 'Not found' })), { kind: 'server', message: 'Not found' });
 });
 
-test("classifyLoadError: another status without text falls back to axios's message", () => {
+test("classifyLoadError: another status without text falls back to the request's message", () => {
   assert.deepEqual(
     classifyLoadError(httpError(418, '')),
     { kind: 'server', message: 'Request failed with status code 418' },

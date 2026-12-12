@@ -192,6 +192,23 @@ export function findForbiddenStrings(
     needles.filter((needle) => text.includes(needle)).map((needle) => ({ file, needle })));
 }
 
+/**
+ * Libraries no built chunk may contain (`client-fetch-api`): the browser makes its requests with
+ * `fetch` (src/utils/api.ts); axios is a server-only dependency.
+ */
+export const FORBIDDEN_MODULES: DenyRule[] = [
+  { pattern: /(^|\/)node_modules\/axios\//, reason: 'axios is server-only: the browser uses fetch through src/utils/api.ts' },
+];
+
+/** Every chunk holding a forbidden library module, one hit per chunk and rule (the first module). */
+export function forbiddenModuleHits(chunks: ChunkMap, rules: readonly DenyRule[] = FORBIDDEN_MODULES): DenyHit[] {
+  return Object.entries(chunks).sort(([a], [b]) => a.localeCompare(b)).flatMap(([file, chunk]) =>
+    rules.flatMap((rule) => {
+      const moduleId = chunk.moduleIds.find((id) => rule.pattern.test(id));
+      return moduleId ? [{ file, moduleId, reason: rule.reason }] : [];
+    }));
+}
+
 /** A chunk by its name (e.g. `vendor-antd-shell`) or by a prefix of its file name. */
 export function findChunk(chunks: ChunkMap, query: string): [string, ChunkInfo] | undefined {
   const entries = Object.entries(chunks);

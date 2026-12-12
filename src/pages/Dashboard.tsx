@@ -33,6 +33,7 @@ import { movieNumbers } from '../utils/movieNumbers';
 import { formatRevenue, drillableLabelAt, parseVote, VOTE_STEP, VOTE_MAX, MAX_NAMED_CATEGORIES } from '../utils/statsHelpers';
 import { makeDoughnut } from '../utils/chartData';
 import { RATING_BUCKETS, bucketToRange } from '../utils/chartBuckets';
+import { bucketsExtra } from '../components/Charts/chartTable';
 import { computeDashboard, formatVoteCount, lastAdded, addedDate, pickToWatch } from '../utils/dashboardData';
 import type { TabKey } from './Stats';
 import { useDrillDown } from '../contexts/DrilldownContext';
@@ -45,6 +46,8 @@ import { rowKey } from '../utils/rowKeys';
 const formatVoteBadge = (raw: string): string | null => (parseVote(raw) === null ? null : `⭐ ${raw}`);
 
 const NOT_RATED = 'Not rated';
+/** The rating chart's "Includes" tooltip line and table column (each bucket's real bounds). */
+const RATING_EXTRAS = [bucketsExtra(RATING_BUCKETS, 'vote')];
 
 const { Title, Text } = Typography;
 
@@ -293,7 +296,7 @@ const Dashboard: React.FC = () => {
           </Col>
           <Col xs={24} lg={12}>
             <MiniChartCard title="Rating Distribution" height={miniChartHeight}>
-              <BarChart data={ratingBucketData} isDark={isDark} onElementClick={handleRatingBucketClick} isClickable={isRatingBucketClickable} />
+              <BarChart data={ratingBucketData} isDark={isDark} extras={RATING_EXTRAS} onElementClick={handleRatingBucketClick} isClickable={isRatingBucketClickable} />
             </MiniChartCard>
           </Col>
           <Col xs={24} lg={12}>

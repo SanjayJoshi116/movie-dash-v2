@@ -40,6 +40,11 @@ jobs:
         env:
           SPEC_BASELINE_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
 
+      # Source files with no row in BUG_BACKLOG.md §6, and rows whose file is gone (review-tracker-check).
+      # A warning only: it prints to the log and the job summary and never fails the run.
+      - name: Review tracker covers every source file
+        run: npm run check:review-tracker
+
       - name: Type-check server
         run: npm run type-check:server
 

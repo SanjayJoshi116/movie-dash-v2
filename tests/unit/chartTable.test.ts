@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chartTableToCsv, extraTooltipLine, filmsExtra, tableFromChartData, tableFromMatrix, tableFromScatter } from '../../src/components/Charts/chartTable';
+import { bucketsExtra, chartTableToCsv, extraTooltipLine, extraTooltipLines, filmsExtra, tableFromChartData, tableFromMatrix, tableFromScatter } from '../../src/components/Charts/chartTable';
+import { RATING_BUCKETS } from '../../src/utils/chartBuckets';
 
 test('single series: one row per label, the dataset label as its column', () => {
   const t = tableFromChartData({ labels: ['English', 'French'], datasets: [{ label: 'Movies', data: [12, 3] }] });
@@ -68,4 +69,23 @@ test('extraTooltipLine: the films wording, the default label form, nothing for a
   assert.equal(extraTooltipLine(filmsExtra([1, 1200, null]), 1), '1,200 films');
   assert.equal(extraTooltipLine(filmsExtra([1, 12, null]), 2), null);
   assert.equal(extraTooltipLine({ label: 'Mean', values: [2.5] }, 0), 'Mean: 2.5');
+});
+
+test('a text extra: tooltip line as it is, table cell as it is, CSV cell formula-guarded', () => {
+  const includes = bucketsExtra(RATING_BUCKETS, 'vote');
+  assert.equal(includes.label, 'Includes');
+  assert.deepEqual(extraTooltipLines([includes, filmsExtra([3, 1])], 2), ['4.0 to under 6.0']);
+  assert.deepEqual(extraTooltipLines([includes, filmsExtra([3, 1])], 0), ['0.0 to under 2.0', '3 films']);
+
+  const data = { labels: ['0–2', '2–4'], datasets: [{ label: 'Movies', data: [3, 1] }] };
+  const table = tableFromChartData(data, undefined, [includes]);
+  assert.deepEqual(table.columns, ['Category', 'Movies', 'Includes']);
+  assert.deepEqual(table.rows[1], { label: '2–4', values: [1, '2.0 to under 4.0'], display: ['1', '2.0 to under 4.0'] });
+
+  // Blank text is no value; a text starting with a formula character is guarded in the CSV.
+  const odd = { label: 'Note', values: ['=HYPERLINK(1)', '  '] };
+  const oddTable = tableFromChartData(data, undefined, [odd]);
+  assert.deepEqual(oddTable.rows[1].display, ['1', '—']);
+  assert.equal(extraTooltipLines([odd], 1).length, 0);
+  assert.equal(chartTableToCsv(oddTable).split('\n')[1], "0–2,3,'=HYPERLINK(1)");
 });

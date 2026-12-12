@@ -6,7 +6,7 @@ import HorizontalBarChart from '../Charts/HorizontalBarChart';
 import LineChart from '../Charts/LineChart';
 import ScatterChart from '../Charts/ScatterChart';
 import ChartBlock from './ChartBlock';
-import { filmsExtra } from '../Charts/chartTable';
+import { bucketsExtra, filmsExtra } from '../Charts/chartTable';
 import { drillableLabelAt, VOTE_STEP, VOTE_MAX } from '../../utils/statsHelpers';
 import { bars } from '../../utils/chartData';
 import { VOTE_BUCKETS, bucketToRange } from '../../utils/chartBuckets';
@@ -16,6 +16,9 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useOpenFilmAt } from './statsMovie';
 import { CHART_PALETTE, CHART_PRIMARY, withAlpha } from '../../utils/chartTheme';
 import type { Movie } from '../../types/movie';
+
+/** Vote Average Distribution's "Includes" line and column (each bucket's real bounds). */
+const VOTE_EXTRAS = [bucketsExtra(VOTE_BUCKETS, 'vote')];
 
 interface RatingsTabProps { movies: Movie[] }
 
@@ -89,7 +92,7 @@ const RatingsTab: React.FC<RatingsTabProps> = ({ movies }) => {
     <Row gutter={[24, 24]}>
       <Col xs={24} lg={12}>
         <ChartBlock title="Vote Average Distribution" height={360} isDark={isDark} coverage={figures.voteDistribution.coverage}>
-          <BarChart data={voteDistData} isDark={isDark} onElementClick={handleVoteBucketClick} />
+          <BarChart data={voteDistData} isDark={isDark} extras={VOTE_EXTRAS} onElementClick={handleVoteBucketClick} />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>

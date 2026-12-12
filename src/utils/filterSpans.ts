@@ -80,6 +80,62 @@ export function alignToStep(v: number, min: number, max: number, step: number | 
   return best;
 }
 
+/** A slider's committed or reported range: [low, high]. */
+export type SliderRange = [number, number];
+type Range = SliderRange;
+
+/**
+ * A range slider's track as `RangeSlider` sees it: positions `min`…`max` by `step`, and, on a
+ * non-linear (`SliderScale`) track, the value ↔ position converters (identity otherwise).
+ */
+export interface SliderTrack {
+  min: number;
+  max: number;
+  /** `null` = no step (antd's `step={null}`): positions aren't aligned. */
+  step: number | null;
+  toSlider?: (value: number) => number;
+  fromSlider?: (position: number) => number;
+}
+
+const identity = (v: number) => v;
+
+/** A value's position on `track` (the value itself on a linear track). */
+export const toPosition = (track: SliderTrack, value: number): number => (track.toSlider ?? identity)(value);
+
+/**
+ * The range a slider commit stands for (`RangeSlider`'s `onCommit`). rc-slider reports positions
+ * aligned to `step`, so an end whose new position equals its committed bound's aligned position is
+ * an end the user didn't move: it keeps its exact committed value (a drill-down's 3.999 on a 0.1 track
+ * stays 3.999). Handles can cross (rc-slider's `allowCross` defaults to true) and values come back
+ * sorted, so an untouched bound may arrive at the other index: match by index first, then the other
+ * bound, using each committed bound at most once. Compared in positions; a moved end is converted back.
+ */
+export function keepUntouchedBounds(value: Range, next: Range, track: SliderTrack): Range {
+  const { min, max, step, toSlider = identity, fromSlider = identity } = track;
+  const aligned = value.map((v) => alignToStep(toSlider(v), min, max, step));
+  // In place = the handle reports its own committed bound; taken = that bound is already given out
+  // (kept apart: a bound taken by the other handle must not make this handle count as in place, B311).
+  const inPlace = next.map((n, i) => n === aligned[i]);
+  const taken = [...inPlace];
+  return next.map((n, i) => {
+    if (inPlace[i]) return value[i];
+    const j = 1 - i;
+    if (!taken[j] && n === aligned[j]) { taken[j] = true; return value[j]; }
+    return fromSlider(n);
+  }) as Range;
+}
+
+/**
+ * What a handle at `position` stands for: the exact committed bound when it sits on one (rc-slider
+ * reports step-aligned positions), else the position's own value. Drives the handle tooltip and
+ * `aria-valuetext`.
+ */
+export function boundAt(value: Range, position: number, track: SliderTrack): number {
+  const { min, max, step, toSlider = identity, fromSlider = identity } = track;
+  const at = alignToStep(position, min, max, step);
+  return value.find((v) => alignToStep(toSlider(v), min, max, step) === at) ?? fromSlider(position);
+}
+
 /** The largest 1, 2 or 5 × 10^k not above `x` (at least 1) — a readable slider step. */
 export function niceStep(x: number): number {
   if (!Number.isFinite(x) || x <= 1) return 1;

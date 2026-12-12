@@ -3,7 +3,7 @@ import { Row, Col } from 'antd';
 import BarChart from '../Charts/BarChart';
 import HorizontalBarChart from '../Charts/HorizontalBarChart';
 import ChartBlock from './ChartBlock';
-import { filmsExtra } from '../Charts/chartTable';
+import { bucketsExtra, filmsExtra } from '../Charts/chartTable';
 import { bars } from '../../utils/chartData';
 import { runtimeFigures } from '../../utils/runtimeFigures';
 import { RUNTIME_BUCKETS, bucketToRange } from '../../utils/chartBuckets';
@@ -13,6 +13,9 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useOpenFilmAt } from './statsMovie';
 import { CHART_PALETTE, CHART_PRIMARY } from '../../utils/chartTheme';
 import type { Movie } from '../../types/movie';
+
+/** The runtime bucket charts' "Includes" line and column (each bucket's real bounds). */
+const RUNTIME_INCLUDES = bucketsExtra(RUNTIME_BUCKETS, 'runtime');
 
 interface RuntimeTabProps { movies: Movie[] }
 
@@ -51,12 +54,12 @@ const RuntimeTab: React.FC<RuntimeTabProps> = ({ movies }) => {
     <Row gutter={[24, 24]}>
       <Col xs={24} lg={12}>
         <ChartBlock title="Runtime Distribution" height={320} isDark={isDark} coverage={figures.distribution.coverage}>
-          <BarChart data={distributionData} isDark={isDark} onElementClick={handleRuntimeBucketClick} isClickable={isDistributionClickable} />
+          <BarChart data={distributionData} isDark={isDark} extras={[RUNTIME_INCLUDES]} onElementClick={handleRuntimeBucketClick} isClickable={isDistributionClickable} />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
         <ChartBlock title="Avg Vote by Runtime Length" isDark={isDark} coverage={figures.voteByRuntime.coverage}>
-          <HorizontalBarChart data={runtimeBucketVoteData} isDark={isDark} extras={[filmsExtra(figures.voteByRuntime.counts)]} onElementClick={handleRuntimeBucketClick} />
+          <HorizontalBarChart data={runtimeBucketVoteData} isDark={isDark} extras={[RUNTIME_INCLUDES, filmsExtra(figures.voteByRuntime.counts)]} onElementClick={handleRuntimeBucketClick} />
         </ChartBlock>
       </Col>
       <Col xs={24}>

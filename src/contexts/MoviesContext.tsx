@@ -1,9 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
 import { CATALOGUE_COLUMNS, type Movie } from '../types/movie';
 import type { MoviesResponse } from '../types/api';
 import { classifyLoadError, firstLoadRetryDelay } from './moviesLoad';
 import { assignRowKeys } from '../utils/rowKeys';
+import { getJson, isAborted } from '../utils/api';
 
 /**
  * Every catalogue column becomes a string (`''` when missing or not a string) — a short row
@@ -107,8 +107,7 @@ export const MoviesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (stamp) lastLoadAtRef.current = Date.now();
     };
 
-    axios
-      .get<MoviesResponse>('/api/movies', { signal: controller.signal })
+    getJson<MoviesResponse>('/api/movies', { signal: controller.signal })
       .then((response) => {
         // A 200 that isn't a list (e.g. a proxy's HTML page) is a failed load, not data: every
         // page would otherwise crash on `.filter`. Thrown so the .catch below handles it.
@@ -118,9 +117,9 @@ export const MoviesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         finish(true);
         // An unchanged catalogue keeps its array identity, so nothing downstream recomputes. The
         // browser revalidates (no-cache + ETag) and hands a 304 over as a 200 with the same ETag.
-        const etag: unknown = response.headers.etag;
-        const sameData = typeof etag === 'string' && etag === etagRef.current;
-        etagRef.current = typeof etag === 'string' ? etag : undefined;
+        const { etag } = response;
+        const sameData = etag !== undefined && etag === etagRef.current;
+        etagRef.current = etag;
         if (!sameData) setMovies(assignRowKeys(response.data.map(normalizeMovie)));
         setLoading(false);
         setRefreshing(false);
@@ -128,7 +127,7 @@ export const MoviesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         settle();
       })
       .catch((err: unknown) => {
-        if (axios.isCancel(err)) return;
+        if (isAborted(err)) return;
         const failure = classifyLoadError(err);
         if (mode === 'check') {
           // Silent: the last data stays, with no message; the next check waits RECHECK_AFTER_MS again.
