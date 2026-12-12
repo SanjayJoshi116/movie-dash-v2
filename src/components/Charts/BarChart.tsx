@@ -13,9 +13,11 @@ interface BarChartProps extends ClickProps {
   isDark?: boolean;
   /** Per-element figures shown as tooltip lines and data-table columns (e.g. the films behind an average). */
   extras?: readonly ChartExtra[];
+  /** The value axis counts films: it starts at zero and ticks whole numbers only (B319). */
+  countAxis?: boolean;
 }
 
-const BarChart: React.FC<BarChartProps> = ({ data, isDark = true, extras, onElementClick, isClickable, clickAction }) => {
+const BarChart: React.FC<BarChartProps> = ({ data, isDark = true, extras, countAxis = false, onElementClick, isClickable, clickAction }) => {
   const a11y = useChartA11yProps();
   // Dev-only: e2e reads exact element positions from the instance (`chart-test-registry`).
   const chartRef = useRef<ChartJS<'bar'>>(null);
@@ -61,11 +63,13 @@ const BarChart: React.FC<BarChartProps> = ({ data, isDark = true, extras, onElem
         },
         y: {
           grid: { color: gridColor },
-          ticks: { color: tickColor },
+          // Only set for counts: an explicit false would override the bar controller's own zero baseline.
+          ...(countAxis ? { beginAtZero: true } : {}),
+          ticks: { color: tickColor, precision: countAxis ? 0 : undefined },
         },
       },
     };
-  }, [isDark, click, multiSeries, hasExtras, latest]);
+  }, [isDark, click, multiSeries, hasExtras, latest, countAxis]);
 
   return <Bar ref={chartRef} {...a11y} data={data} options={options} />;
 };

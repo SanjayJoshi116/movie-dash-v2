@@ -13,7 +13,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import PageTitle from './components/PageTitle';
 import { noteNavigation } from './utils/firstPage';
 import { retryableLazy, retryFailedLazies } from './utils/retryableLazy';
-import { ACCENT, DARK_SURFACES, FONT_STACK, LIGHT_PRIMARY_BUTTON, STATUS, THEME, DARK_TABS } from './theme/tokens';
+import { ACCENT, DARK_SURFACES, FONT_STACK, LIGHT_PRIMARY_BUTTON, LIGHT_SLIDER, STATUS, THEME, DARK_TABS } from './theme/tokens';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { setChartAnimation } from './utils/chartMotion';
 
@@ -163,11 +163,12 @@ const AppContent: React.FC = () => {
           },
           // Row hover from the theme variable; index.css's zebra rule leaves the hovered row to it.
           Table: { rowHoverBg: 'var(--row-hover)' },
+          // Light sliders: antd's defaults are near-white on the white card (B308), 3:1 rail, track and handle.
           ...(isDark ? {
             Drawer: {
               colorBgElevated: DARK_SURFACES.bgContainer,
             },
-          } : {}),
+          } : { Slider: LIGHT_SLIDER }),
         },
       }}
     >

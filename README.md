@@ -8,7 +8,7 @@ A full-stack movie analytics dashboard: a React frontend backed by an Express AP
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178c6)
 ![Ant Design](https://img.shields.io/badge/Ant%20Design-6.7-1677ff)
 
-**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 336 Playwright (299 E2E + 32 axe accessibility scans + 1 WebKit phone smoke + 4 production-build smoke) + 272 server API + 421 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable) · actor/country/company/keyword/missing-data filters with any/all matching and live option counts · multi-word search
+**Highlights:** Table/grid movie catalogue with poster art · add, refresh, bulk-delete or undo-delete movies without leaving the browser (TMDB search by title, actor or director) · 6 analytics tabs with click-to-filter drill-down, a global year-range slider, and per-chart PNG export · mobile bottom nav · hardened Express API (helmet, rate limiting, CORS allowlist) with gzip + caching · CSV export · 339 Playwright (302 E2E + 32 axe accessibility scans + 1 WebKit phone smoke + 4 production-build smoke) + 274 server API + 424 frontend unit · light/dark/system theme · filters in the address (bookmarkable, reloadable) · actor/country/company/keyword/missing-data filters with any/all matching and live option counts · multi-word search
 
 No hosted demo — this project runs locally against your own CSV dataset. See [Getting Started](#getting-started).
 
@@ -75,7 +75,7 @@ A global Release Year Range slider at the top of the page scopes every tab to a 
 | Tab | Contents |
 |---|---|
 | 📊 Overview | Summary cards (total, earliest/latest release, avg/longest/shortest runtime, total runtime in mins/hrs/days/yrs; longest/shortest open the film, earliest/latest the year) · Movies by language · Movies by country · Movies per year |
-| 🎬 People | Top 15 actors · Top 15 directors · Highest rated directors · Highest rated actors & actresses (2+ films, 50+ votes) · Movies by production company · Frequent director × actor pairs |
+| 🎬 People | Top 15 actors · Top 15 directors (films with no director left out) · Highest rated directors · Highest rated actors & actresses (2+ films, 50+ votes) · Top 15 production companies · Frequent director × actor pairs |
 | ⭐ Ratings | Vote distribution · Avg vote by language (ranked bar) · Avg vote by year (trend) · Avg vote by genre · Vote count (log) vs vote average (scatter; shades films with fewer than 50 votes; a point opens the film) |
 | ⏱ Runtime | Runtime distribution · Avg vote by runtime bucket · Avg runtime by decade · Top 50 longest films |
 | 💰 Box Office | Top 20 highest-grossing films · Top 20 highest-budget films · Top 20 most profitable films (revenue − budget) · Top 20 by ROI (revenue / budget) · Biggest flops · Budget vs revenue (log–log, break-even and 2.5× lines) · Median revenue by genre (mean and films beside it) |

@@ -228,13 +228,13 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
       </Row>
       <Row gutter={[24, 24]}>
         <Col xs={24} lg={12}>
-          <ChartBlock title="Movies by Language" height={360} isDark={isDark}><BarChart data={languageBarData} isDark={isDark} onElementClick={handleLanguageClick} isClickable={isLanguageClickable} /></ChartBlock>
+          <ChartBlock title="Movies by Language" height={360} isDark={isDark}><BarChart data={languageBarData} isDark={isDark} countAxis onElementClick={handleLanguageClick} isClickable={isLanguageClickable} /></ChartBlock>
         </Col>
         <Col xs={24} lg={12}>
-          <ChartBlock title="Movies by Country" height={360} isDark={isDark}><BarChart data={countryBarData} isDark={isDark} onElementClick={handleCountryClick} isClickable={isCountryClickable} /></ChartBlock>
+          <ChartBlock title="Movies by Country" height={360} isDark={isDark}><BarChart data={countryBarData} isDark={isDark} countAxis onElementClick={handleCountryClick} isClickable={isCountryClickable} /></ChartBlock>
         </Col>
         <Col xs={24}>
-          <ChartBlock title="Movies Released per Year" height={360} isDark={isDark}><LineChart data={yearLineData} isDark={isDark} onElementClick={handleYearClick} isClickable={isYearClickable} /></ChartBlock>
+          <ChartBlock title="Movies Released per Year" height={360} isDark={isDark}><LineChart data={yearLineData} isDark={isDark} countAxis onElementClick={handleYearClick} isClickable={isYearClickable} /></ChartBlock>
         </Col>
       </Row>
     </>

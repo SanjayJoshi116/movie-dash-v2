@@ -287,7 +287,7 @@ const Dashboard: React.FC = () => {
         <Row gutter={[SPACING.lg, SPACING.lg]}>
           <Col xs={24} lg={12}>
             <MiniChartCard title={yearRangeTitle} height={miniChartHeight}>
-              <LineChart data={yearTrendData} isDark={isDark} onElementClick={handleYearClick} isClickable={isYearClickable} />
+              <LineChart data={yearTrendData} isDark={isDark} countAxis onElementClick={handleYearClick} isClickable={isYearClickable} />
             </MiniChartCard>
           </Col>
           <Col xs={24} lg={12}>
@@ -297,7 +297,7 @@ const Dashboard: React.FC = () => {
           </Col>
           <Col xs={24} lg={12}>
             <MiniChartCard title="Rating Distribution" height={miniChartHeight}>
-              <BarChart data={ratingBucketData} isDark={isDark} extras={RATING_EXTRAS} onElementClick={handleRatingBucketClick} isClickable={isRatingBucketClickable} />
+              <BarChart data={ratingBucketData} isDark={isDark} countAxis extras={RATING_EXTRAS} onElementClick={handleRatingBucketClick} isClickable={isRatingBucketClickable} />
             </MiniChartCard>
           </Col>
           <Col xs={24} lg={12}>

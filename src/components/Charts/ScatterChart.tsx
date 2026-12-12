@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef } from 'react';
 import { Scatter } from 'react-chartjs-2';
 import type { Chart as ChartJS, ChartData, ChartOptions, Plugin, TooltipItem } from 'chart.js';
 import { useLatest } from '../../hooks/useLatest';
-import { FONT_STACK } from '../../theme/tokens';
+import { FONT_STACK, THEME } from '../../theme/tokens';
 import { formatNumber, useClickHandlers, type ClickProps } from './chartHelpers';
 import { chartInk } from '../../utils/chartTheme';
 import { useChartA11yProps, useReportChartTable } from './chartTitle';
@@ -21,6 +21,19 @@ export interface ScatterBand {
 export interface ScatterGuide {
   ratio: number;
   label: string;
+}
+
+interface GuideEnds { label: string; p0: { x: number; y: number }; p1: { x: number; y: number } }
+
+/** Each guide's pixel ends at the x axis's minimum and maximum (y = ratio · x), with its label. */
+function guideEnds(chart: ChartJS<'scatter'>, guides: readonly ScatterGuide[] | undefined): GuideEnds[] {
+  const { x, y } = chart.scales;
+  if (!x || !y || !guides) return [];
+  return guides.map(({ ratio, label }) => ({
+    label,
+    p0: { x: x.getPixelForValue(x.min), y: y.getPixelForValue(ratio * x.min) },
+    p1: { x: x.getPixelForValue(x.max), y: y.getPixelForValue(ratio * x.max) },
+  }));
 }
 
 interface ScatterChartProps extends ClickProps {
@@ -62,38 +75,26 @@ const ScatterChart: React.FC<ScatterChartProps> = ({
   const bandPlugin = useMemo<Plugin<'scatter'>>(() => ({
     id: 'scatterBand',
     beforeDatasetsDraw: (chart: ChartJS<'scatter'>) => {
-      const { xBand: band, guides: lines } = latest.current;
-      const { x, y } = chart.scales;
-      if (!x || !y) return;
+      const { xBand: band } = latest.current;
+      const ends = guideEnds(chart, latest.current.guides);
+      const { x } = chart.scales;
+      if (!x) return;
       const { ctx, chartArea } = chart;
       const ink = chartInk(latest.current.isDark);
-      if (lines?.length) {
-        // Each guide from the axis minimum to its maximum, clipped to the plot.
+      if (ends.length) {
+        // Each guide from the axis minimum to its maximum, clipped to the plot; labels come after the points.
         ctx.save();
         ctx.beginPath();
         ctx.rect(chartArea.left, chartArea.top, chartArea.right - chartArea.left, chartArea.bottom - chartArea.top);
         ctx.clip();
         ctx.strokeStyle = ink.tick;
-        ctx.fillStyle = ink.tick;
         ctx.lineWidth = 1;
         ctx.setLineDash([4, 4]);
-        ctx.font = `11px ${FONT_STACK}`;
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'bottom';
-        for (const guide of lines) {
-          const x0 = x.min;
-          const x1 = x.max;
-          const p0 = { x: x.getPixelForValue(x0), y: y.getPixelForValue(guide.ratio * x0) };
-          const p1 = { x: x.getPixelForValue(x1), y: y.getPixelForValue(guide.ratio * x1) };
+        for (const { p0, p1 } of ends) {
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.stroke();
-          // The label where the line leaves the plot: its right end, or its top for a steep line.
-          const t = p1.y < chartArea.top ? (p0.y - chartArea.top) / (p0.y - p1.y) : 1;
-          const lx = Math.min(chartArea.right, p0.x + (p1.x - p0.x) * t) - 4;
-          const ly = Math.max(chartArea.top + 12, p0.y + (p1.y - p0.y) * t) - 2;
-          ctx.fillText(guide.label, lx, ly);
         }
         ctx.restore();
       }
@@ -108,6 +109,35 @@ const ScatterChart: React.FC<ScatterChartProps> = ({
       ctx.font = `11px ${FONT_STACK}`;
       ctx.textBaseline = 'top';
       ctx.fillText(band.label, chartArea.left + 6, chartArea.top + 6);
+      ctx.restore();
+    },
+    // The guides' labels where each line leaves the plot (its right end, or its top for a steep line).
+    // That's where the dots are densest, so they're drawn after the points, on a page-coloured plate.
+    afterDatasetsDraw: (chart: ChartJS<'scatter'>) => {
+      const ends = guideEnds(chart, latest.current.guides);
+      if (!ends.length) return;
+      const { ctx, chartArea } = chart;
+      const isDark = latest.current.isDark;
+      const plate = THEME[isDark ? 'dark' : 'light'].exportBg;
+      const ink = chartInk(isDark).tick;
+      ctx.save();
+      // Clipped like the lines: a guide that never crosses the plot keeps its label off the axes.
+      ctx.beginPath();
+      ctx.rect(chartArea.left, chartArea.top, chartArea.right - chartArea.left, chartArea.bottom - chartArea.top);
+      ctx.clip();
+      ctx.font = `11px ${FONT_STACK}`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom';
+      for (const { label, p0, p1 } of ends) {
+        const t = p1.y < chartArea.top ? (p0.y - chartArea.top) / (p0.y - p1.y) : 1;
+        const lx = Math.min(chartArea.right, p0.x + (p1.x - p0.x) * t) - 4;
+        const ly = Math.max(chartArea.top + 12, p0.y + (p1.y - p0.y) * t) - 2;
+        const width = ctx.measureText(label).width;
+        ctx.fillStyle = plate;
+        ctx.fillRect(lx - width - 3, ly - 13, width + 6, 15);
+        ctx.fillStyle = ink;
+        ctx.fillText(label, lx, ly);
+      }
       ctx.restore();
     },
   }), [latest]);

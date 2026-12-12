@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-12
+
+The seven bugs open at 0.27.0, fixed directly (no OpenSpec change); the fixes went through `/simplify`, `/code-review` (high) and `/security-review` (no findings), and narrowed runs passed (server 26, unit 27, Playwright 159).
+
+### Fixed
+
+- **B308 (Medium):** light theme sliders (Stats Release Year Range, the Movies Filters drawer) were near-white on the white card; rail, track and handle now come from `LIGHT_SLIDER` (`src/theme/tokens.ts`, antd `components.Slider` in `App.tsx`), each at least 3:1 on the card and the page (`themeTokens.test.ts`).
+- **B262:** clicking Stats in the nav no longer adds a duplicate history entry: the link carries the default tab's address (`NAV_ITEMS` `search`), so on Overview the same URL replaces, and Stats now reads its tab from the address on every render, so from another tab (which used to stay put behind a duplicate entry) it moves to Overview in one entry; a crashed Stats page still resets from it.
+- **B304:** Top 15 Directors leaves out films with no director (they ranked first as "Unknown") and says so ("Based on N of M movies with a known director").
+- **B305:** the People tab's "Movies by Production Company" doughnut (about 90 % "Other" on a real catalogue) is now "Top 15 Production Companies", a ranked bar chart that drills down by company, with a coverage line when some films name none.
+- **B306:** Budget vs Revenue's guide labels ("Break-even", "2.5× budget") are drawn after the points on a page-coloured plate, so the dot cloud no longer hides them.
+- **B318:** a bulk delete no longer fills the 20-entry Undo trash, so it can't evict a single delete whose Undo notice is still open; a bulk delete is recovered from its pinned backup.
+- **B319:** count charts (Overview language, country and year; Dashboard trend and rating buckets; Ratings vote distribution; Runtime distribution; People top actors, directors, companies and pairs; Explore genre bar) start at zero and tick whole numbers only, via an opt-in `countAxis` on `BarChart`, `LineChart` and `HorizontalBarChart`.
+
 ## [0.27.0] - 2026-12-12
 
 IDEAS.md open-ideas index: seven changes proposed 2026-12-12 (`template-starter-cleanup`, `repo-hygiene-files`, `docs-truth-pass`, `release-routine-checks`, `agent-context-slim`, `screenshot-script`, `backups-pin-operation-start`); all seven implemented, tested (narrowed runs) and archived.
@@ -14,7 +28,7 @@ IDEAS.md open-ideas index: seven changes proposed 2026-12-12 (`template-starter-
 - **Starter template** (`template-starter-cleanup`): `public/movies.template.csv`'s five fictional rows use ids 9000001–9000005 (outside TMDB's range, so Add Movie never shows a real film as added), `, `-joined keywords like an import writes, and no poster URLs (no more 404s to `image.tmdb.org`). Server tests no longer read it (only its header): `FIXTURES.basic` is built in code. The e2e guard answers every TMDB image request with a local stub PNG. New `tests/unit/template.test.ts`.
 - **Repository hygiene** (`repo-hygiene-files`): new `.gitattributes` pins LF for every text file; `src/main.tsx`, committed with CRLF and stray CRs (so git treated it as binary), is LF now. Existing Windows clones whose working copies are CRLF may show files as modified after pulling; `git rm --cached -r . && git reset --hard` re-checks them out. `.gitignore` covers every CSV/Excel copy and Excel lock file under `src/` and every `.env*` variant except `.env.example`, and drops the dead `.vscode` lines. `.env.example` ships `TMDB_API_KEY=` blank (a forgotten edit now reads "not configured" instead of a TMDB 401), says which TMDB credential to paste, and lists `API_RATE_LIMIT`.
 - **Docs truth** (`docs-truth-pass`): README's stale facts fixed (the API routes the browser uses, formula prefixes incl. tab and CR, 17 core + optional columns, `retryableLazy()` routes, ~316 kB landing JS); Project Structure trimmed to folders and key files; test counts kept only in Highlights; a new **Known limits** section. `features.txt` retired: its few unique items (top-bar refresh spinner, template download, the 404 page) are in README. CLAUDE.md names the real server route files and lists `CHANGELOG.md`; the two `docs/` reports carry a historical-snapshot banner (and the review's `unify-chart-colors` is marked as shipped in 0.9.1). The `movie-browsing` and `server-resilience` spec Purposes describe what they cover.
-- **Agent context** (`agent-context-slim`): CLAUDE.md is split by folder — the root (loaded every session) goes from ~150 KB to ~24 KB with a **Hard rules** block at the top and a map; `src/CLAUDE.md`, `src/components/Charts/CLAUDE.md`, `server/CLAUDE.md` and `tests/CLAUDE.md` load only when work touches those folders. Bug IDs, change names, dates and before/after figures were taken out of the guidance (they live here and in BUG_BACKLOG). BUG_BACKLOG.md opens with a short status line (its old update log is appended to this file) and §0's stale table is gone. IDEAS.md keeps the open ideas (~42 KB); the finished batches moved unchanged to `docs/ideas-done.md`.
+- **Agent context** (`agent-context-slim`): CLAUDE.md is split by folder — the root (loaded every session) goes from ~150 KB to ~24 KB with a **Hard rules** block at the top and a map; `src/CLAUDE.md`, `src/components/Charts/CLAUDE.md`, `server/CLAUDE.md` and `tests/CLAUDE.md` load only when work touches those folders. Bug IDs, change names, dates and before/after figures were taken out of the guidance (they live here and in BUG_BACKLOG). BUG_BACKLOG.md opens with a short status line (its old update log is appended to this file) and §0's stale table is gone. IDEAS.md is now a short index (no open ideas left); every finished batch, A–O and this release's Batch P (data, docs and repo files) with the coverage tables, moved unchanged to `docs/ideas-done.md`.
 
 ### Added
 

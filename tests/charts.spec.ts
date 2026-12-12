@@ -52,6 +52,21 @@ test.describe('Chart readability', () => {
     await expect.poll(() => canvasTexts(canvas)).toContain(LONG);
   });
 
+  // B319: one film a year used to tick 0.2 … 1.0, and a flat line started above zero.
+  test('count axes start at zero and tick whole numbers only', async ({ page }) => {
+    await mockMovies(page, Array.from({ length: 5 }, (_, k) => makeMovie(k + 1, { 'Release Year': String(2001 + k), Language: 'en' })));
+    await recordCanvasText(page);
+    await page.goto('/stats?tab=overview');
+    await waitForStats(page);
+    for (const title of ['Movies Released per Year', 'Movies by Language']) {
+      const canvas = chartCanvas(page, title);
+      await canvas.scrollIntoViewIfNeeded();
+      await expect.poll(() => canvasTexts(canvas), title).toContain('0');
+      const texts = await canvasTexts(canvas);
+      expect(texts.filter((t) => /^\d+\.\d+$/.test(t)), `${title}: fractional ticks`).toEqual([]);
+    }
+  });
+
   test('a doughnut tooltip and its data table give each segment\'s share', async ({ page }) => {
     // Drama 3 of 5 (60%), Comedy and Action 1 each (20%).
     await mockMovies(page, [

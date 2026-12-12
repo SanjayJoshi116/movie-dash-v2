@@ -1,7 +1,7 @@
 import type { Movie } from '../types/movie';
 import { movieNumbers } from './movieNumbers';
 import {
-  averagesBy, coverage, groupByField, ratingPool, splitNames, topBy, topN, topNWithOther,
+  averagesBy, coverage, groupByField, ratingPool, splitNames, topBy, topN,
   MIN_VOTES_FOR_RATING, type Coverage, type FigureSeries,
 } from './statsHelpers';
 
@@ -14,9 +14,10 @@ const TOP = 15;
 
 export interface PeopleFigures {
   topActors: FigureSeries;
+  /** Films with no director are left out (they'd rank first as "Unknown"), with a coverage line. */
   topDirectors: FigureSeries;
-  /** Movies per production company: 7 largest + "Other". */
-  companies: Record<string, number>;
+  /** The 15 production companies with the most films (no "Other": thousands of small companies would swamp it). */
+  companies: FigureSeries;
   ratedDirectors: FigureSeries;
   ratedActors: FigureSeries;
   /** Director × actor pairs with 2+ films together; `directors`/`actors` parallel to the labels. */
@@ -57,10 +58,10 @@ function directorActorPairs(movies: Movie[]): PeopleFigures['pairs'] {
   };
 }
 
-const counts = (top: [string, number][]): FigureSeries => ({
+const counts = (top: [string, number][], cover: Coverage | null = null): FigureSeries => ({
   labels: top.map(([name]) => name),
   values: top.map(([, c]) => c),
-  coverage: null,
+  coverage: cover,
 });
 
 /**
@@ -82,6 +83,8 @@ function ratedPeople(
   };
 }
 
+const hasDirector = (m: Movie) => m.Director.trim() !== '';
+
 export function peopleFigures(movies: Movie[]): PeopleFigures {
   const { pool, cutoffApplied } = ratingPool(movies);
   const inPool = new Set(pool);
@@ -92,9 +95,15 @@ export function peopleFigures(movies: Movie[]): PeopleFigures {
   );
   return {
     topActors: counts(topN(groupByField(movies, 'Actors/Actresses'), TOP)),
-    topDirectors: counts(topN(groupByField(movies, 'Director'), TOP)),
-    companies: topNWithOther(groupByField(movies, 'Production Company')),
-    ratedDirectors: ratedPeople(pool, (m) => (m.Director ? [m.Director] : []), ratedCoverage),
+    topDirectors: counts(
+      topN(groupByField(movies.filter(hasDirector), 'Director'), TOP),
+      coverage(movies, hasDirector, 'with a known director'),
+    ),
+    companies: counts(
+      topN(groupByField(movies, 'Production Company'), TOP),
+      coverage(movies, (m) => splitNames(m['Production Company']).length > 0, 'with a known production company'),
+    ),
+    ratedDirectors: ratedPeople(pool, (m) => (hasDirector(m) ? [m.Director.trim()] : []), ratedCoverage),
     ratedActors: ratedPeople(pool, (m) => splitNames(m['Actors/Actresses']), ratedCoverage),
     pairs: directorActorPairs(movies),
   };

@@ -88,7 +88,7 @@ const ExploreTab: React.FC<ExploreTabProps> = ({ movies }) => {
     <Row gutter={[24, 24]}>
       <Col xs={24} lg={12}>
         <ChartBlock title="Genre Distribution (Top 20)" isDark={isDark}>
-          <HorizontalBarChart data={genreBarData} isDark={isDark} onElementClick={handleGenreClick} />
+          <HorizontalBarChart data={genreBarData} isDark={isDark} countAxis onElementClick={handleGenreClick} />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>

@@ -73,6 +73,22 @@ export const DARK_TABS = { itemColor: 'rgba(255, 255, 255, 0.55)', divider: 'rgb
 /** Light theme's primary button: white text on #4f46e5 is 6.3:1; on ACCENT it was 3.0:1 (B230). */
 export const LIGHT_PRIMARY_BUTTON = { base: THEME.light.accentText, hover: '#4338ca', active: '#3730a3' } as const;
 
+/**
+ * Light theme sliders (B308): antd's defaults (a near-transparent rail, a track and handle derived from
+ * ACCENT) were near-white on the white glass card. Rail, track and handle each keep 3:1 against it
+ * (WCAG 1.4.11), checked in `themeTokens.test.ts`; the dark theme keeps antd's. Keys are antd's Slider tokens.
+ */
+export const LIGHT_SLIDER = {
+  railBg: '#86889f',
+  railHoverBg: '#7f8199',
+  trackBg: LIGHT_PRIMARY_BUTTON.base,
+  trackHoverBg: LIGHT_PRIMARY_BUTTON.hover,
+  handleColor: LIGHT_PRIMARY_BUTTON.base,
+  handleActiveColor: LIGHT_PRIMARY_BUTTON.active,
+  dotBorderColor: '#86889f',
+  dotActiveBorderColor: LIGHT_PRIMARY_BUTTON.base,
+} as const;
+
 /** Status colours shared by both themes. */
 export const STATUS = { success: '#34d399', warning: '#fbbf24' } as const;
 

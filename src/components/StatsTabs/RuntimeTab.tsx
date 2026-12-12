@@ -54,7 +54,7 @@ const RuntimeTab: React.FC<RuntimeTabProps> = ({ movies }) => {
     <Row gutter={[24, 24]}>
       <Col xs={24} lg={12}>
         <ChartBlock title="Runtime Distribution" height={320} isDark={isDark} coverage={figures.distribution.coverage}>
-          <BarChart data={distributionData} isDark={isDark} extras={[RUNTIME_INCLUDES]} onElementClick={handleRuntimeBucketClick} isClickable={isDistributionClickable} />
+          <BarChart data={distributionData} isDark={isDark} countAxis extras={[RUNTIME_INCLUDES]} onElementClick={handleRuntimeBucketClick} isClickable={isDistributionClickable} />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>

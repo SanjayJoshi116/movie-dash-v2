@@ -658,22 +658,15 @@ test.describe('Stats film clicks', () => {
     await expectTotal(page, 6);
   });
 
-  test('a company segment drills down within the year scope; "Other" is not a target', async ({ page }) => {
+  // spec: analytics-drilldown | Company drill-down within a scope
+  test('a company bar drills down within the year scope', async ({ page }) => {
     const companies = ['Big Studio', 'Big Studio', 'Big Studio', 'A Co', 'B Co', 'C Co', 'D Co', 'E Co', 'F Co', 'G Co', 'H Co'];
     await mockMovies(page, companies.map((c, i) => makeMovie(i + 1, { 'Production Company': c })));
-    await page.goto('/stats?tab=people');
-    await waitForStats(page);
-    const title = 'Movies by Production Company';
-    await statsChartCard(page, title).getByRole('button', { name: 'Show data' }).click();
-    const other = chartDataTable(page, title).getByRole('rowheader', { name: 'Other', exact: true });
-    await expect(other).toBeVisible();
-    await expect(other.getByRole('button')).toHaveCount(0);
-
-    // Within 2001–2003 every film is Big Studio's: the doughnut is one full ring.
+    // Within 2001–2003 every film is Big Studio's: one bar.
     await page.goto('/stats?tab=people&year=2001-2003');
     await waitForStats(page);
-    const canvas = chartCanvas(page, title);
-    await expect(canvas).toBeVisible();
+    const title = 'Top 15 Production Companies';
+    await expect(chartCanvas(page, title)).toBeVisible();
     await clickChartElement(page, title, 0);
     await expectMoviesPage(page);
     await expect(filterChip(page, 'Big Studio')).toBeVisible();

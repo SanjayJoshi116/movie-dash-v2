@@ -124,7 +124,6 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
           const deleted = ids.filter((id) => store.has(id));
           const missing = ids.filter((id) => !store.has(id));
           if (deleted.length === 0) return { deleted, missing };
-          const removedRows = deleted.map((id) => [id, store.get(id)] as const);
           const gone = new Set(deleted);
           try {
             await tx.rewrite(store.list().filter((m) => !gone.has(m['Movie ID'])), { operation });
@@ -133,7 +132,10 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
             await tx.reload();
             continue;
           }
-          for (const [id, row] of removedRows) if (row) remember(id, row);
+          // No Undo trash for bulk rows (B318): up to 200 would evict the last single deletes, whose
+          // Undo notice may still be open; a bulk delete is recovered from its pinned backup. An older
+          // entry for a removed id goes, so its Undo can't bring back a row from before a re-import.
+          trash = trash.filter((t) => !gone.has(t.id));
           return { deleted, missing };
         }
       });

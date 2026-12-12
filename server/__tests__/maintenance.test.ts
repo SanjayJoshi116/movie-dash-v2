@@ -178,8 +178,26 @@ describe('Many movies can be deleted at once', () => {
     assert.deepEqual(res.body, { deleted: ['2', '3'], missing: ['9'] });
     assert.equal(renames.calls(), 1);
     assert.deepEqual((await readCsvRows(s.csvPath)).map((r) => r['Movie ID']), ['1']);
-    // Each deleted id can be undone like a single delete.
-    assert.equal((await request(s.baseUrl, '/api/movies/3/restore', { method: 'POST' })).status, 201);
+    // B318: bulk rows skip the Undo trash (their recovery is the pinned backup).
+    assert.equal((await request(s.baseUrl, '/api/movies/3/restore', { method: 'POST' })).status, 404);
+  });
+
+  it('a big bulk delete leaves a single delete\'s Undo in the trash (B318)', async () => {
+    const s = await start();
+    const ids = Array.from({ length: 30 }, (_, i) => String(100 + i));
+    fs.writeFileSync(s.csvPath, [HEADER, csvRow('1', 'Single'), ...ids.map((id) => csvRow(id, `Bulk ${id}`))].join('\n') + '\n', 'utf8');
+    assert.equal((await request(s.baseUrl, '/api/movies/1', { method: 'DELETE' })).status, 200);
+    assert.equal((await postJson(s.baseUrl, '/api/movies/bulk-delete', { ids })).status, 200);
+    assert.equal((await request(s.baseUrl, '/api/movies/1/restore', { method: 'POST' })).status, 201);
+  });
+
+  it('a bulk delete drops an older Undo entry for the same id, so Undo can\'t bring back a stale row', async () => {
+    const s = await start();
+    fs.writeFileSync(s.csvPath, [HEADER, csvRow('1', 'Old')].join('\n') + '\n', 'utf8');
+    assert.equal((await request(s.baseUrl, '/api/movies/1', { method: 'DELETE' })).status, 200);
+    fs.writeFileSync(s.csvPath, [HEADER, csvRow('1', 'Re-imported')].join('\n') + '\n', 'utf8');
+    assert.equal((await postJson(s.baseUrl, '/api/movies/bulk-delete', { ids: ['1'] })).status, 200);
+    assert.equal((await request(s.baseUrl, '/api/movies/1/restore', { method: 'POST' })).status, 404);
   });
 
   it('nothing to delete: no rewrite', async () => {

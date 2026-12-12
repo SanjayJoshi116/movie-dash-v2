@@ -96,7 +96,6 @@ analytics-drilldown | Bucket drill-down
 analytics-drilldown | Category average rankings need enough films | Small catalogue
 analytics-drilldown | Cell drill-down
 analytics-drilldown | Co-production
-analytics-drilldown | Company drill-down within a scope
 analytics-drilldown | Count link
 analytics-drilldown | Count tooltip
 analytics-drilldown | Country drill-down
@@ -154,7 +153,6 @@ analytics-drilldown | Opening a flop
 analytics-drilldown | Opening a ranked film
 analytics-drilldown | Opening a scatter point
 analytics-drilldown | Opening the longest film
-analytics-drilldown | Other segment
 analytics-drilldown | Pair drill-down
 analytics-drilldown | Range now covers everything
 analytics-drilldown | Range with no releases

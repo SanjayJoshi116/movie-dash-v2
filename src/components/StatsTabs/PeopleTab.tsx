@@ -1,11 +1,10 @@
 import React, { useMemo } from 'react';
 import { Row, Col } from 'antd';
 import HorizontalBarChart from '../Charts/HorizontalBarChart';
-import DoughnutChart from '../Charts/DoughnutChart';
 import ChartBlock from './ChartBlock';
 import { filmsExtra } from '../Charts/chartTable';
 import { drillableLabelAt } from '../../utils/statsHelpers';
-import { bars, makeDoughnut } from '../../utils/chartData';
+import { bars } from '../../utils/chartData';
 import { peopleFigures, MIN_FILMS } from '../../utils/peopleFigures';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -25,7 +24,7 @@ const PeopleTab: React.FC<PeopleTabProps> = ({ movies }) => {
   const ratedDirectorsData = useMemo(() => bars(figures.ratedDirectors, 'Avg Vote', CHART_PALETTE[6]), [figures]);
   const ratedActorsData = useMemo(() => bars(figures.ratedActors, 'Avg Vote', CHART_PALETTE[5]), [figures]);
   const pairsData = useMemo(() => bars(figures.pairs, 'Films together', CHART_PALETTE[3]), [figures]);
-  const companyDoughnutData = useMemo(() => makeDoughnut(figures.companies, 'Movies by Company', isDark), [figures, isDark]);
+  const companiesData = useMemo(() => bars(figures.companies, 'Movies', CHART_PALETTE[2]), [figures]);
 
   // Plain functions: the chart wrappers read callbacks at event time (useLatest), so identity doesn't matter.
   const handleDirectorClick = (index: number) => {
@@ -42,12 +41,10 @@ const PeopleTab: React.FC<PeopleTabProps> = ({ movies }) => {
     const name = drillableLabelAt(ratedActorsData.labels, index);
     if (name) drillDown({ actors: [name] });
   };
-  // "Other" is many companies: not a drill-down target.
   const handleCompanyClick = (index: number) => {
-    const name = drillableLabelAt(companyDoughnutData.labels, index);
+    const name = drillableLabelAt(companiesData.labels, index);
     if (name) drillDown({ companies: [name] });
   };
-  const isCompanyClickable = (index: number) => drillableLabelAt(companyDoughnutData.labels, index) !== null;
 
   // A pair opens the films both made together: director and actor filters at once.
   const handlePairClick = (index: number) => {
@@ -64,10 +61,10 @@ const PeopleTab: React.FC<PeopleTabProps> = ({ movies }) => {
   return (
     <Row gutter={[24, 24]}>
       <Col xs={24} lg={12}>
-        <ChartBlock title="Top 15 Actors & Actresses" isDark={isDark}><HorizontalBarChart data={topActorsData} isDark={isDark} onElementClick={handleActorClick} /></ChartBlock>
+        <ChartBlock title="Top 15 Actors & Actresses" isDark={isDark}><HorizontalBarChart data={topActorsData} isDark={isDark} countAxis onElementClick={handleActorClick} /></ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
-        <ChartBlock title="Top 15 Directors" isDark={isDark}><HorizontalBarChart data={topDirectorsData} isDark={isDark} onElementClick={handleDirectorClick} isClickable={isDirectorClickable} /></ChartBlock>
+        <ChartBlock title="Top 15 Directors" isDark={isDark} coverage={figures.topDirectors.coverage}><HorizontalBarChart data={topDirectorsData} isDark={isDark} countAxis onElementClick={handleDirectorClick} isClickable={isDirectorClickable} /></ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
         <ChartBlock title={`Highest Rated Directors (${MIN_FILMS}+ films)`} isDark={isDark} coverage={figures.ratedDirectors.coverage}>
@@ -80,11 +77,11 @@ const PeopleTab: React.FC<PeopleTabProps> = ({ movies }) => {
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
-        <ChartBlock title="Movies by Production Company" height={440} isDark={isDark}><DoughnutChart data={companyDoughnutData} isDark={isDark} onElementClick={handleCompanyClick} isClickable={isCompanyClickable} /></ChartBlock>
+        <ChartBlock title="Top 15 Production Companies" isDark={isDark} coverage={figures.companies.coverage}><HorizontalBarChart data={companiesData} isDark={isDark} countAxis onElementClick={handleCompanyClick} /></ChartBlock>
       </Col>
       <Col xs={24} lg={12}>
         <ChartBlock title="Frequent Director × Actor Pairs" isDark={isDark}>
-          <HorizontalBarChart data={pairsData} isDark={isDark} onElementClick={handlePairClick} />
+          <HorizontalBarChart data={pairsData} isDark={isDark} countAxis onElementClick={handlePairClick} />
         </ChartBlock>
       </Col>
     </Row>

@@ -19,8 +19,36 @@ test.describe('Navigation', () => {
     await page.goto('/');
     await page.waitForSelector('.ant-layout-sider');
     await page.getByRole('link', { name: 'Stats' }).click();
-    await expect(page).toHaveURL('/stats');
+    await expect(page).toHaveURL('/stats?tab=overview');
     await expect(page.getByText('📊 Statistics Dashboard')).toBeVisible();
+  });
+
+  // B262: on Stats' default address the link is the same URL, so it adds no history entry.
+  test('clicking Stats on the Overview tab adds no history entry', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('link', { name: 'Stats', exact: true }).click();
+    await waitForStats(page);
+    await expect(page).toHaveURL('/stats?tab=overview');
+    const entries = await page.evaluate(() => history.length);
+    await page.getByRole('link', { name: 'Stats', exact: true }).click();
+    await expect(page).toHaveURL('/stats?tab=overview');
+    expect(await page.evaluate(() => history.length)).toBe(entries);
+    await page.goBack();
+    await expect(page).toHaveURL('/');
+  });
+
+  test('clicking Stats on another tab moves to Overview in one history entry', async ({ page }) => {
+    await page.goto('/');
+    await page.goto('/stats?tab=people');
+    await waitForStats(page);
+    const entries = await page.evaluate(() => history.length);
+    await page.getByRole('link', { name: 'Stats', exact: true }).click();
+    await expect(page).toHaveURL('/stats?tab=overview');
+    await expect(page.getByRole('tab', { name: /Overview/, selected: true })).toBeVisible();
+    expect(await page.evaluate(() => history.length)).toBe(entries + 1);
+    await page.goBack();
+    await expect(page).toHaveURL('/stats?tab=people');
+    await expect(page.getByRole('tab', { name: /People/, selected: true })).toBeVisible();
   });
 
   test('sidebar navigates to Movies page', async ({ page }) => {
@@ -309,7 +337,7 @@ test.describe('Mobile', () => {
     await expect(movieCards(page).first()).toBeVisible();
 
     await nav.getByRole('link', { name: 'Stats', exact: true }).click();
-    await expect(page).toHaveURL('/stats');
+    await expect(page).toHaveURL('/stats?tab=overview');
     await expect(page.getByRole('heading', { name: 'Statistics Dashboard', exact: true })).toBeVisible();
 
     await nav.getByRole('link', { name: 'Dashboard', exact: true }).click();

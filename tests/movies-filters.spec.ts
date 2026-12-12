@@ -320,7 +320,7 @@ test.describe('Filter Persistence', () => {
     await expect(filterChip(page, 'Search: drama')).toBeVisible();
 
     await page.getByRole('link', { name: 'Stats' }).click();
-    await expect(page).toHaveURL('/stats');
+    await expect(page).toHaveURL('/stats?tab=overview');
     await page.getByRole('link', { name: 'Movies' }).click();
     await waitForTable(page);
 

@@ -441,19 +441,19 @@ On the Stats page, a chart element that stands for one film SHALL open that film
 - **THEN** each bar opens the drawer for its own film
 
 ### Requirement: People and company charts drill down
-The bars of "Top 15 Actors & Actresses" and "Highest Rated Actors & Actresses" SHALL drill down to the Movies page filtered by that actor, and the segments of "Movies by Production Company" SHALL drill down by that company, within the Stats scope like every Stats drill-down. "Other" SHALL NOT be a drill-down target.
+The bars of "Top 15 Actors & Actresses" and "Highest Rated Actors & Actresses" SHALL drill down to the Movies page filtered by that actor, and the bars of "Top 15 Production Companies" SHALL drill down by that company, within the Stats scope like every Stats drill-down. "Top 15 Directors" and "Top 15 Production Companies" SHALL rank only films with a known value and say how many films that is.
 
 #### Scenario: Actor drill-down
 - **WHEN** the user clicks an actor's bar in "Top 15 Actors & Actresses" showing 7 appearances
 - **THEN** the Movies page lists the 7 films in scope with that actor
 
 #### Scenario: Company drill-down within a scope
-- **WHEN** Stats is narrowed to 2000–2009 and the user clicks a company segment
+- **WHEN** Stats is narrowed to 2000–2009 and the user clicks a company's bar
 - **THEN** the Movies page lists that company's films released in 2000–2009
 
-#### Scenario: Other segment
-- **WHEN** the user hovers the "Other" segment of "Movies by Production Company"
-- **THEN** no pointer cursor shows and clicking it does nothing
+#### Scenario: Films with no director
+- **WHEN** 57 of 1,989 films in scope have no director
+- **THEN** "Top 15 Directors" ranks only named directors and reads "Based on 1,932 of 1,989 movies with a known director"
 
 ### Requirement: The vote scatter shows which ratings stand on too few votes
 The vote count vs vote average scatter SHALL use a logarithmic vote-count axis, and, while the minimum-votes rule of the top-rated rankings applies, SHALL shade the region below that minimum and label it with the minimum ("Fewer than 50 votes"). When the rule is dropped (too few films meet it), no region SHALL be shaded.
@@ -590,8 +590,8 @@ A doughnut chart's tooltip SHALL give the segment's value and its share of the c
 - **THEN** the tooltip reads "Drama: 412 (21%)"
 
 #### Scenario: Share in the table
-- **WHEN** the user shows the data of "Movies by Production Company"
-- **THEN** each row lists the company's count and its share
+- **WHEN** the user shows the data of the Dashboard's "Genre Breakdown (Top 7)"
+- **THEN** each row lists the genre's count and its share
 
 ### Requirement: Ranked bar charts label every bar
 A horizontal bar chart SHALL label every bar on its category axis. It SHALL be tall enough to do so unless a height is given. A label longer than 28 characters SHALL be shortened with "…", and the full label SHALL remain in the tooltip and the data table.

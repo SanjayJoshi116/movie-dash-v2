@@ -47,7 +47,31 @@ test('count rankings and the company breakdown', () => {
   assert.deepEqual(f.topDirectors.labels, ['A']);
   assert.deepEqual(f.topActors.labels, ['X', 'Y']);
   assert.deepEqual(f.topActors.values, [2, 1]);
-  assert.deepEqual(f.companies, { S1: 2, S2: 1 });
+  assert.deepEqual(f.companies.labels, ['S1', 'S2']);
+  assert.deepEqual(f.companies.values, [2, 1]);
+  assert.equal(f.companies.coverage, null, 'every film names a company');
+});
+
+// spec: analytics-drilldown | Films with no director
+test('films with no director are left out of Top Directors, with a coverage line (B304)', () => {
+  const f = peopleFigures([
+    movie({ 'Movie ID': '1', Director: '' }),
+    movie({ 'Movie ID': '2', Director: '  ' }),
+    movie({ 'Movie ID': '3', Director: '' }),
+    movie({ 'Movie ID': '4', Director: 'Named', 'Production Company': '' }),
+  ]);
+  assert.deepEqual(f.topDirectors.labels, ['Named']);
+  assert.deepEqual(f.topDirectors.coverage, { known: 1, total: 4, what: 'with a known director' });
+  assert.deepEqual(f.companies.labels, []);
+  assert.deepEqual(f.companies.coverage, { known: 0, total: 4, what: 'with a known production company' });
+});
+
+test('companies: the 15 with the most films, no "Other" (B305)', () => {
+  const f = peopleFigures(Array.from({ length: 20 }, (_, i) => movie({ 'Movie ID': String(i), 'Production Company': `Co ${i}, Big` })));
+  assert.equal(f.companies.labels.length, 15);
+  assert.equal(f.companies.labels[0], 'Big');
+  assert.equal(f.companies.values[0], 20);
+  assert.ok(!f.companies.labels.includes('Other'));
 });
 
 test('director × actor pairs: 2+ films together, no self-pairs, most films first', () => {

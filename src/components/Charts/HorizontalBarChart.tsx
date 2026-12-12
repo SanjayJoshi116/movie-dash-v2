@@ -19,9 +19,11 @@ interface HorizontalBarChartProps extends ClickProps {
   formatValue?: (n: number) => string;
   /** Per-bar figures shown as tooltip lines and data-table columns (e.g. the films behind an average). */
   extras?: readonly ChartExtra[];
+  /** The value axis counts films: it starts at zero and ticks whole numbers only (B319). */
+  countAxis?: boolean;
 }
 
-const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({ data, height, isDark = true, formatValue, extras, onElementClick, isClickable, clickAction }) => {
+const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({ data, height, isDark = true, formatValue, extras, countAxis = false, onElementClick, isClickable, clickAction }) => {
   const a11y = useChartA11yProps();
   // Dev-only: e2e reads exact element positions from the instance (`chart-test-registry`).
   const chartRef = useRef<ChartJS<'bar'>>(null);
@@ -64,8 +66,11 @@ const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({ data, height, i
       scales: {
         x: {
           grid: { color: gridColor },
+          // Only set for counts: an explicit false would override the bar controller's own zero baseline.
+          ...(countAxis ? { beginAtZero: true } : {}),
           ticks: {
             color: tickColor,
+            precision: countAxis ? 0 : undefined,
             ...(hasFormat ? { callback: (value) => latest.current.formatValue?.(Number(value)) ?? String(value) } : {}),
           },
         },
@@ -84,7 +89,7 @@ const HorizontalBarChart: React.FC<HorizontalBarChartProps> = ({ data, height, i
         },
       },
     };
-  }, [isDark, click, hasFormat, hasExtras, latest]);
+  }, [isDark, click, hasFormat, hasExtras, latest, countAxis]);
 
   return (
     <div style={{ height: height ?? autoBarHeight(data.labels?.length ?? 0) }}>

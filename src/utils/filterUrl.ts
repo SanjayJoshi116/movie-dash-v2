@@ -104,6 +104,9 @@ export function moviesSearch(filters: FilterState, search: string, sort: SortSta
  * in the Movies filter format (`filtersToSearch`, the trimmed `filters.search`). An unscoped page is
  * exactly `tab=<key>`. Movies-only parameters (`sort`, `movie`) are never written.
  */
+/** The Stats tab a bare or unknown `?tab=` shows; the nav link points at its address. */
+export const DEFAULT_STATS_TAB = 'overview';
+
 export function statsSearch(tab: string, filters: FilterState): string {
   const scope = filtersToSearch(filters);
   const tabParam = `tab=${encodeURIComponent(tab)}`;

@@ -17,7 +17,7 @@ import { DrilldownScopeProvider } from '../contexts/DrilldownContext';
 import { filtersFromAddress } from '../hooks/usePersistedFilters';
 import { getCardStyle } from '../utils/chartTheme';
 import { clampRange, computeFilterSpans } from '../utils/filterSpans';
-import { canonicalSearch, filtersToSearch, statsSearch } from '../utils/filterUrl';
+import { canonicalSearch, filtersToSearch, statsSearch, DEFAULT_STATS_TAB } from '../utils/filterUrl';
 import { filterMovies } from '../utils/filterMovies';
 import { buildFilterChips, displayFacetValue, formatMovieCount, isFiltersActive } from '../utils/filterChips';
 import { LIST_FACETS } from '../utils/filterFacets';
@@ -62,14 +62,13 @@ const Stats: React.FC = () => {
   const navigate = useNavigate();
   /** The Release Year Range card: its slider takes focus when the last scope chip goes. */
   const yearCardRef = useRef<HTMLDivElement>(null);
-  // Drill-down hand-off (location.state) wins, then ?tab=, then Overview — an unknown key from
-  // either source falls through instead of rendering a tab bar with nothing selected.
-  const [activeTab, setActiveTab] = useState<TabKey>(() => {
-    const fromState = (location.state as { tab?: string } | null)?.tab;
-    if (isTabKey(fromState)) return fromState;
-    const fromUrl = new URLSearchParams(location.search).get('tab');
-    return isTabKey(fromUrl) ? fromUrl : 'overview';
-  });
+  // The tab is the address, read on every render like the scope: a nav link to ?tab=overview moves a
+  // healthy page too (B262). Drill-down hand-off (location.state, gone once the effect below REPLACEs)
+  // wins, then ?tab=, then Overview — an unknown key from either source falls through instead of
+  // rendering a tab bar with nothing selected.
+  const fromState = (location.state as { tab?: string } | null)?.tab;
+  const fromUrl = new URLSearchParams(location.search).get('tab');
+  const activeTab: TabKey = isTabKey(fromState) ? fromState : isTabKey(fromUrl) ? fromUrl : DEFAULT_STATS_TAB;
 
   // The scope is the address (`stats-scope-in-address`): the Movies filter format, read on every
   // render rather than copied into state, so Back/Forward and reload need no sync. Edits REPLACE.
@@ -120,7 +119,7 @@ const Stats: React.FC = () => {
   };
 
   const handleTabChange = (key: string) => {
-    if (isTabKey(key)) setActiveTab(key);
+    if (isTabKey(key)) navigate({ search: `?${statsSearch(key, shownScope)}` }, { replace: true });
   };
 
   // A drill-down Movies filters can't express (`mergeDrilldown`): explained above the tabs until the

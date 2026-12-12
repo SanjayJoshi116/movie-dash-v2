@@ -92,7 +92,7 @@ const RatingsTab: React.FC<RatingsTabProps> = ({ movies }) => {
     <Row gutter={[24, 24]}>
       <Col xs={24} lg={12}>
         <ChartBlock title="Vote Average Distribution" height={360} isDark={isDark} coverage={figures.voteDistribution.coverage}>
-          <BarChart data={voteDistData} isDark={isDark} extras={VOTE_EXTRAS} onElementClick={handleVoteBucketClick} />
+          <BarChart data={voteDistData} isDark={isDark} countAxis extras={VOTE_EXTRAS} onElementClick={handleVoteBucketClick} />
         </ChartBlock>
       </Col>
       <Col xs={24} lg={12}>

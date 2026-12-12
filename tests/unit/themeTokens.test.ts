@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { COUNT_BADGE, FONT_STACK, THEME, type ShellTheme } from '../../src/theme/tokens';
+import { COUNT_BADGE, FONT_STACK, LIGHT_SLIDER, THEME, type ShellTheme } from '../../src/theme/tokens';
 import { composite, contrast, parseColour, type Rgba } from './contrast';
 
 // The shell's colours are defined once in src/theme/tokens.ts. index.css and index.html can't import it,
@@ -120,6 +120,17 @@ for (const { name } of THEMES) {
     assert.ok(ratio >= 3, `${name}: focus ring ${THEME[name].accentText} on ${THEME[name].exportBg} is ${ratio.toFixed(2)}:1, under 3:1`);
   });
 }
+
+// B308: the light slider's rail, track and handle stay visible on the white glass card (WCAG 1.4.11).
+test('light: every slider colour is at least 3:1 on the glass card and the page', () => {
+  const card = composite(THEME.light.exportBg, THEME.light.glassBg);
+  for (const [part, colour] of Object.entries(LIGHT_SLIDER)) {
+    for (const [where, bg] of [['card', card], ['page', parseColour(THEME.light.exportBg)]] as const) {
+      const ratio = contrast(parseColour(colour), bg);
+      assert.ok(ratio >= 3, `slider ${part} ${colour} on the ${where} is ${ratio.toFixed(2)}:1, under 3:1`);
+    }
+  }
+});
 
 // spec: accessible-ui | A fixed focus colour is added
 test('every :focus-visible outline or shadow takes var(--focus-ring), never a fixed colour', () => {
