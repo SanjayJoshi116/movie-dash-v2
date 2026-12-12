@@ -285,6 +285,34 @@ describe('Deletes do not overwrite concurrent external writes', () => {
     // A retry happened: after the failed check, a reload and a second pre-rename check ran.
     assert.ok(hooks.calls() >= 4, `expected a reload + retry after the fault, saw ${hooks.calls()} stats`);
   });
+
+  it('gives up after three changed-file retries: 500, nothing renamed, every row kept', async () => {
+    // Another writer appends before every stat, so every pre-rename check sees a changed file.
+    let writing = false;
+    let external = 0;
+    let renames = 0;
+    const hooks = armedStat((_n, p) => {
+      if (!writing) return false;
+      fs.appendFileSync(p, csvRow(String(9100 + ++external), 'External') + '\n');
+      return true;
+    });
+    const s = await start({
+      fsHooks: { stat: hooks.stat, rename: async (a, b) => { renames++; await fs.promises.rename(a, b); } },
+    });
+    hooks.arm();
+    writing = true;
+    const res = await request(s.baseUrl, '/api/movies/1', { method: 'DELETE' });
+    writing = false;
+    assert.equal(res.status, 500);
+    assert.deepEqual(res.body, { error: 'Failed to delete movie' });
+    assert.ok(external >= 3, `the file changed before each of the three attempts (${external} external appends)`);
+    assert.equal(renames, 0, 'no stale rewrite was renamed into place');
+    const stored = await ids(s);
+    assert.ok(stored.includes('1'), 'the movie was not deleted');
+    for (let i = 1; i <= external; i++) assert.ok(stored.includes(String(9100 + i)), `external row ${9100 + i} kept`);
+    assert.deepEqual(fs.readdirSync(s.dir).filter((f) => f.endsWith('.tmp')), [], 'no temp file left');
+    assert.ok(s.errors.some((args) => String(args[0]).startsWith('Failed to rewrite CSV after delete')), 'the failure was logged');
+  });
 });
 
 describe('Transient file locks do not fail mutations', () => {
@@ -332,6 +360,87 @@ describe('Committed writes are reported as successful', () => {
     const list = await request<MovieJson[]>(s.baseUrl, '/api/movies');
     assert.equal(list.body.filter((m) => m['Movie ID'] === '603').length, 1);
     assert.ok((await ids(s)).includes('603'));
+  });
+
+  it('a failing stat of the written file still lets a delete return 200, and the next read reloads the file', async () => {
+    // The rewrite takes its fingerprint from the temp file just before the rename (B298); fail that stat.
+    const hooks = armedStat((_n, p) => {
+      if (!p.endsWith('.tmp')) return false;
+      throw errnoError('EBUSY');
+    });
+    const s = await start({ fsHooks: { stat: hooks.stat } });
+    hooks.arm();
+    assert.equal((await request(s.baseUrl, '/api/movies/1', { method: 'DELETE' })).status, 200);
+    assert.equal(hooks.fired.length, 1, 'the stat of the written temp file failed');
+    assert.ok(s.errors.some((args) => String(args[0]).startsWith('Could not stat CSV after write')), 'the failed stat was logged');
+
+    // With no fingerprint the next read re-reads the file (stat, queued stat, reload stat); the one after only stats.
+    const before = hooks.calls();
+    const first = await request<MovieJson[]>(s.baseUrl, '/api/movies');
+    const afterFirst = hooks.calls();
+    const second = await request<MovieJson[]>(s.baseUrl, '/api/movies');
+    assert.ok(afterFirst - before >= 2, `the first read reloaded (${afterFirst - before} stats)`);
+    assert.equal(hooks.calls() - afterFirst, 1, 'the second read only checked the fingerprint');
+    assert.ok(!first.body.some((m) => m['Movie ID'] === '1'), 'the deleted movie stays deleted');
+    assert.equal(first.headers.get('etag'), second.headers.get('etag'));
+  });
+});
+
+describe('A write by another program next to an app write is never absorbed (B298)', () => {
+  const external = (p: string, id: string) => fs.appendFileSync(p, csvRow(id, 'External') + '\n');
+
+  it('an append landing between an import and its closing stat is listed, and survives a later delete', async () => {
+    // Import stats: #1 the fast-path reloadForRead, #2 reloadIfChanged, #3 the append's size check, #4 the closing stat.
+    const hooks = armedStat((n, p) => {
+      if (n !== 4) return false;
+      external(p, '9201');
+      return true;
+    });
+    const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb(), fsHooks: { stat: hooks.stat } });
+    hooks.arm();
+    assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
+    assert.deepEqual(hooks.fired, [4], 'the external append landed before the closing stat');
+    const listed = (await request<MovieJson[]>(s.baseUrl, '/api/movies')).body.map((m) => m['Movie ID']);
+    assert.ok(listed.includes('9201') && listed.includes('603'), `listed: ${listed.join(', ')}`);
+    assert.equal((await request(s.baseUrl, '/api/movies/1', { method: 'DELETE' })).status, 200);
+    assert.ok((await ids(s)).includes('9201'), 'the external row is still in the file after a rewrite');
+  });
+
+  it('an append landing between an import\'s size check and its own append is listed', async () => {
+    let fired = 0;
+    const s = await start({
+      tmdbApiKey: 'k',
+      tmdb: stubTmdb(),
+      fsHooks: {
+        appendFile: async (p, data) => {
+          fired++;
+          external(p, '9202');
+          await fs.promises.appendFile(p, data, 'utf-8');
+        },
+      },
+    });
+    assert.equal((await postJson(s.baseUrl, '/api/tmdb/import', { movieId: 603 })).status, 201);
+    assert.equal(fired, 1);
+    const listed = (await request<MovieJson[]>(s.baseUrl, '/api/movies')).body.map((m) => m['Movie ID']);
+    assert.ok(listed.includes('9202') && listed.includes('603'), `listed: ${listed.join(', ')}`);
+  });
+
+  it('an append landing right after a delete\'s rename is listed, and survives the next delete', async () => {
+    let fired = 0;
+    const s = await start({
+      fsHooks: {
+        rename: async (a, b) => {
+          await fs.promises.rename(a, b);
+          if (fired++ === 0) external(b, '9203');
+        },
+      },
+    });
+    assert.equal((await request(s.baseUrl, '/api/movies/1', { method: 'DELETE' })).status, 200);
+    const listed = (await request<MovieJson[]>(s.baseUrl, '/api/movies')).body.map((m) => m['Movie ID']);
+    assert.ok(listed.includes('9203') && !listed.includes('1'), `listed: ${listed.join(', ')}`);
+    assert.equal((await request(s.baseUrl, '/api/movies/2', { method: 'DELETE' })).status, 200);
+    const stored = await ids(s);
+    assert.ok(stored.includes('9203') && !stored.includes('2'), `the external row survived the second rewrite: ${stored.join(', ')}`);
   });
 });
 

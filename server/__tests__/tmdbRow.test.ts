@@ -6,7 +6,9 @@ import {
   buildImportRow, certification, crewNames, DATE_ADDED_COLUMN, EXTRA_COLUMNS, formatDateAdded, streaming,
   trailerUrl, type TmdbMovieDetails,
 } from '../tmdbRow';
-import { NEW_FILE_COLUMNS } from '../catalogueStore';
+import fs from 'node:fs';
+import path from 'node:path';
+import { cleanName, joinNames, NEW_FILE_COLUMNS } from '../catalogueStore';
 import { FIXTURES } from './helpers';
 import { CATALOGUE_COLUMNS } from '../../src/types/movie';
 import { tmdbDetails, EXTENDED_VALUES } from './helpers';
@@ -173,5 +175,54 @@ describe('A new catalogue file has the full column set', () => {
 
   it('the committed template has the same header', () => {
     assert.equal(FIXTURES.basic().split('\n')[0], NEW_FILE_COLUMNS.join(','));
+  });
+});
+
+// One real TMDB response (api-contract-types), recorded by `npm run record:tmdb` and trimmed. The
+// stubs above are hand-written; this is what TMDB actually sends, so a renamed or moved field shows
+// up as an empty column here after a re-recording.
+const RECORDED_DETAILS = path.join(__dirname, 'fixtures', 'tmdb-details.json');
+
+// Skipped (with the reason shown) until `npm run record:tmdb` has written the fixture: recording calls
+// TMDB with the user's key, so it's a manual step.
+describe('A recorded TMDB details response fills every column', {
+  skip: fs.existsSync(RECORDED_DETAILS) ? false : 'no recorded fixture yet: run `npm run record:tmdb` (calls TMDB)',
+}, () => {
+  // Read on first use, inside the tests.
+  let loaded: { text: string; details: TmdbMovieDetails & Record<string, unknown>; built: Record<string, string> } | undefined;
+  const fixture = () => {
+    if (!loaded) {
+      const text = fs.readFileSync(RECORDED_DETAILS, 'utf8');
+      const details = JSON.parse(text) as TmdbMovieDetails & Record<string, unknown>;
+      loaded = { text, details, built: buildImportRow(Number(details.id), details) as unknown as Record<string, string> };
+    }
+    return loaded;
+  };
+
+  it('every column the import stores is non-empty (Date Added is the route\'s)', () => {
+    const { built } = fixture();
+    const empty = NEW_FILE_COLUMNS.filter((c) => c !== DATE_ADDED_COLUMN && (built[c] ?? '').trim() === '');
+    assert.deepEqual(empty, []);
+  });
+
+  it('name lists follow the joinNames rule', () => {
+    const { built, details } = fixture();
+    const names = (v: unknown) => v as { name: string }[];
+    assert.equal(built.Genres, joinNames(names(details.genres)));
+    assert.equal(built['Production Company'], joinNames(names(details.production_companies)));
+    assert.equal(built['Production Country'], joinNames(names(details.production_countries)));
+    const credits = details.credits as unknown as { cast: { name: string }[] };
+    assert.equal(built['Actors/Actresses'], joinNames(credits.cast.slice(0, 5)));
+    for (const column of ['Genres', 'Actors/Actresses', 'Writer', 'Music Director', 'Streaming (IN)']) {
+      for (const name of built[column].split(', ')) assert.equal(name, cleanName(name), `${column}: "${name}" is a cleaned name`);
+    }
+  });
+
+  it('the trailer is the allow-listed YouTube form', () => {
+    assert.match(fixture().built['Trailer URL'], /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]+$/);
+  });
+
+  it('the fixture holds no API key', () => {
+    assert.doesNotMatch(fixture().text, /api_key/i);
   });
 });

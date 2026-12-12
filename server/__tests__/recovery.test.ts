@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { serverPool, request, postJson, stubTmdb, errnoError, csvRow, HEADER, BOM } from './helpers';
 import { BACKUP_DIR, BACKUPS_KEPT } from '../catalogueStore';
+import type { ApiError } from '../../src/types/api';
 
 type MovieJson = Record<string, string>;
 
@@ -26,6 +27,7 @@ const backups = (dir: string): string[] => {
   const bdir = path.join(dir, BACKUP_DIR);
   return fs.existsSync(bdir) ? fs.readdirSync(bdir).sort() : [];
 };
+// Rows stay MovieJson: `Movie` (DeleteResponse/RestoreResponse) doesn't name the extended columns read below.
 const del = (baseUrl: string, id: string) => request<MovieJson>(baseUrl, `/api/movies/${id}`, { method: 'DELETE' });
 const restore = (baseUrl: string, id: string) => request<MovieJson>(baseUrl, `/api/movies/${id}/restore`, { method: 'POST' });
 
@@ -86,7 +88,7 @@ describe('The catalogue file can be downloaded as stored', () => {
 
   it('404 with a JSON error when there is no file', async () => {
     const s = await start({ dir: dirWith(null) });
-    const res = await request(s.baseUrl, '/api/catalogue/file');
+    const res = await request<ApiError>(s.baseUrl, '/api/catalogue/file');
     assert.equal(res.status, 404);
     assert.equal(res.headers.get('content-disposition'), null);
     assert.deepEqual(res.body, { error: 'No catalogue file yet' });

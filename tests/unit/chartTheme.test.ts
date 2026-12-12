@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { withAlpha, chartInk, SEQUENTIAL_RAMP, rampColor, rampPosition, inkOn } from '../../src/utils/chartTheme';
+import {
+  withAlpha, chartInk, SEQUENTIAL_RAMP, rampColor, rampPosition, inkOn,
+  CHART_PALETTE, CHART_POSITIVE, CHART_NEGATIVE, OTHER_COLOR,
+} from '../../src/utils/chartTheme';
 import { THEME } from '../../src/theme/tokens';
 import { contrast, parseColour } from './contrast';
+import { chroma, deltaE, worstCvd } from './palette';
 
 test('withAlpha: #RRGGBB', () => {
   assert.equal(withAlpha('#7C93E0', 0.5), 'rgba(124, 147, 224, 0.5)');
@@ -62,3 +66,57 @@ test('rampPosition: lowest shown value → 0, highest → 1, all equal → 1', (
   assert.equal(rampPosition(120, 1, 120), 1);
   assert.equal(rampPosition(5, 5, 5), 1);
 });
+
+// `chart-palette-validated`: the categorical palette is checked by measurement. palette.ts ports the
+// dataviz validator's model (OKLab ΔE ×100, Machado 2009 CVD simulation); this calibration pins it to
+// the validator's own numbers for the old palette's worst pairs, so a wrong matrix can't pass everything.
+test('palette maths matches the dataviz validator (old palette: plum/sky deutan 1.1, amber/terracotta 6.8)', () => {
+  assert.ok(Math.abs(deltaE('#B08BC4', '#6FA8C9', 'deutan') - 1.1) < 0.3, deltaE('#B08BC4', '#6FA8C9', 'deutan').toFixed(2));
+  assert.ok(Math.abs(deltaE('#C9A15C', '#D98E73') - 6.8) < 0.3, deltaE('#C9A15C', '#D98E73').toFixed(2));
+});
+
+const NORMAL_MIN = 15;
+const CVD_MIN = 8;
+
+/** ΔE ≥ NORMAL_MIN with normal vision and ≥ CVD_MIN under the worst colour-vision deficiency. */
+function assertDistinct(a: string, b: string): void {
+  const normal = deltaE(a, b);
+  assert.ok(normal >= NORMAL_MIN, `${a} ↔ ${b}: ΔE ${normal.toFixed(1)} with normal vision (< ${NORMAL_MIN})`);
+  const cvd = worstCvd(a, b);
+  assert.ok(cvd.deltaE >= CVD_MIN, `${a} ↔ ${b}: ΔE ${cvd.deltaE.toFixed(1)} (${cvd.kind}) (< ${CVD_MIN})`);
+}
+
+test('CHART_PALETTE: eight colours; every neighbour pair, last→first included, is distinguishable', () => {
+  assert.equal(CHART_PALETTE.length, 8);
+  CHART_PALETTE.forEach((colour, i) => assertDistinct(colour, CHART_PALETTE[(i + 1) % CHART_PALETTE.length]));
+});
+
+test('CHART_PALETTE: no colour reads as grey (OKLCH chroma ≥ 0.1)', () => {
+  for (const colour of CHART_PALETTE) assert.ok(chroma(colour) >= 0.1, `${colour}: chroma ${chroma(colour).toFixed(3)}`);
+});
+
+test('CHART_PALETTE: 3:1 on the dark chart background, 2.5:1 on the light one (data tables cover the rest)', () => {
+  const floor = { dark: 3, light: 2.5 } as const;
+  for (const theme of ['dark', 'light'] as const) {
+    const bg = parseColour(THEME[theme].exportBg);
+    for (const colour of CHART_PALETTE) {
+      const ratio = contrast(parseColour(colour), bg);
+      assert.ok(ratio >= floor[theme], `${colour} on ${THEME[theme].exportBg} (${theme}): ${ratio.toFixed(2)}:1 (< ${floor[theme]})`);
+    }
+  }
+});
+
+test('CHART_POSITIVE / CHART_NEGATIVE: palette members that colour-blind readers can tell apart', () => {
+  assert.ok(CHART_PALETTE.includes(CHART_POSITIVE) && CHART_PALETTE.includes(CHART_NEGATIVE));
+  const cvd = worstCvd(CHART_POSITIVE, CHART_NEGATIVE);
+  assert.ok(cvd.deltaE >= CVD_MIN, `${CHART_POSITIVE} ↔ ${CHART_NEGATIVE}: ΔE ${cvd.deltaE.toFixed(1)} (${cvd.kind})`);
+});
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`OTHER_COLOR (${theme}): unlike every palette colour, visible on its background`, () => {
+    const grey = OTHER_COLOR[theme];
+    for (const colour of CHART_PALETTE) assertDistinct(grey, colour);
+    const ratio = contrast(parseColour(grey), parseColour(THEME[theme].exportBg));
+    assert.ok(ratio >= 1.5, `${grey} on ${THEME[theme].exportBg}: ${ratio.toFixed(2)}:1`);
+  });
+}

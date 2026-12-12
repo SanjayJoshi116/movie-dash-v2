@@ -1,5 +1,8 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import type { Movie } from '../../src/types/movie';
+import type {
+  ApiError, ImportResponse, PersonCandidate, RefreshResponse, RefreshStatus, SearchResponse, SearchResult,
+} from '../../src/types/api';
 import { CatalogueChangedError, type CatalogueStore, type Logger } from '../catalogueStore';
 import {
   buildImportRow, DATE_ADDED_COLUMN, formatDateAdded, isTitledDetails, mergeRefreshed, oneLine, str as asString, TMDB_APPEND, TMDB_IMAGE_BASE,
@@ -36,15 +39,6 @@ interface TmdbPerson {
 interface TmdbSearchPersonResponse { results: TmdbPerson[] }
 interface TmdbPersonCreditsResponse { cast?: TmdbMovieSummary[]; crew?: TmdbCrewCredit[] }
 
-/** A person a name search matched, so the user can pick the right one. */
-export interface PersonCandidate {
-  id: number;
-  name: string;
-  knownFor: string[];
-  department: string;
-  profileUrl: string;
-}
-
 const MAX_PEOPLE = 5;
 /** Longest overview a search result carries (the dialog shows two lines of it). */
 export const OVERVIEW_MAX = 300;
@@ -57,7 +51,6 @@ export const REFRESH_MAX = 50;
 export const REFRESH_CONCURRENCY = 4;
 const REFRESH_MAX_ATTEMPTS = 3;
 
-export type RefreshStatus = 'refreshed' | 'not_found' | 'failed';
 type Fetched = { status: 'ok'; row: ImportRow } | { status: Exclude<RefreshStatus, 'refreshed'> };
 
 function toCandidate(p: TmdbPerson): PersonCandidate {
@@ -101,7 +94,7 @@ export function shortenOverview(raw: unknown, max = OVERVIEW_MAX): string {
 const finite = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 /** A search result the dialog shows: what tells same-name films apart, plus whether it's imported. */
-function toResult(m: TmdbMovieSummary, imported: boolean) {
+function toResult(m: TmdbMovieSummary, imported: boolean): SearchResult {
   const title = asString(m.title);
   const originalTitle = oneLine(m.original_title);
   const votes = finite(m.vote_count);
@@ -134,7 +127,7 @@ export interface TmdbRoutesOptions {
 export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, now }: TmdbRoutesOptions): Router {
   const router = Router();
 
-  router.get('/api/tmdb/search', async (req, res) => {
+  router.get('/api/tmdb/search', async (req: Request, res: Response<SearchResponse | ApiError>) => {
     if (!tmdbApiKey) {
       res.status(503).json({ error: 'TMDB_API_KEY not configured on server' });
       return;
@@ -240,7 +233,7 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
 
   const inFlightImports = new Set<number>();
 
-  router.post('/api/tmdb/import', async (req, res) => {
+  router.post('/api/tmdb/import', async (req: Request, res: Response<ImportResponse | ApiError>) => {
     if (!tmdbApiKey) {
       res.status(503).json({ error: 'TMDB_API_KEY not configured on server' });
       return;
@@ -315,7 +308,7 @@ export function tmdbRoutes(store: CatalogueStore, { tmdb, tmdbApiKey, logger, no
   // Re-fetch stored movies from TMDB and update their TMDB-derived values in place. Fetches run
   // outside the op queue (4 at a time); the merge and the single rewrite run inside it, on the
   // rows as they are then, so a concurrent external edit or delete is respected.
-  router.post('/api/movies/refresh', async (req, res) => {
+  router.post('/api/movies/refresh', async (req: Request, res: Response<RefreshResponse | ApiError>) => {
     if (!tmdbApiKey) {
       res.status(503).json({ error: 'TMDB_API_KEY not configured on server' });
       return;

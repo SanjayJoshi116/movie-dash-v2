@@ -8,8 +8,10 @@ import type { AddressInfo } from 'node:net';
 import { after } from 'node:test';
 import csv from 'csv-parser';
 import { createApp, type CreateAppOptions } from '../app';
+import { createCatalogueStore, RENAME_RETRY_CODES, type CatalogueStore, type FsHooks } from '../catalogueStore';
 import { listen } from '../bootstrap';
 import { TmdbRequestError, type TmdbClient } from '../tmdb';
+import { escapeCsvField, sanitizeCsvValue } from '../../src/utils/csvEscape';
 
 export const HEADER = 'Movie ID,Name,Language,Runtime,Release Year,Genres,Director,Actors/Actresses,Production Company,Production Country,Box Office Revenue,Budget,Popularity Score,Vote Average,Vote Count,Poster URL,Keywords/Tags,Release Date';
 
@@ -34,6 +36,122 @@ export const FIXTURES = {
 
 export type FixtureName = keyof typeof FIXTURES;
 
+/** HEADER's columns (no cell in it is quoted, so a plain split is exact). */
+export const HEADER_COLUMNS: readonly string[] = HEADER.split(',');
+
+/** A row as a record, defaulting to csvRow('1', 'One')'s values; values are raw (unescaped). */
+export function row(overrides: Record<string, string> = {}): Record<string, string> {
+  return {
+    'Movie ID': '1', Name: 'One', Language: 'en', Runtime: '100', 'Release Year': '2020', Genres: 'Drama',
+    Director: 'Dir', 'Actors/Actresses': 'A, B', 'Production Company': 'Co', 'Production Country': 'United States of America',
+    'Box Office Revenue': '0', Budget: '0', 'Popularity Score': '1', 'Vote Average': '7', 'Vote Count': '10',
+    'Poster URL': '', 'Keywords/Tags': '', 'Release Date': '2020-01-01',
+    ...overrides,
+  };
+}
+
+export interface CsvFileSpec {
+  /** Column names in file order; '' is a blank header cell (Excel's trailing `,,`). Default: HEADER. */
+  header?: readonly string[];
+  /** A record is written the way the app writes it (formula guard + quoting); a string is a raw line, as-is. */
+  rows?: readonly (string | Record<string, string>)[];
+  bom?: boolean;
+  eol?: '\n' | '\r\n';
+  trailingNewline?: boolean;
+}
+
+/**
+ * One data line mapped onto `header` ('' = a blank column), formula-guarded the way the app writes it.
+ * `quote` defaults to the app's own quoting (only where needed).
+ */
+export function csvLine(header: readonly string[], record: Record<string, string>, quote: (v: string) => string = escapeCsvField): string {
+  return header.map((h) => quote(sanitizeCsvValue(h === '' ? '' : record[h] ?? ''))).join(',');
+}
+
+/** A catalogue file's text, built in code (see the note at the top of this file). */
+export function csvFile({ header = HEADER_COLUMNS, rows = [], bom = false, eol = '\n', trailingNewline = true }: CsvFileSpec = {}): string {
+  const lines = [header.map(escapeCsvField).join(','), ...rows.map((r) => (typeof r === 'string' ? r : csvLine(header, r)))];
+  return (bom ? BOM : '') + lines.join(eol) + (trailingNewline ? eol : '');
+}
+
+// ── Interleaving harness (catalogue-concurrency-model) ─────────────────────
+
+/** Yield `n` event-loop turns (setImmediate): reorders async work without a wall-clock wait. */
+export async function turns(n: number): Promise<void> {
+  for (let i = 0; i < n; i++) await new Promise<void>((r) => setImmediate(r));
+}
+
+export interface PausingFsHooks {
+  hooks: Partial<FsHooks>;
+  /** Server appends started and not yet finished (an external writer must not run under one). */
+  appendsInFlight(): number;
+}
+
+/**
+ * Real file-system hooks that first yield 0–3 turns (`pick` returns the count, e.g. from a seeded
+ * PRNG), so the store's steps interleave differently with HTTP arrivals and external writers. No timers.
+ */
+export function pausingFsHooks(pick: () => number): PausingFsHooks {
+  let appending = 0;
+  const pause = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+    await turns(pick());
+    return fn(...args);
+  };
+  return {
+    hooks: {
+      rename: pause((from: string, to: string) => fs.promises.rename(from, to)),
+      stat: pause((p: string) => fs.promises.stat(p)),
+      // No `sleep`: the rename-retry backoff keeps the store's real delays (~750 ms in all), because on
+      // Windows a concurrent read or a virus scan can hold the file longer than a few turns.
+      appendFile: async (p: string, data: string) => {
+        await turns(pick());
+        appending++;
+        try {
+          await fs.promises.appendFile(p, data, 'utf-8');
+        } finally {
+          appending--;
+        }
+      },
+      copyFile: pause((from: string, to: string) => fs.promises.copyFile(from, to)),
+      readdir: pause((dir: string) => fs.promises.readdir(dir)),
+      unlink: pause((p: string) => fs.promises.unlink(p)),
+    },
+    appendsInFlight: () => appending,
+  };
+}
+
+/** Move the file's mtime on by a second, so a same-size external edit still changes the fingerprint on coarse-mtime file systems. */
+function bumpMtime(p: string): void {
+  const st = fs.statSync(p);
+  fs.utimesSync(p, st.atime, new Date(st.mtimeMs + 1000));
+}
+
+/** Another program appending a line (as a hand edit would). Synchronous, so no server code runs during it. */
+export function appendRowExternally(csvPath: string, line: string): void {
+  const text = fs.readFileSync(csvPath, 'utf8');
+  fs.appendFileSync(csvPath, (text.endsWith('\n') ? '' : '\n') + line + '\n', 'utf8');
+  bumpMtime(csvPath);
+}
+
+/**
+ * Another program saving the file the way Excel does: whole new contents to a side file, renamed over
+ * the catalogue. Synchronous, so no server code runs during it. Returns false (nothing changed) when
+ * Windows refuses the rename because the server holds the file open; the caller yields and retries.
+ */
+export function rewriteExternally(csvPath: string, edit: (text: string) => string): boolean {
+  const side = `${csvPath}.external`;
+  fs.writeFileSync(side, edit(fs.readFileSync(csvPath, 'utf8')), 'utf8');
+  try {
+    fs.renameSync(side, csvPath);
+  } catch (err) {
+    fs.rmSync(side, { force: true });
+    if (RENAME_RETRY_CODES.has((err as NodeJS.ErrnoException).code ?? '')) return false;
+    throw err;
+  }
+  bumpMtime(csvPath);
+  return true;
+}
+
 export interface TestServer {
   baseUrl: string;
   csvPath: string;
@@ -44,18 +162,31 @@ export interface TestServer {
   close: () => Promise<void>;
 }
 
+/** A logger that drops everything (stores and servers built outside startServer). */
+export const silentLogger = { log: () => undefined, error: () => undefined };
+
+/** A catalogue store on `csvPath`, loaded; fails the test if the load failed. */
+export async function openStore(csvPath: string): Promise<CatalogueStore> {
+  const store = createCatalogueStore({ csvPath, logger: silentLogger });
+  await store.ready;
+  if (store.status().loadError) throw new Error(`the catalogue file no longer loads: ${csvPath}`);
+  return store;
+}
+
 export interface StartOptions extends Partial<Omit<CreateAppOptions, 'csvPath'>> {
   fixture?: FixtureName;
+  /** The catalogue file's text, instead of a named fixture. */
+  csv?: string;
   /** Use an existing temp dir (e.g. to "restart" against the same file). */
   dir?: string;
   waitForReady?: boolean;
 }
 
 export async function startServer(opts: StartOptions = {}): Promise<TestServer> {
-  const { fixture = 'basic', dir: existingDir, waitForReady = true, ...appOpts } = opts;
+  const { fixture = 'basic', csv: csvText, dir: existingDir, waitForReady = true, ...appOpts } = opts;
   const dir = existingDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'movie-dash-test-'));
   const csvPath = path.join(dir, 'movies.csv');
-  if (!existingDir) fs.writeFileSync(csvPath, FIXTURES[fixture](), 'utf8');
+  if (!existingDir) fs.writeFileSync(csvPath, csvText ?? FIXTURES[fixture](), 'utf8');
 
   const errors: unknown[][] = [];
   const { app, ready, drain } = createApp({

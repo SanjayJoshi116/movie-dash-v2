@@ -4,7 +4,8 @@ import HorizontalBarChart from '../Charts/HorizontalBarChart';
 import DoughnutChart from '../Charts/DoughnutChart';
 import ChartBlock from './ChartBlock';
 import { filmsExtra } from '../Charts/chartTable';
-import { bars, makeDoughnut, drillableLabelAt } from '../../utils/statsHelpers';
+import { drillableLabelAt } from '../../utils/statsHelpers';
+import { bars, makeDoughnut } from '../../utils/chartData';
 import { peopleFigures, MIN_FILMS } from '../../utils/peopleFigures';
 import { useDrillDown } from '../../contexts/DrilldownContext';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -24,7 +25,7 @@ const PeopleTab: React.FC<PeopleTabProps> = ({ movies }) => {
   const ratedDirectorsData = useMemo(() => bars(figures.ratedDirectors, 'Avg Vote', CHART_PALETTE[6]), [figures]);
   const ratedActorsData = useMemo(() => bars(figures.ratedActors, 'Avg Vote', CHART_PALETTE[5]), [figures]);
   const pairsData = useMemo(() => bars(figures.pairs, 'Films together', CHART_PALETTE[3]), [figures]);
-  const companyDoughnutData = useMemo(() => makeDoughnut(figures.companies, 'Movies by Company'), [figures]);
+  const companyDoughnutData = useMemo(() => makeDoughnut(figures.companies, 'Movies by Company', isDark), [figures, isDark]);
 
   // Plain functions: the chart wrappers read callbacks at event time (useLatest), so identity doesn't matter.
   const handleDirectorClick = (index: number) => {

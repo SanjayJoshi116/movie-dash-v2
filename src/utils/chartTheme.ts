@@ -1,22 +1,37 @@
 import type React from 'react';
 
+/**
+ * The categorical chart palette, in slot order (`chart-palette-validated`). Measured, not picked by eye:
+ * every pair of neighbours, the last and the first included (a doughnut puts them side by side), is
+ * ΔE ≥ 15 apart with normal vision and ≥ 8 under simulated protan/deutan/tritan vision; every colour
+ * has OKLCH chroma ≥ 0.1 and 3:1+ on the dark chart background. On the light background some slots
+ * sit near 2.6:1, which the data table every chart offers makes up for. `tests/unit/chartTheme.test.ts`
+ * checks all of it, so change a colour only through that test. One set serves both themes.
+ */
 export const CHART_PALETTE = [
-  '#7C93E0', // muted indigo
-  '#5FB3A3', // muted teal
-  '#D98E73', // muted terracotta
-  '#C9A15C', // muted amber
-  '#8E8FC7', // muted violet
-  '#6FA8C9', // muted sky
-  '#B08BC4', // muted plum
-  '#82A87A', // muted sage
+  '#9887ef', // violet (first: close to the app's indigo accent)
+  '#eb6263', // red
+  '#338ced', // blue
+  '#e76624', // orange
+  '#00a888', // aqua
+  '#d28e05', // yellow
+  '#e24d8b', // magenta
+  '#0aac23', // green
 ];
 
 // Single-series charts (one colour per chart, colour encodes nothing) pick one palette entry —
 // never cycle CHART_PALETTE across a single series' bars. Hover colours are left to Chart.js.
 export const CHART_PRIMARY = CHART_PALETTE[0];
-// Semantic pair for signed values (e.g. profit vs loss).
-export const CHART_POSITIVE = CHART_PALETTE[7];
-export const CHART_NEGATIVE = CHART_PALETTE[2];
+// Semantic pair for signed values (e.g. profit vs loss): aqua vs orange, which colour-blind readers
+// can tell apart (red vs green can't be, ΔE 4.7 deutan).
+export const CHART_POSITIVE = CHART_PALETTE[4];
+export const CHART_NEGATIVE = CHART_PALETTE[3];
+/**
+ * The aggregate "Other" (and "Unknown") segment of a slot-coloured chart: a recessive grey per theme,
+ * light on light and dark on dark, so it never reads as one more category. A mid grey would share
+ * aqua's and magenta's lightness and blend with them for colour-blind readers.
+ */
+export const OTHER_COLOR: Record<'dark' | 'light', string> = { light: '#b8bcc8', dark: '#4b4f5c' };
 
 /**
  * Text and grid colours of the chart wrappers (`src/components/Charts/*`), one set per theme, so no
@@ -144,8 +159,8 @@ export const statValueColor = (accent: StatAccent, isDark: boolean): string => (
 export const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const;
 export const FONT_SIZE = { label: 13, body: 14, value: 28, hero: 40 } as const;
 
-// _isDark kept (optional) for call-site compatibility; theme switching is now driven by CSS vars
-export const getCardStyle = (_isDark?: boolean): React.CSSProperties => ({
+// The theme comes from CSS variables (index.css), so the card style needs no theme argument.
+export const getCardStyle = (): React.CSSProperties => ({
   background: 'var(--glass-bg)',
   backdropFilter: 'blur(12px)',
   WebkitBackdropFilter: 'blur(12px)',

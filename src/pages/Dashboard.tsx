@@ -30,8 +30,9 @@ import { useLazyMovieDrawer } from '../hooks/useLazyMovieDrawer';
 import EmptyState from '../components/EmptyState';
 import { getCardStyle, SPACING, FONT_SIZE, CHART_PALETTE, CHART_PRIMARY, withAlpha } from '../utils/chartTheme';
 import { movieNumbers } from '../utils/movieNumbers';
-import { makeDoughnut, formatRevenue, drillableLabelAt, parseVote, bucketToRange, VOTE_STEP, VOTE_MAX, MAX_NAMED_CATEGORIES } from '../utils/statsHelpers';
-import { RATING_BUCKETS } from '../utils/chartBuckets';
+import { formatRevenue, drillableLabelAt, parseVote, VOTE_STEP, VOTE_MAX, MAX_NAMED_CATEGORIES } from '../utils/statsHelpers';
+import { makeDoughnut } from '../utils/chartData';
+import { RATING_BUCKETS, bucketToRange } from '../utils/chartBuckets';
 import { computeDashboard, formatVoteCount, lastAdded, addedDate, pickToWatch } from '../utils/dashboardData';
 import type { TabKey } from './Stats';
 import { useDrillDown } from '../contexts/DrilldownContext';
@@ -88,7 +89,6 @@ const HighlightCard: React.FC<HighlightCardProps> = ({ icon, label, movie, detai
 
 interface MiniChartCardProps {
   title: string;
-  isDark: boolean;
   height: number;
   children: React.ReactNode;
 }
@@ -96,10 +96,10 @@ interface MiniChartCardProps {
 // A Dashboard chart card (`dashboard-chart-access`): the chart reports its figures here, so the card
 // offers the same "Show data" table as Stats (rows drill down from the keyboard) and the click hint.
 // No CSV/PNG: those stay on Stats.
-const MiniChartCard: React.FC<MiniChartCardProps> = ({ title, isDark, height, children }) => {
+const MiniChartCard: React.FC<MiniChartCardProps> = ({ title, height, children }) => {
   const { source, setSource, showData, toggleData, table, tableId } = useChartDataPanel();
   return (
-    <div style={{ ...getCardStyle(isDark), padding: SPACING.xl, height: '100%' }}>
+    <div style={{ ...getCardStyle(), padding: SPACING.xl, height: '100%' }}>
       <Text style={{ color: 'var(--text-secondary)', fontSize: FONT_SIZE.label, display: 'block', marginBottom: SPACING.md }}>{title}</Text>
       {/* Names the chart canvas inside (role="img", B228) and collects its figures. */}
       <ChartTitleContext.Provider value={title}>
@@ -118,10 +118,10 @@ const MiniChartCard: React.FC<MiniChartCardProps> = ({ title, isDark, height, ch
   );
 };
 
-const CtaCard: React.FC<{ title: string; text: string; buttonText: string; icon: React.ReactNode; primary?: boolean; onClick: () => void; isDark: boolean }> = ({
-  title, text, buttonText, icon, primary, onClick, isDark,
+const CtaCard: React.FC<{ title: string; text: string; buttonText: string; icon: React.ReactNode; primary?: boolean; onClick: () => void }> = ({
+  title, text, buttonText, icon, primary, onClick,
 }) => (
-  <div style={{ ...getCardStyle(isDark), padding: SPACING.xxl, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.lg, flexWrap: 'wrap', height: '100%' }}>
+  <div style={{ ...getCardStyle(), padding: SPACING.xxl, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.lg, flexWrap: 'wrap', height: '100%' }}>
     <div>
       <Title level={5} style={{ color: 'var(--text-primary)', margin: 0 }}>{title}</Title>
       <Text style={{ color: 'var(--text-secondary)' }}>{text}</Text>
@@ -148,7 +148,7 @@ const Dashboard: React.FC = () => {
   const [today] = useState(() => new Date());
   // Every figure comes from the pure computeDashboard (unit-tested); the chart datasets are built from
   // it in the same memo.
-  const { stats, highlights, recent: recentMovies, watchPool, yearLabels, yearTrendData, genreDoughnutData, ratingBucketData } = useMemo(() => {
+  const { stats, highlights, recent: recentMovies, watchPool, yearLabels, yearTrendData, genreCounts, ratingBucketData } = useMemo(() => {
     const data = computeDashboard(movies, today);
     return {
       ...data,
@@ -164,7 +164,6 @@ const Dashboard: React.FC = () => {
           fill: true,
         }],
       } satisfies ChartData<'line'>,
-      genreDoughnutData: makeDoughnut(data.genreCounts, 'Genres'),
       // 0 = unrated: skipped in the counts and excluded by the Movies vote filter, so counts match drill-downs.
       ratingBucketData: {
         labels: RATING_BUCKETS.map((b) => b.label),
@@ -172,6 +171,8 @@ const Dashboard: React.FC = () => {
       } satisfies ChartData<'bar'>,
     };
   }, [movies, today]);
+  // Its own memo: only the "Other" grey depends on the theme, so a theme switch doesn't recompute the figures.
+  const genreDoughnutData = useMemo(() => makeDoughnut(genreCounts, 'Genres', isDark), [genreCounts, isDark]);
 
   const latestAddition = lastAdded(movies);
   // The last pick, so pressing again opens a different film.
@@ -280,22 +281,22 @@ const Dashboard: React.FC = () => {
       >
         <Row gutter={[SPACING.lg, SPACING.lg]}>
           <Col xs={24} lg={12}>
-            <MiniChartCard title={yearRangeTitle} isDark={isDark} height={miniChartHeight}>
+            <MiniChartCard title={yearRangeTitle} height={miniChartHeight}>
               <LineChart data={yearTrendData} isDark={isDark} onElementClick={handleYearClick} isClickable={isYearClickable} />
             </MiniChartCard>
           </Col>
           <Col xs={24} lg={12}>
-            <MiniChartCard title={`Genre Breakdown (Top ${MAX_NAMED_CATEGORIES})`} isDark={isDark} height={genreChartHeight}>
+            <MiniChartCard title={`Genre Breakdown (Top ${MAX_NAMED_CATEGORIES})`} height={genreChartHeight}>
               <DoughnutChart data={genreDoughnutData} isDark={isDark} onElementClick={handleGenreClick} isClickable={isGenreClickable} />
             </MiniChartCard>
           </Col>
           <Col xs={24} lg={12}>
-            <MiniChartCard title="Rating Distribution" isDark={isDark} height={miniChartHeight}>
+            <MiniChartCard title="Rating Distribution" height={miniChartHeight}>
               <BarChart data={ratingBucketData} isDark={isDark} onElementClick={handleRatingBucketClick} isClickable={isRatingBucketClickable} />
             </MiniChartCard>
           </Col>
           <Col xs={24} lg={12}>
-            <div style={{ ...getCardStyle(isDark), padding: SPACING.xl, height: '100%' }}>
+            <div style={{ ...getCardStyle(), padding: SPACING.xl, height: '100%' }}>
               <Text style={{ color: 'var(--text-secondary)', fontSize: FONT_SIZE.label, display: 'block', marginBottom: SPACING.md }}>
                 Recent Releases
               </Text>
@@ -351,7 +352,6 @@ const Dashboard: React.FC = () => {
               icon={<UnorderedListOutlined />}
               primary
               onClick={() => navigate('/movies')}
-              isDark={isDark}
             />
           </Col>
           <Col xs={24} sm={12}>
@@ -361,7 +361,6 @@ const Dashboard: React.FC = () => {
               buttonText="Go to Stats"
               icon={<BarChartOutlined />}
               onClick={() => navigate('/stats')}
-              isDark={isDark}
             />
           </Col>
         </Row>

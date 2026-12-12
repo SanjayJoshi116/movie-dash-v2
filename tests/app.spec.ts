@@ -48,9 +48,9 @@ import { getLanguageName } from '../src/utils/languages';
 import { matchesSearch } from '../src/utils/search';
 import { voteColor } from '../src/utils/vote';
 import { slugify } from '../src/utils/slugify';
-import { formatRevenue, countIntoBuckets, parseVote, splitNames, groupByField, topNWithOther, isDrillableLabel, type Bucket } from '../src/utils/statsHelpers';
+import { formatRevenue, parseVote, splitNames, groupByField, topNWithOther, isDrillableLabel } from '../src/utils/statsHelpers';
 import type { Movie } from '../src/types/movie';
-import { RATING_BUCKETS, VOTE_BUCKETS } from '../src/utils/chartBuckets';
+import { RATING_BUCKETS, VOTE_BUCKETS, countIntoBuckets, type Bucket } from '../src/utils/chartBuckets';
 import { logScale } from '../src/utils/filterSpans';
 
 /** Asserts the first two `names` are in the app's text order (numeric, case- and accent-insensitive; dir 1 = A–Z, -1 = Z–A), compared in the browser. */

@@ -1,7 +1,7 @@
 import { DATE_ADDED_COLUMN, movieField, type Movie } from '../types/movie';
 import { movieNumbers, releaseCutoff } from './movieNumbers';
-import { groupByField, topNWithOther, countIntoBuckets, ratingPool, continuousYears } from './statsHelpers';
-import { RATING_BUCKETS } from './chartBuckets';
+import { groupByField, topNWithOther, ratingPool, continuousYears } from './statsHelpers';
+import { RATING_BUCKETS, countIntoBuckets } from './chartBuckets';
 import { formatDateDDMMYYYY } from './formatDate';
 
 /** The release trend's span: this many continuous years. */

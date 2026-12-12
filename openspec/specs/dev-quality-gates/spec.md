@@ -182,3 +182,47 @@ A failing end-to-end test run locally SHALL keep a Playwright trace for the fail
 #### Scenario: Local failure
 - **WHEN** a test fails in a local run (no retries)
 - **THEN** the HTML report holds a trace for that test
+
+### Requirement: The catalogue file format is tested on generated values
+The server test suite SHALL check the catalogue file's read and write rules on generated values,
+not only hand-picked ones: values mixing separators, quotes, line breaks, carriage returns, tabs,
+formula characters, a byte-order-mark character, emoji, right-to-left text and long text, in files
+with and without a byte-order mark, with LF or CRLF line endings, with and without a trailing
+newline. It SHALL check that a written value reads back as written (apart from the documented
+normalisations), that rewriting a file the application wrote reproduces it byte for byte, and that
+formula escaping is applied exactly once. The generated cases SHALL be the same on every run, and a
+failure SHALL report the seed and the value that failed so the case can be replayed.
+
+#### Scenario: An odd value breaks the round trip
+- **WHEN** a change to the writer makes a value containing a carriage return read back differently
+- **THEN** the server suite fails and prints the seed and the value
+
+#### Scenario: Replaying a failure
+- **WHEN** a developer runs the round-trip tests with the reported seed
+- **THEN** the same value is generated and the same check fails
+
+#### Scenario: Same cases in CI
+- **WHEN** the suite runs twice without a seed given
+- **THEN** both runs test the same values
+
+### Requirement: Concurrent catalogue operations are tested as random sequences
+The server test suite SHALL run reproducible random sequences of concurrent catalogue operations —
+adding, deleting one or many, restoring, refreshing and listing movies, together with another program
+appending to or rewriting the catalogue file — with file operations paused at varying points. After
+every step it SHALL check that the file and the listed catalogue agree, that no movie id appears
+twice, that no row written by another program is lost unless the application was asked to delete
+it, that a deleted movie stays deleted unless restored, and that no temporary file is left behind
+and no more backups are kept than the limit. A failure SHALL report the seed and the step so it can
+be replayed.
+
+#### Scenario: An ordering regression
+- **WHEN** a change lets a reload run between an import's file append and its in-memory update
+- **THEN** the sequence test fails on a step where the listed catalogue holds a row twice or misses one, and prints the seed
+
+#### Scenario: Another program edits the file during a bulk delete
+- **WHEN** a generated step appends a row to the file while a bulk delete of other movies is writing
+- **THEN** after the step the appended row is in both the file and the listed catalogue
+
+#### Scenario: Deterministic
+- **WHEN** the suite runs twice without a seed given
+- **THEN** both runs execute the same sequences

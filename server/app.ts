@@ -11,6 +11,7 @@ import { tmdbRoutes } from './routes/tmdb';
 import { TMDB_IMAGE_ORIGIN } from './tmdbRow';
 import { mountStaticSpa } from './hosting';
 import { hostCheck } from './hostCheck';
+import type { HealthResponse } from '../src/types/api';
 
 export { joinNames, type FsHooks } from './catalogueStore';
 
@@ -101,7 +102,7 @@ export function createApp(options: CreateAppOptions): CreatedApp {
   // Async handlers need no wrapper: Express 5 forwards their rejections to the error middleware.
   // Routes still map their own storage/TMDB failures; only unexpected throws reach the generic 500.
 
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', (_req: Request, res: Response<HealthResponse>) => {
     const { ready, loadError, count } = store.status();
     res.json({ status: loadError ? 'error' : ready ? 'ok' : 'loading', movies: count });
   });

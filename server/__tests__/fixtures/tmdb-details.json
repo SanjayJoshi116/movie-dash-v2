@@ -1,0 +1,547 @@
+{
+  "adult": false,
+  "backdrop_path": "/cfT29Im5VDvjE0RpyKOSdCKZal7.jpg",
+  "belongs_to_collection": {
+    "id": 263,
+    "name": "The Dark Knight Collection",
+    "poster_path": "/l4T8JVwircGZlZuSl29U3TS9mpl.jpg",
+    "backdrop_path": "/xyhrCEdB4XRkelfVsqXeUZ6rLHi.jpg"
+  },
+  "budget": 185000000,
+  "genres": [
+    {
+      "id": 28,
+      "name": "Action"
+    },
+    {
+      "id": 53,
+      "name": "Thriller"
+    },
+    {
+      "id": 80,
+      "name": "Crime"
+    }
+  ],
+  "homepage": "https://www.warnerbros.com/movies/dark-knight/",
+  "id": 155,
+  "imdb_id": "tt0468569",
+  "origin_country": [
+    "US"
+  ],
+  "original_language": "en",
+  "original_title": "The Dark Knight",
+  "overview": "Batman raises the stakes in his war on crime. With the help of Lt. Jim Gordon and District Attorney Harvey Dent, Batman sets out to dismantle the remaining criminal organizations that plague the streets. The partnership proves to be effective, but they soon find themselves prey to a reign of chaos unleashed by a rising criminal mastermind known to the terrified citizens of Gotham as the Joker.",
+  "popularity": 58.4541,
+  "poster_path": "/qJ2tW6WMUDux911r6m7haRef0WH.jpg",
+  "production_companies": [
+    {
+      "id": 174,
+      "logo_path": "/zhD3hhtKB5qyv7ZeL4uLpNxgMVU.png",
+      "name": "Warner Bros. Pictures",
+      "origin_country": "US"
+    },
+    {
+      "id": 923,
+      "logo_path": "/5UQsZrfbfG2dYJbx8DxfoTr2Bvu.png",
+      "name": "Legendary Pictures",
+      "origin_country": "US"
+    },
+    {
+      "id": 9996,
+      "logo_path": "/3tvBqYsBhxWeHlu62SIJ1el93O7.png",
+      "name": "Syncopy",
+      "origin_country": "GB"
+    },
+    {
+      "id": 429,
+      "logo_path": "/4Y00XuSMuP1gimd0jP6JT57QbCI.png",
+      "name": "DC",
+      "origin_country": "US"
+    }
+  ],
+  "production_countries": [
+    {
+      "iso_3166_1": "GB",
+      "name": "United Kingdom"
+    },
+    {
+      "iso_3166_1": "US",
+      "name": "United States"
+    }
+  ],
+  "release_date": "2008-07-16",
+  "revenue": 1008480529,
+  "runtime": 152,
+  "softcore": false,
+  "spoken_languages": [
+    {
+      "english_name": "English",
+      "iso_639_1": "en",
+      "name": "English"
+    },
+    {
+      "english_name": "Chinese",
+      "iso_639_1": "zh",
+      "name": "汉语"
+    }
+  ],
+  "status": "Released",
+  "tagline": "Welcome to a world without rules.",
+  "title": "The Dark Knight",
+  "video": false,
+  "vote_average": 8.542,
+  "vote_count": 37640,
+  "credits": {
+    "cast": [
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 3894,
+        "known_for_department": "Acting",
+        "name": "Christian Bale",
+        "original_name": "Christian Bale",
+        "popularity": 6.9652,
+        "profile_path": "/7Pxez9J8fuPd2Mn9kex13YALrCQ.jpg",
+        "cast_id": 35,
+        "character": "Bruce Wayne",
+        "credit_id": "52fe4220c3a36847f8005d17",
+        "order": 0
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1810,
+        "known_for_department": "Acting",
+        "name": "Heath Ledger",
+        "original_name": "Heath Ledger",
+        "popularity": 4.4253,
+        "profile_path": "/p2z2bURSg7nuMsN9P2s61e2RvNz.jpg",
+        "cast_id": 3,
+        "character": "Joker",
+        "credit_id": "52fe421fc3a36847f8005cbf",
+        "order": 1
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 6383,
+        "known_for_department": "Acting",
+        "name": "Aaron Eckhart",
+        "original_name": "Aaron Eckhart",
+        "popularity": 4.4707,
+        "profile_path": "/5EFQvRHlpP1Iaw2e6vjOaBny6DV.jpg",
+        "cast_id": 15,
+        "character": "Harvey Dent",
+        "credit_id": "52fe4220c3a36847f8005cf1",
+        "order": 2
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 3895,
+        "known_for_department": "Acting",
+        "name": "Michael Caine",
+        "original_name": "Michael Caine",
+        "popularity": 16.4859,
+        "profile_path": "/bVZRMlpjTAO2pJK6v90buFgVbSW.jpg",
+        "cast_id": 17,
+        "character": "Alfred",
+        "credit_id": "52fe4220c3a36847f8005cf9",
+        "order": 3
+      },
+      {
+        "adult": false,
+        "gender": 1,
+        "id": 1579,
+        "known_for_department": "Acting",
+        "name": "Maggie Gyllenhaal",
+        "original_name": "Maggie Gyllenhaal",
+        "popularity": 3.4659,
+        "profile_path": "/vsfkWdYWmA9CpzMHTJzrFxlDnEZ.jpg",
+        "cast_id": 8,
+        "character": "Rachel",
+        "credit_id": "52fe421fc3a36847f8005cd5",
+        "order": 4
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 64,
+        "known_for_department": "Acting",
+        "name": "Gary Oldman",
+        "original_name": "Gary Oldman",
+        "popularity": 6.7215,
+        "profile_path": "/yhaSM5habNNI1Tf4ALRwRk3VvSZ.jpg",
+        "cast_id": 16,
+        "character": "Gordon",
+        "credit_id": "52fe4220c3a36847f8005cf5",
+        "order": 5
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 192,
+        "known_for_department": "Acting",
+        "name": "Morgan Freeman",
+        "original_name": "Morgan Freeman",
+        "popularity": 8.5853,
+        "profile_path": "/jPsLqiYGSofU4s6BjrxnefMfabb.jpg",
+        "cast_id": 34,
+        "character": "Lucius Fox",
+        "credit_id": "52fe4220c3a36847f8005d13",
+        "order": 6
+      },
+      {
+        "adult": false,
+        "gender": 1,
+        "id": 53651,
+        "known_for_department": "Acting",
+        "name": "Monique Gabriela Curnen",
+        "original_name": "Monique Gabriela Curnen",
+        "popularity": 1.9625,
+        "profile_path": "/lJgLQs7cfM49m8VzVviwxIByz76.jpg",
+        "cast_id": 258,
+        "character": "Ramirez",
+        "credit_id": "55dc9083c3a3686572000193",
+        "order": 7
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 57597,
+        "known_for_department": "Acting",
+        "name": "Ron Dean",
+        "original_name": "Ron Dean",
+        "popularity": 0.984,
+        "profile_path": "/mgqdr4VFrTVZatkki2suNLYxeDG.jpg",
+        "cast_id": 228,
+        "character": "Wuertz",
+        "credit_id": "52fe4220c3a36847f8005d65",
+        "order": 8
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 2037,
+        "known_for_department": "Acting",
+        "name": "Cillian Murphy",
+        "original_name": "Cillian Murphy",
+        "popularity": 6.4665,
+        "profile_path": "/llkbyWKwpfowZ6C8peBjIV9jj99.jpg",
+        "cast_id": 20,
+        "character": "Scarecrow",
+        "credit_id": "52fe4220c3a36847f8005cfd",
+        "order": 9
+      }
+    ],
+    "crew": [
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 3893,
+        "known_for_department": "Writing",
+        "name": "David S. Goyer",
+        "original_name": "David S. Goyer",
+        "popularity": 1.3153,
+        "profile_path": "/gf44Hr3HJuWK7ZMHQKzDNBe0ylI.jpg",
+        "credit_id": "52fe4220c3a36847f8005d0f",
+        "department": "Writing",
+        "job": "Story"
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 527,
+        "known_for_department": "Writing",
+        "name": "Jonathan Nolan",
+        "original_name": "Jonathan Nolan",
+        "popularity": 2.5434,
+        "profile_path": "/qgTOwfg2B4C0ZFGAP4EnRZ7domo.jpg",
+        "credit_id": "52fe421fc3a36847f8005cc5",
+        "department": "Writing",
+        "job": "Screenplay"
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 525,
+        "known_for_department": "Directing",
+        "name": "Christopher Nolan",
+        "original_name": "Christopher Nolan",
+        "popularity": 10.4849,
+        "profile_path": "/7ROU8J8CymyVMotrNqDAkLNyTTV.jpg",
+        "credit_id": "52fe4220c3a36847f8005d03",
+        "department": "Writing",
+        "job": "Screenplay"
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 525,
+        "known_for_department": "Directing",
+        "name": "Christopher Nolan",
+        "original_name": "Christopher Nolan",
+        "popularity": 10.4849,
+        "profile_path": "/7ROU8J8CymyVMotrNqDAkLNyTTV.jpg",
+        "credit_id": "52fe421fc3a36847f8005ce1",
+        "department": "Production",
+        "job": "Producer"
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 947,
+        "known_for_department": "Sound",
+        "name": "Hans Zimmer",
+        "original_name": "Hans Zimmer",
+        "popularity": 4.3937,
+        "profile_path": "/tpQnDeHY15szIXvpnhlprufz4d.jpg",
+        "credit_id": "52fe421fc3a36847f8005ccb",
+        "department": "Sound",
+        "job": "Original Music Composer"
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 1213,
+        "known_for_department": "Sound",
+        "name": "James Newton Howard",
+        "original_name": "James Newton Howard",
+        "popularity": 1.3513,
+        "profile_path": "/qB4JgzCXCjr7NwW7UNrgBrWZDlo.jpg",
+        "credit_id": "52fe421fc3a36847f8005cdb",
+        "department": "Sound",
+        "job": "Original Music Composer"
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 525,
+        "known_for_department": "Directing",
+        "name": "Christopher Nolan",
+        "original_name": "Christopher Nolan",
+        "popularity": 10.4849,
+        "profile_path": "/7ROU8J8CymyVMotrNqDAkLNyTTV.jpg",
+        "credit_id": "5e83ac8b6e3b68001464b691",
+        "department": "Directing",
+        "job": "Director"
+      },
+      {
+        "adult": false,
+        "gender": 2,
+        "id": 525,
+        "known_for_department": "Directing",
+        "name": "Christopher Nolan",
+        "original_name": "Christopher Nolan",
+        "popularity": 10.4849,
+        "profile_path": "/7ROU8J8CymyVMotrNqDAkLNyTTV.jpg",
+        "credit_id": "5f27d6a1d9403500375f670a",
+        "department": "Writing",
+        "job": "Story"
+      }
+    ]
+  },
+  "keywords": {
+    "keywords": [
+      {
+        "id": 4426,
+        "name": "sadism"
+      },
+      {
+        "id": 4630,
+        "name": "chaos"
+      },
+      {
+        "id": 1308,
+        "name": "secret identity"
+      },
+      {
+        "id": 853,
+        "name": "crime fighter"
+      },
+      {
+        "id": 9715,
+        "name": "superhero"
+      },
+      {
+        "id": 2095,
+        "name": "anti hero"
+      },
+      {
+        "id": 3151,
+        "name": "scarecrow"
+      },
+      {
+        "id": 9717,
+        "name": "based on comic"
+      },
+      {
+        "id": 7002,
+        "name": "vigilante"
+      },
+      {
+        "id": 10291,
+        "name": "organized crime"
+      }
+    ]
+  },
+  "videos": {
+    "results": [
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "Car Chase Scene",
+        "key": "bS8TNDFBAHE",
+        "site": "YouTube",
+        "size": 1080,
+        "type": "Clip",
+        "official": true,
+        "id": "68cf7726519f725d68cc32aa",
+        "published_at": "2025-09-19T15:17:23.000Z"
+      },
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "Batman INTERROGATES The Joker - Movie Clip",
+        "key": "co2bs_OjLG8",
+        "site": "YouTube",
+        "size": 1080,
+        "type": "Clip",
+        "official": true,
+        "id": "68c9cc925cf6bd264f8050cb",
+        "published_at": "2025-09-16T14:01:08.000Z"
+      },
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "DC Super Scenes: The Hero Gotham Deserves",
+        "key": "7pVaGNOp5Vc",
+        "site": "YouTube",
+        "size": 1080,
+        "type": "Clip",
+        "official": true,
+        "id": "67724cad77e2b6d47892934e",
+        "published_at": "2024-12-28T17:00:09.000Z"
+      },
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "Batman Becomes the Villain Clip",
+        "key": "QEBCT-Lsh-A",
+        "site": "YouTube",
+        "size": 720,
+        "type": "Clip",
+        "official": true,
+        "id": "621efa377719d7006da0d9ae",
+        "published_at": "2022-03-02T01:00:52.000Z"
+      },
+      {
+        "iso_639_1": "en",
+        "iso_3166_1": "US",
+        "name": "Original Theatrical Trailer",
+        "key": "_PZpmTj1Q8Q",
+        "site": "YouTube",
+        "size": 360,
+        "type": "Trailer",
+        "official": true,
+        "id": "67a551884501b2f23366fbe3",
+        "published_at": "2014-07-09T00:14:49.000Z"
+      }
+    ]
+  },
+  "release_dates": {
+    "results": [
+      {
+        "iso_3166_1": "IN",
+        "release_dates": [
+          {
+            "certification": "UA ",
+            "descriptors": [],
+            "iso_639_1": "",
+            "note": "",
+            "release_date": "2008-07-18T00:00:00.000Z",
+            "type": 3
+          }
+        ]
+      },
+      {
+        "iso_3166_1": "US",
+        "release_dates": [
+          {
+            "certification": "PG-13",
+            "descriptors": [],
+            "iso_639_1": "",
+            "note": "New York City",
+            "release_date": "2008-07-14T00:00:00.000Z",
+            "type": 1
+          },
+          {
+            "certification": "PG-13",
+            "descriptors": [],
+            "iso_639_1": "",
+            "note": "",
+            "release_date": "2008-07-18T00:00:00.000Z",
+            "type": 3
+          },
+          {
+            "certification": "PG-13",
+            "descriptors": [],
+            "iso_639_1": "",
+            "note": "Blu-ray / DVD",
+            "release_date": "2008-12-09T00:00:00.000Z",
+            "type": 5
+          }
+        ]
+      }
+    ]
+  },
+  "watch/providers": {
+    "results": {
+      "IN": {
+        "link": "https://www.themoviedb.org/movie/155-the-dark-knight/watch?locale=IN",
+        "flatrate": [
+          {
+            "logo_path": "/gMZdpavHmxFNnLpMHwVxfqeux2g.png",
+            "provider_id": 119,
+            "provider_name": "Amazon Prime Video",
+            "display_priority": 4
+          },
+          {
+            "logo_path": "/ledoS6EgdjTNq8F1e6wubUQer18.png",
+            "provider_id": 2336,
+            "provider_name": "JioHotstar",
+            "display_priority": 6
+          },
+          {
+            "logo_path": "/tpwTT1FpWqLLhxUfAuDavIXDDfI.png",
+            "provider_id": 2100,
+            "provider_name": "Amazon Prime Video with Ads",
+            "display_priority": 70
+          }
+        ],
+        "rent": [
+          {
+            "logo_path": "/qdEGArH3lKfFnAtYXMkSYk5wxuG.png",
+            "provider_id": 2,
+            "provider_name": "Apple TV Store",
+            "display_priority": 8
+          },
+          {
+            "logo_path": "/jn6TLbtaTZntTRX9UYucHJvpQx1.png",
+            "provider_id": 10,
+            "provider_name": "Amazon Video",
+            "display_priority": 40
+          }
+        ],
+        "buy": [
+          {
+            "logo_path": "/qdEGArH3lKfFnAtYXMkSYk5wxuG.png",
+            "provider_id": 2,
+            "provider_name": "Apple TV Store",
+            "display_priority": 8
+          }
+        ]
+      }
+    }
+  }
+}

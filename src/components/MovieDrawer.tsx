@@ -3,6 +3,7 @@ import { Drawer, Descriptions, Tag, Typography, Grid, Image, Button, Popconfirm,
 import { FireOutlined, LikeOutlined, DeleteOutlined, SyncOutlined, ExportOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import type { Movie } from '../types/movie';
+import type { RefreshResponse } from '../types/api';
 import { useDrillDown } from '../contexts/DrilldownContext';
 import { getLanguageName } from '../utils/languages';
 import { formatDateDDMMYYYY } from '../utils/formatDate';
@@ -134,7 +135,7 @@ const MovieDrawer: React.FC<MovieDrawerProps> = ({ movie: selectedMovie, onClose
     setActionError(null);
     let error: string | null = null;
     try {
-      const res = await axios.post<{ results: { id: string; status: string }[] }>('/api/movies/refresh', { ids: [id] });
+      const res = await axios.post<RefreshResponse>('/api/movies/refresh', { ids: [id] });
       const status = res.data.results[0]?.status;
       if (status === 'not_found') error = 'TMDB has no movie with this id';
       else if (status !== 'refreshed') error = 'TMDB refresh failed — try again';

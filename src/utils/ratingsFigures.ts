@@ -1,9 +1,9 @@
 import type { Movie } from '../types/movie';
 import { movieNumbers } from './movieNumbers';
 import { getLanguageName } from './languages';
-import { VOTE_BUCKETS } from './chartBuckets';
+import { VOTE_BUCKETS, countIntoBuckets } from './chartBuckets';
 import {
-  averagesBy, continuousYears, countIntoBuckets, coverage, qualifyingCategories, ratingPool, splitNames, topBy,
+  averagesBy, continuousYears, coverage, qualifyingCategories, ratingPool, splitNames, topBy,
   CATEGORY_MINIMUM_NOTE, MIN_VOTES_FOR_RATING, type Coverage, type FigureSeries,
 } from './statsHelpers';
 

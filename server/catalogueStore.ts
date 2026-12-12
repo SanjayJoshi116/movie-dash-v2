@@ -104,7 +104,8 @@ function backupStamp(date: Date): string {
   return date.toISOString().replace(/[-:]/g, '').replace('T', '-').replace('.', '-').slice(0, 19);
 }
 
-const RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+/** Error codes Windows gives a rename while another process holds the file (antivirus, indexer, Excel). */
+export const RENAME_RETRY_CODES: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const RENAME_BACKOFF_MS = [50, 100, 200, 400];
 
 // Windows reports a file briefly held by antivirus/indexer/Excel as EPERM/EBUSY/EACCES on rename;
@@ -333,16 +334,24 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
     if (loadError || !sameFingerprint(await statFingerprint(), fingerprint)) await reloadCatalogue();
   }
 
-  // Runs after a write and memory swap have both succeeded, so it must not fail the request. If
-  // the stat fails, a null fingerprint makes the next reloadIfChanged() re-read the file.
-  async function markWritten(): Promise<void> {
-    catalogueVersion++;
+  // A stat taken around a committed write: it must not fail the request, so a failure is logged and
+  // gives null (no fingerprint), which makes the next reloadIfChanged() re-read the file.
+  async function statAfterWrite(file: string): Promise<FileFingerprint | null> {
     try {
-      fingerprint = await statFingerprint();
+      const st = await fsOps.stat(file);
+      return { mtimeMs: st.mtimeMs, size: st.size };
     } catch (err) {
-      fingerprint = null;
       logger.error('Could not stat CSV after write; will reload on next operation:', describeError(err));
+      return null;
     }
+  }
+
+  // Runs after a write and memory swap have both succeeded. `written` is the fingerprint of exactly
+  // what this write left on disk, or null when that isn't certain (B298: another writer may have got
+  // in around it), so the next operation reloads instead of trusting memory.
+  function markWritten(written: FileFingerprint | null): void {
+    catalogueVersion++;
+    fingerprint = written;
   }
 
   // Caller holds the op queue and has just run reloadIfChanged(), so csvHeaders matches the header
@@ -350,7 +359,8 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
   // header column are dropped, header columns the row lacks are left empty, and blank header cells
   // get an empty cell (csvLayout) so later values keep their columns.
   async function appendRow(row: Movie): Promise<Movie> {
-    const size = (await statFingerprint())?.size ?? 0;
+    const before = await statFingerprint();
+    const size = before?.size ?? 0;
     if (size > 0 && csvHeaders.length === 0) {
       throw new Error('CSV file exists but its header could not be read; refusing to append');
     }
@@ -378,7 +388,8 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
     const lines: string[] = [];
     if (size === 0) lines.push(headers.map((h) => escapeCsvField(h ?? '')).join(','));
     lines.push(toCsvLine(row, headers));
-    await fsOps.appendFile(csvPath, prefix + lines.join(eol) + eol);
+    const text = prefix + lines.join(eol) + eol;
+    await fsOps.appendFile(csvPath, text);
     if (size === 0) {
       csvHeaders = headers as string[];
       csvLayout = headers;
@@ -386,7 +397,12 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
     // Serve what was written (the file's columns), so memory matches what a reload gives.
     const stored = projectRow(row, csvHeaders);
     setMovies([...movies, stored]);
-    await markWritten();
+    // Memory is the file only if the file was still the one memory was loaded from when this append
+    // began, and grew by exactly these bytes since; a write by another program before or after the
+    // append shows up as a different starting stat or a different size, and leaves no fingerprint.
+    const after = await statAfterWrite(csvPath);
+    const onlyOurs = after !== null && sameFingerprint(before, fingerprint) && after.size === size + Buffer.byteLength(text, 'utf8');
+    markWritten(onlyOurs ? after : null);
     return stored;
   }
 
@@ -417,16 +433,20 @@ export function createCatalogueStore(options: CatalogueStoreOptions): CatalogueS
     const { bom, eol } = fileFormat;
     await backupBeforeRewrite();
     const tmpPath = `${csvPath}.${process.pid}.${Date.now()}.tmp`;
+    let written: FileFingerprint | null;
     try {
       await fs.promises.writeFile(tmpPath, (bom ? UTF8_BOM : '') + lines.join(eol) + eol, 'utf-8');
       if (!sameFingerprint(await statFingerprint(), fingerprint)) throw new CatalogueChangedError();
+      // The fingerprint of what we wrote, taken from the temp file (a rename keeps size and mtime): a
+      // stat after the rename could already include another program's write and hide it (B298).
+      written = await statAfterWrite(tmpPath);
       await renameWithRetry(fsOps, tmpPath, csvPath);
     } catch (err) {
       await fs.promises.unlink(tmpPath).catch(() => undefined);
       throw err;
     }
     setMovies(rows);
-    await markWritten();
+    markWritten(written);
   }
 
   const tx: CatalogueTx = {

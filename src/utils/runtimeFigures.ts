@@ -1,7 +1,7 @@
 import type { Movie } from '../types/movie';
 import { movieNumbers } from './movieNumbers';
-import { RUNTIME_BUCKETS } from './chartBuckets';
-import { averagesBy, bucketIndexOf, countIntoBuckets, coverage, filmSeries, topFilms, type FigureSeries } from './statsHelpers';
+import { RUNTIME_BUCKETS, bucketIndexOf, countIntoBuckets } from './chartBuckets';
+import { averagesBy, coverage, filmSeries, topFilms, type FigureSeries } from './statsHelpers';
 
 // The Stats Runtime tab's figures (`stats-honest-averages`), computed once per scope; the tab only
 // renders them. Unit-tested in `tests/unit/runtimeFigures.test.ts`. Runtime ≤ 0 is unknown (null

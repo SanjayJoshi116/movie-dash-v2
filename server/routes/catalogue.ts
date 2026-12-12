@@ -1,5 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 import type { Movie } from '../../src/types/movie';
+import type {
+  ApiError, BulkDeleteResponse, DeleteResponse, MovieResponse, MoviesResponse, RestoreResponse,
+} from '../../src/types/api';
 import { CatalogueChangedError, type CatalogueStore, type Logger } from '../catalogueStore';
 import { describeError } from '../bootstrap';
 
@@ -43,7 +46,7 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
     next();
   });
 
-  router.get('/api/movies', async (req, res) => {
+  router.get('/api/movies', async (req: Request, res: Response<MoviesResponse>) => {
     await store.reloadForRead();
     const etag = store.etag();
     res.set('Cache-Control', 'no-cache');
@@ -55,7 +58,7 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
     res.json(store.list());
   });
 
-  router.get('/api/movies/:id', async (req: Request<{ id: string }>, res: Response) => {
+  router.get('/api/movies/:id', async (req: Request<{ id: string }>, res: Response<MovieResponse | ApiError>) => {
     await store.reloadForRead();
     const movie = store.get(req.params.id);
     if (movie) {
@@ -65,7 +68,7 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
     }
   });
 
-  router.delete('/api/movies/:id', async (req: Request<{ id: string }>, res: Response) => {
+  router.delete('/api/movies/:id', async (req: Request<{ id: string }>, res: Response<DeleteResponse | ApiError>) => {
     const { id } = req.params;
     try {
       const removed = await store.enqueue(async (tx): Promise<Movie | null> => {
@@ -99,7 +102,7 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
 
   // Many movies in one rewrite (one backup, one fingerprint check) instead of one per movie. Every
   // row with a listed id goes, repeated ids included. A POST with a body: proxies drop DELETE bodies.
-  router.post('/api/movies/bulk-delete', async (req, res) => {
+  router.post('/api/movies/bulk-delete', async (req: Request, res: Response<BulkDeleteResponse | ApiError>) => {
     const ids = parseIdList(req.body, BULK_DELETE_MAX);
     if (!ids) {
       res.status(400).json({ error: `ids must be 1 to ${BULK_DELETE_MAX} movie ids` });
@@ -134,7 +137,7 @@ export function catalogueRoutes(store: CatalogueStore, logger: Logger): Router {
 
   // Undo for delete: the remembered row goes back through the same queued, duplicate-checked
   // append as an import (so it lands at the end of the file, mapped onto the current header).
-  router.post('/api/movies/:id/restore', async (req: Request<{ id: string }>, res: Response) => {
+  router.post('/api/movies/:id/restore', async (req: Request<{ id: string }>, res: Response<RestoreResponse | ApiError>) => {
     const { id } = req.params;
     let outcome: Movie | 'missing' | 'duplicate';
     try {

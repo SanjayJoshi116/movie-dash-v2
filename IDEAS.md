@@ -2,148 +2,126 @@
 
 Scope: `BUG_BACKLOG.md` §6 Batch K. Rows 53 (`utils/statsHelpers.ts`), 56 (`chartTheme.ts`),
 57 (`formatDate.ts`), 58 (`languages.ts`), 59 (`path.ts`), 60 (`poster.ts`), 61
-(`types/movie.ts`), 75 (`slugify.ts`); 422 lines. All are CR/SR/Fix ☑ (B143–B151; B146/B147
-were open at review time, `fix-utils-types-review`). Explored 2026-12-03; nothing implemented.
-**(verify)** = from reading the code. Checked against the real CSV (1,989 rows): every
-`Language` code is in `LANGUAGE_MAP`, and no name collides with `Other`/`Unknown`/`constructor`.
+(`types/movie.ts`), 75 (`slugify.ts`). All are CR/SR/Fix ☑ (B143–B151; B146/B147
+were open at review time, `fix-utils-types-review`). Explored 2026-12-03; reviewed 2026-12-11
+(below); nothing implemented. **(verify)** = from reading the code. Checked against the real CSV
+(1,989 rows): every `Language` code is in `LANGUAGE_MAP`, and no name collides with
+`Other`/`Unknown`/`constructor`.
 
 Already logged elsewhere (not repeated): parsed-numbers layer `movieNumbers()` (Batch E P2.2, ✅ `movie-numbers-layer`),
-rating-ranking rule + median revenue (I2 P1.2, P2.2), single theme-token source (D P2.3), unknowns-last
-comparator (H P1.2). The CPI table (I2 P2.1) was dropped on review 2026-12-11.
+rating-ranking rule + median revenue (I2 P1.2, P2.2, ✅), single theme-token source (D P2.3), unknowns-last
+comparator (H P1.2, ✅). The CPI table (I2 P2.1) was dropped on review 2026-12-11.
 
 ```
- statsHelpers.ts (208 lines, a grab-bag)
-   ├─ aggregation   splitNames · groupByField · averagesBy · topBy/topN/topAverages · topNWithOther
-   ├─ drill labels  isDrillableLabel · drillableLabelAt ("Other"/"Unknown" are magic strings)
-   ├─ buckets       Bucket · bucketIndexOf · countIntoBuckets · bucketToRange   ←┐ split from
-   ├─ votes         parseVote · VOTE_STEP/MAX · ratingPool · MIN_VOTES…          │ chartBuckets.ts
-   ├─ chart data    makeDoughnut · makePolar   (imports chart.js types + palette)│ (bucket defs)
-   └─ money         parseRevenue · formatRevenue
- types/movie.ts: Movie (17 string fields) · CATALOGUE_COLUMNS (copied in Python) · FilterState
+ statsHelpers.ts (280 lines, as of 0.22.1)
+   ├─ aggregation   splitNames · groupByField · averagesBy · medianBy · topBy/topN · topNWithOther
+   │                (groupByField/averagesBy/medianBy accumulate into plain {} → P1.3)
+   ├─ drill labels  isDrillableLabel · drillableLabelAt · continuousYears
+   ├─ buckets       Bucket · bucketIndexOf · countIntoBuckets · bucketToRange   ←┐ definitions in
+   ├─ votes         VOTE_STEP/MAX · ratingPool · MIN_VOTES…                      │ chartBuckets.ts
+   ├─ figures       Coverage · coverage · qualifyingCategories · FigureSeries · topFilms · filmSeries
+   ├─ chart data    bars · makeDoughnut   (runtime import of CHART_PALETTE)
+   └─ money         formatRevenue (parseVote/parseRevenue re-exported from movieNumbers)
+ types/movie.ts: Movie · CATALOGUE_COLUMNS · EXTRA_COLUMNS · FilterState
 ```
+
+## Review 2026-12-11: which Batch K ideas stay
+
+Checked against the code as of 0.22.1 (`statsHelpers.ts`, `chartTheme.ts`, `chartBuckets.ts`,
+`languages.ts`, `poster.ts`, `slugify.ts`, `formatDate.ts`, `movieNumbers.ts`, the Stats tabs and
+`Dashboard.tsx`, `server/__tests__/tmdbRow.test.ts`) and the real CSV.
+
+**Proposed 2026-12-11** as three OpenSpec changes, in this order (they touch the same file). The palette was
+run through the dataviz validator first: the current one fails four of five gates in both themes
+(adjacent plum ↔ sky deutan ΔE 1.1, amber ↔ terracotta ΔE 6.8 with normal vision, seven colours too
+grey); the reference palette's dark steps, rotated to start at violet, pass every gate on both
+surfaces, wrap-around pair included:
+
+| Change | Ideas |
+|---|---|
+| `stats-aggregation-safe-keys` | P1.3 (B297) |
+| `chart-palette-validated` | P1.1, P1.2 (new palette; aqua/orange signed pair, not red/green; "Other" a per-theme grey) |
+| `stats-helpers-tidy` | P2.1, P2.2 (no spec delta; direct imports, no re-exports) |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 One category, one colour | **kept, trimmed** | Only two charts colour categories by slot: the Dashboard genre doughnut (always the whole catalogue, so its colours never move) and People's company doughnut (scoped, legend-labelled). Ranking colours over the whole catalogue isn't worth it for one chart. What's left: "Other" in a fixed neutral, and Overview's language and country bars, which still pass the whole `CHART_PALETTE` to one series (against the "one colour per single-series chart" rule; the axis already names each bar). |
+| P1.2 Check the palette | **kept, verified** | No test covers `CHART_PALETTE` (`chartTheme.test.ts` checks only the ramp). Violet (slot 4) and sky (slot 5) are adjacent and close to indigo (slot 0); an 8-slice doughnut uses all three. |
+| P1.3 Plain-object aggregations | **kept, verified (bug)** | Ran it: `groupByField` on a genre `constructor` gives `'function Object() { [native code] }1'`, `toString` likewise, `__proto__` disappears; `averagesBy` returns `{}` for both (the values are lost). `medianBy` has the same pattern. `topNWithOther`'s `Object.fromEntries` is safe. The tie-break part is dropped: "ties keep catalogue order" is the app-wide convention (Dashboard, Top 10, rankings). |
+| P2.1 Split `statsHelpers.ts` | **kept, trimmed** | A full five-file split is churn for no behaviour change. Two moves still pay: bucket functions next to their definitions in `chartBuckets.ts`, and the chart-data builders (`bars`, `makeDoughnut`, P1.1's "Other" colour) into their own file, so the pure helpers stop importing the palette at runtime. |
+| P2.2 One column schema | **removed** | The Python copy is gone (0.14.0) and parity is already tested: `tmdbRow.test.ts` checks `NEW_FILE_COLUMNS` holds `CATALOGUE_COLUMNS` + `EXTRA_COLUMNS` + `Date Added` and equals the template header. Extra columns are read with `movieField()`. A JSON schema plus generator costs more than the one remaining copy (the README table). |
+| P2.3 Dates as data | **removed (done)** | `movie-numbers-layer` did it: `movieNumbers().releaseTime`, `releaseCutoff(today)`/`isReleased` handle the UTC-midnight day, `formatDateDDMMYYYY` uses a regex and no `Date`, and lint/CLAUDE.md forbid parsing elsewhere. |
+| P2.4 Leftover parameters and tokens | **kept, trimmed** | `getCardStyle(_isDark?)` still ignores its argument, with 7 call sites passing one. `StatsCounters` is gone (`stats-overview-honest`). The `SPACING`/`FONT_SIZE` lint rule is dropped: CLAUDE.md already settles it (use them only where a raw number matches exactly). |
+| P3.1 `Intl.DisplayNames` | **removed** | The table covers every code in the real CSV, the saving is ~1.5 kB gzip against a landing budget with ~70 kB to spare, and engine-provided names could change what the language search matches. |
+| P3.2 Sentinel labels | **removed** | No real name is "Other"/"Unknown", and changing `topNWithOther`'s shape touches every category chart. P1.3 covers the real hazard of user data as keys. |
+| P3.3 Generated poster placeholders | **removed** | 30 of 1,989 rows have no poster (1.5%); one fallback image is enough. |
+| P3.4 Accent-safe slugs | **removed** | `slugify` only names chart PNG/CSV files, and every chart title is a fixed English string in the code ("Decade × Genre" → `decade-genre` is fine). |
+| P3.5 Locale-aware formatting | **removed** | A one-person app; the entry itself said it's only worth it if shared. |
 
 ---
 
 ## P1 — worth doing next
 
-### P1.1 One category, one colour
-`makeDoughnut`/`makePolar` (and every `CHART_PALETTE` category bar) colour slices by **position**.
-So "Drama" is indigo in the Dashboard doughnut, teal in a scoped Stats chart where it ranks
-second, and the colour moves whenever the year range changes the order. Readers learn colours,
-so this is misleading.
-- `categoryColors(keys, universe)`: assign palette slots by the category's rank in the **whole
-  catalogue** (stable across scopes and pages), with "Other" always the same neutral grey (a
-  ninth, non-palette colour), and "Unknown" its own neutral.
-- Memoize per catalogue version; unit-test that scoping keeps each colour.
+### P1.1 "Other" in a fixed colour; single-series bars in one colour ✅ Done (`chart-palette-validated`)
+*✅ Done (`chart-palette-validated`).*
+*Trimmed 2026-12-11: whole-catalogue colour ranks dropped.*
+- `makeDoughnut` gives "Other" a fixed neutral (a ninth, non-palette colour, checked like the
+  palette in P1.2) instead of whichever slot it lands on, so "everything else" never looks like a
+  category. Same for "Unknown" if a doughnut ever shows it.
+- Overview's "Movies by Language" and "Movies by Country" bars pass `CHART_PALETTE` as one
+  series' `backgroundColor`; give them one entry, like every other single-series chart.
 
-### P1.2 Check the palette, don't trust it
-`CHART_PALETTE` has three blue-violet neighbours: indigo `#7C93E0`, violet `#8E8FC7` and sky
-`#6FA8C9`. In an 8-slice doughnut those may be hard to tell apart, especially for colour-blind
-readers, and the same mid-tone colours serve both the dark and the light background (verify
-contrast of thin lines/points on light).
+### P1.2 Check the palette, don't trust it ✅ Done (`chart-palette-validated`)
+*✅ Done (`chart-palette-validated`): the old palette failed; replaced by a measured one.*
+`CHART_PALETTE` has three blue-violet neighbours: indigo `#7C93E0` (slot 0), violet `#8E8FC7`
+(slot 4) and sky `#6FA8C9` (slot 5). In an 8-slice doughnut (Dashboard genres, People companies)
+those may be hard to tell apart, especially for colour-blind readers, and the same mid-tone
+colours serve both the dark and the light background.
 - Run the palette through the dataviz skill's validator (pairwise ΔE under deuteranopia/
   protanopia simulation, contrast against `--export-bg` on both themes). Reorder so adjacent
   slots differ most, or adjust the weakest pair.
-- Add a unit test that locks the checked properties (minimum pairwise distance) so a later
-  palette edit can't silently regress.
+- Add a unit test in `chartTheme.test.ts` that locks the checked properties (minimum pairwise
+  distance, P1.1's "Other" neutral included) so a later palette edit can't silently regress.
 
-### P1.3 Aggregations on plain objects are fragile (verify)
-`groupByField`, `averagesBy` and `topNWithOther` accumulate into `{}` keyed by user data.
-A genre, company or actor named `constructor`, `toString` or `__proto__` would hit
-`Object.prototype`: `acc['constructor'] ?? 0` returns a function and the count becomes a
-string, `__proto__` re-parents the object. The real CSV has none today, but names come from TMDB
-and from hand edits.
-- Use `Map` internally (or `Object.create(null)`), keep the public return shape. Add a unit
-  test with those three names.
-- Tie-breaks: `topBy` keeps insertion order (CSV row order) for equal values, so equal-count
-  bars swap places when rows are deleted or reordered. Break ties by `localeCompare` on the key
-  (the language radar already does).
+### P1.3 Aggregations on plain objects break on `constructor`/`toString`/`__proto__` ✅ Done (`stats-aggregation-safe-keys`)
+*✅ Done (`stats-aggregation-safe-keys`, B297).*
+*Verified 2026-12-11 (ran it). A bug, not only an idea: log it as the next B-ID when proposed.*
+`groupByField`, `averagesBy` and `medianBy` accumulate into `{}` keyed by user data (genres,
+companies, actors, directors). `acc['constructor'] ?? 0` returns `Object`, so the count becomes
+the string `'function Object() { [native code] }1'`; `__proto__` re-parents the object and the
+key vanishes; `averagesBy` loses both keys entirely. Names come from TMDB and hand edits.
+- Accumulate in a `Map` and return `Object.fromEntries(map)` (safe: it defines own properties),
+  keeping the public return shape. Unit test with those three names in each function.
 
 ---
 
 ## P2 — clear value, more design needed
 
-### P2.1 Split `statsHelpers.ts` by topic
-Six unrelated concerns in one file, and bucket logic is split between `statsHelpers.ts`
-(functions) and `chartBuckets.ts` (definitions). Proposed layout, re-exported from
-`statsHelpers.ts` at first so no call site changes:
-- `aggregate.ts` (split/group/average/top-N, Map-based per P1.3),
-- `buckets.ts` (merge `chartBuckets.ts` + bucket functions ; `RUNTIME_BUCKETS` already lives in `chartBuckets.ts`),
-- `votes.ts` (`parseVote`, `ratingPool`, the vote constants),
-- `money.ts` (`parseRevenue`, `formatRevenue`, single-movie `formatMoneyOrUnknown`),
-- `chartData.ts` (`makeDoughnut`/`makePolar` + P1.1's colours). That keeps chart.js types out of
-  the pure helpers, which matters if the server or a worker ever reuses them.
+### P2.1 Two moves out of `statsHelpers.ts` ✅ Done (`stats-helpers-tidy`)
+*✅ Done (`stats-helpers-tidy`): direct imports, no re-exports.*
+*Trimmed 2026-12-11: no full split.*
+- Bucket functions (`Bucket`, `bucketIndexOf`, `countIntoBuckets`, `bucketToRange`) move into
+  `chartBuckets.ts` beside `RATING_BUCKETS`/`VOTE_BUCKETS`/`RUNTIME_BUCKETS`.
+- Chart-data builders (`bars`, `makeDoughnut`, P1.1's neutral) move to a `chartData.ts`, so the
+  pure helpers no longer import `CHART_PALETTE` at runtime.
+- `statsHelpers.ts` re-exports both at first, so no call site has to change in the same change.
 
-### P2.2 One schema for the catalogue columns
-`CATALOGUE_COLUMNS` is written twice: `types/movie.ts` and the README mapping table (the
-`catalogue_io.py` copy went with the Python tools in 0.14.0; drop "Python" from the readers
-below). `NEW_FILE_COLUMNS` (`catalogueStore.ts`, 30 columns) is a third, overlapping list. `Keywords/Tags` (Batch A) and any extra column live
-outside the `Movie` type entirely.
-- A `catalogue-columns.json` (name, kind: `id|text|list|number|date|url`, unknown rule, TMDB
-  source) read by TS (typed via `as const` import), Python, and a doc generator for the README
-  table. "List" columns drive `MULTI_VALUED_FIELDS`, `SEARCHABLE_FIELDS` and the CSV-format spec
-  from one place; "number" columns drive the parsed layer (E P2.2) and sort comparators (H P1.2).
-- `Movie` gains `[extra: string]: string | undefined` or a separate `extras` record, so extra
-  columns are typed instead of cast through `unknown`.
-- *(From template P2.4.)* Ship the generated column reference beside the template
-  (`public/movies.schema.json` or a Markdown data dictionary: type, unit, required, list format,
-  what "unknown" looks like), so the template can explain itself.
-
-### P2.3 Dates as data, not strings
-`Release Date` is parsed ad hoc in several places (`Date.parse` in TopNExplorer, `new Date` in
-Dashboard, regex in `formatDate`), with `new Date('YYYY-MM-DD')` being UTC midnight, so local
-formatting can show the previous day west of UTC (verify any place that formats via `Date`).
-- `parseReleaseDate(raw) → { y, m, d } | null` (no `Date` object), plus `compareReleaseDates`
-  and `isFuture(today)` (F P1.2). `formatDateDDMMYYYY` formats that struct. Release year falls
-  back from it, so the "Jan 1 of Release Year" rule lives in one place.
-
-### P2.4 Retire the leftover parameters and tokens
-- `getCardStyle(_isDark?)` ignores its argument but has 10 call sites passing `isDark`. Drop
-  the parameter (a mechanical change, lint catches stragglers).
-- `SPACING`/`FONT_SIZE` are used in only 7 files; inline literals dominate. Either commit to
-  them via a lint rule for new code (`no-restricted-syntax` on raw `fontSize` numbers in
-  `src/components`) or fold them into CSS variables with the theme tokens (D P2.3).
-- `StatsCounters` (types/movie.ts) is used only by `OverviewTab`. Move it there (or delete it
-  with I1 P1.3, which drops the count-up: decided 2026-12-11).
+### P2.2 Drop `getCardStyle`'s ignored parameter ✅ Done (`stats-helpers-tidy`)
+*✅ Done (`stats-helpers-tidy`).*
+*Trimmed 2026-12-11: `StatsCounters` is already gone; the spacing lint rule is dropped.*
+`getCardStyle(_isDark?)` no longer branches, but 7 call sites still pass `isDark`. Drop the
+parameter and the arguments (mechanical; the type checker finds stragglers), and the CLAUDE.md
+note that it's "kept only for call-site compatibility".
 
 ---
 
 ## P3 — nice to have / speculative
 
-### P3.1 `Intl.DisplayNames` instead of a hand-kept language table
-`LANGUAGE_MAP` is a 180-entry hand copy of ISO 639-1. `new Intl.DisplayNames(['en'],
-{ type: 'language' })` gives the same names for free (and in the user's locale if wanted), and
-covers ISO 639-2/3 codes. Keep a tiny override map for TMDB's non-standard codes (`cn` =
-Cantonese, `xx` = No Language, `sh` = Serbo-Croatian) and the current fallback (code as-is).
-Saves ~4 kB from the landing bundle (verify; `languages.ts` is imported by the Dashboard).
-
-### P3.2 Sentinel labels that can't collide
-"Other" and "Unknown" are plain strings, so a real genre or country with that name could never
-be drilled into. Return structured items from `topNWithOther` (`{ key, label, kind:
-'value'|'other'|'unknown' }`) and let `isDrillableLabel` check `kind`. Low risk today (none in
-the real CSV), but it removes a magic string from every chart.
-
-### P3.3 Generated poster placeholders
-`POSTER_FALLBACK` is one grey SVG with an emoji (rendered by the system emoji font, so it looks
-different per OS). A per-movie placeholder: the title's initials on a background picked from the
-palette by a hash of the Movie ID, as an inline SVG data URI. The grid then stays readable when
-many posters are missing, and it still needs no network (CSP-safe).
-
-### P3.4 Accent-safe slugs
-`slugify` drops every non-`[a-z0-9]` character, so "Género" becomes `g-nero` and a non-Latin
-title collapses to `chart`. Fold first with the existing `foldForSearch` (NFD, marks dropped),
-and fall back to a date-stamped name instead of the bare `chart`.
-
-### P3.5 Locale-aware formatting switch
-Dates are always DD-MM-YYYY and money always `$1.2M`. One `format` module with the user's
-choice (DD-MM-YYYY / YYYY-MM-DD / locale), stored with the theme preference, would make the
-switch a one-line change later. Only worth it if the app is shared beyond one person.
+(none left after the 2026-12-11 review)
 
 ## Open questions (Batch K)
-- P1.1: stable colours by whole-catalogue rank, or by a fixed genre → colour table for the
-  ~19 TMDB genres?
-- P2.2: worth a shared JSON schema, or keep the three copies plus parity tests?
-- P2.4: enforce `SPACING`/`FONT_SIZE` with lint, or move them to CSS variables?
+- None left: colours stay by slot (only "Other" fixed), the column lists keep their parity tests,
+  and `SPACING`/`FONT_SIZE` stay as CLAUDE.md describes.
 
 ---
 ---
@@ -152,289 +130,282 @@ switch a one-line change later. Only worth it if the app is shared beyond one pe
 
 Scope: `BUG_BACKLOG.md` §6 Batch L. Rows 62 (`server/__tests__/helpers.ts`), 63 (`routes`), 64
 (`persistence`), 65 (`data-format`), 66 (`tmdb-client`), 68 (`hardening`), 70 (`bootstrap`), 71
-(`hosting`); 1,586 lines, 118 tests. All are CR/SR/Fix ☑ (B152–B161, `fix-server-tests-review`).
-Explored 2026-12-03; nothing implemented, no tests run.
+(`hosting`). All are CR/SR/Fix ☑ (B152–B161, `fix-server-tests-review`). Explored 2026-12-03 (then
+1,586 lines, 118 tests); reviewed 2026-12-11 (below); nothing implemented, no tests run.
 
-Already logged elsewhere (not repeated): hermetic e2e server (Batch C P1.1), shared Python/TS
-base64 conformance fixtures (B P2.4), tests that come with each Batch A change (backups, SSE,
-lock, access control, …).
+Already logged elsewhere (not repeated): hermetic e2e server (Batch C P1.1, ✅ `hermetic-e2e-runs`),
+tests that came with each Batch A change (backups, access control, maintenance, …). Python test
+ideas are moot since `retire-python-tools` (0.14.0).
 
 ```
- helpers.ts  startServer/serverPool (real HTTP on :0, temp dir) · FIXTURES (5 shapes) · stubTmdb
-             reached()/isPending()/deferred() · errnoError · fsHooks {rename, stat, sleep, appendFile}
+ helpers.ts  startServer/serverPool (real HTTP on :0, temp dir) · FIXTURES (5 shapes) + csvRow · stubTmdb
+             reached()/isPending() · errnoError · fsHooks {rename, stat, sleep, appendFile, copyFile, readdir, unlink}
      │
-  routes 19 · persistence 32 · data-format 2 · tmdb-client 11 · hardening 30 · bootstrap 15 · hosting 13
+  12 files, 2,773 lines, 206 it() (as of 0.22.1): persistence 38 · routes 32 · bootstrap 31 · hardening 24
+  · tmdbRow 15 · maintenance 14 · hosting 12 · recovery 12 · catalogueStore 10 · tmdb-client 9 · hostCheck 7 · data-format 2
      │
   CI: ubuntu-latest only · no coverage report · example-based only (hand-picked inputs)
-  Grep finds no test for: CORS (CLIENT_ORIGIN), gzip/compression, rate-limit headers
+  No test for: CORS (CLIENT_ORIGIN), compression, RateLimit-* headers (only the 429 status)
+  The real entry point is started by e2e (scripts/e2e-api.mjs spawns server/server.ts)
 ```
+
+## Review 2026-12-11: which Batch L ideas stay
+
+Checked against `server/__tests__/*` and `server/*` as of 0.22.1, `.github/workflows/ci.yml`,
+`scripts/e2e-api.mjs` and `openspec/specs/` (15 specs, 539 scenarios).
+
+**Proposed 2026-12-11** as five OpenSpec changes. Feasibility checks before proposing: `cors` with a
+string origin always answers the fixed `CLIENT_ORIGIN` (never reflects the caller), so the CORS test
+asserts that value, not a missing header; express-rate-limit 8's `standardHeaders: true` is `draft-6`
+(`RateLimit-Policy/-Limit/-Remaining/-Reset`); the test scripts already pass their glob to Node, so
+they run under Windows `cmd.exe`; four scenario names repeat inside one capability, so a scenario tag
+needs the requirement name there; Node's built-in coverage through `tsx` is a spike task, not assumed.
+
+| Change | Ideas | Order |
+|---|---|---|
+| `catalogue-roundtrip-properties` | P1.1 (builder + seeded generator + three properties) | first |
+| `catalogue-concurrency-model` | P1.3 (random concurrent batches, invariants after each step) | after the round-trip change (reuses its PRNG) |
+| `server-test-coverage` | P1.4, P1.2 (CORS/compression/rate-limit header tests, coverage report, Windows job) | any time |
+| `api-contract-types` | P2.2, P3.1 (shared `src/types/api.ts`, one recorded TMDB details response; no spec delta) | any time |
+| `spec-scenario-tests` | P2.1 (`// spec:` tags, shrinking baseline, `check:spec-tests`) | last, after the other open changes are archived |
+
+| Idea | Verdict | Why |
+|---|---|---|
+| P1.1 Generated CSV round-trip tests | **kept, decided** | The web app is now the only writer, so this layer's rules live in one place (`catalogueStore.ts` + `csvEscape.ts`) and a round-trip property covers all of them. Open question settled: an in-house seeded generator (no new dev dependency). P2.2's fixture builder folds in as its first step. |
+| P1.2 Server tests on Windows | **kept, trimmed** | The user develops on Windows but runs only narrowed tests there; full suites run in CI on Linux only, so CRLF, path and rename behaviour on real NTFS is never checked in full. Python half dropped (tools retired). Open question settled: `test:server` + `test:unit` only, no e2e. |
+| P1.3 Model-based concurrency test | **kept, grown** | The queue now serves more operations than when written: restore, bulk delete, TMDB refresh (with `CatalogueChangedError` retries) and backups before each rewrite. Each still has only hand-picked interleavings. |
+| P1.4 Coverage holes + measure | **kept, verified** | Still no test for CORS (`CLIENT_ORIGIN`), `compression()` or `RateLimit-*` headers (`routes.test.ts` checks only the 429). Coverage: print-only (`--experimental-test-coverage`), no threshold. |
+| P2.1 Spec ↔ test traceability | **kept, trimmed** | 539 scenarios: back-tagging them all costs far more than it gives. Kept as a ratchet for *new* scenarios only (a change's delta specs must name the tests that prove them), which fits the "test only what changed" rule: the tags tell which tests to run. The feature matrix and Python tags are dropped. |
+| P2.2 Fixture builder | **merged into P1.1** | Only worth it as the generator's foundation; ~27 inline CSV strings stay until a test is touched. |
+| P2.3 Fault matrix | **removed** | The store doesn't branch on error codes beyond the rename retry (`EPERM`/`EBUSY`/`EACCES`) and `ENOENT`, so `ENOSPC`/`EIO` rows would repeat the `EACCES` ones. Failed append, rename, stat, copy and prune are already tested, and temp-file cleanup is asserted (`persistence.test.ts`). |
+| P2.4 Real-process smoke test | **removed** | e2e already boots the real entry point (`scripts/e2e-api.mjs` spawns `server/server.ts` with env config and waits for health), so wiring, `.env` and import-order mistakes fail every e2e run. Shutdown is unit-tested in `bootstrap.test.ts` (`installShutdown`). |
+| P2.5 Shared API types | **kept, verified** | `AddMovieModal`'s `TmdbSearchResult` and `routes.test.ts`'s `Result` both redeclare the search reply, which grew `overview`/`voteAverage`/`originalTitle`/`people`/`lookup` in 0.20–0.21. The server already imports `src/types/movie.ts`, so a shared `src/types/api.ts` is in reach. |
+| P3.1 Mutation testing | **removed** | Stryker is a heavy dev dependency for an occasional manual run; P1.1/P1.3's properties strengthen the same tests more directly. |
+| P3.2 Benchmarks | **removed** | 1,989 rows, no reported slowness, and the response cache it was meant to measure (`live-catalogue-updates`) was never built. |
+| P3.3 TMDB contract snapshots | **kept, trimmed** | Import now reads five appended parts, leniently: a renamed TMDB field gives silently empty cells, which hand-written stubs can't reveal. Trimmed to one recorded details response (the import's single request). |
+| P3.4 Test-time budget | **removed** | `node:test`'s default reporter already prints each test's duration, and rename-retry waits are injected (`fsHooks.sleep`). |
 
 ---
 
 ## P1 — worth doing next
 
-### P1.1 Generated round-trip tests for the CSV layer
+### P1.1 Generated round-trip tests for the CSV layer ✅ Done (`catalogue-roundtrip-properties`)
+*Decided 2026-12-11: in-house seeded generator, no `fast-check`. Includes the old P2.2.*
 Every format test uses a hand-picked value (`'+1'`, a tab before `=`, a comma in a name). The
 bugs this layer has had (B147, B181, the BOM escape, blank headers) were each one odd input
 nobody had listed.
-- A seeded generator (a 20-line PRNG, no dependency, or `fast-check` as a dev dependency)
-  produces titles/names mixing `, " \n \r \t = + - @ '`, BOM, emoji, RTL text, very long values.
-  Properties:
+- First, a fixture builder in `helpers.ts`: `csvFile({ bom, eol, header, rows, trailingNewline })`
+  plus `row({ id, name, … })` with defaults, replacing `FIXTURES`' five shapes over time (move an
+  inline CSV string only when its test is touched).
+- A seeded generator (a ~20-line PRNG) produces titles/names mixing `, " \n \r \t = + - @ '`,
+  BOM, emoji, RTL text, very long values. Properties:
   1. import → list returns the value as entered (modulo the documented comma → space rule);
   2. load → rewrite → load is identical, and **rewrite(load(file)) is byte-identical** for a file
      the app wrote (BOM and EOL preserved);
   3. every stored cell starting with a formula character is escaped exactly once.
-- On failure, print the seed and the shrunk input, so it becomes a fixed regression test.
+- On failure, print the seed and the input, so it becomes a fixed regression test.
 
-### P1.2 Run the server tests on Windows too
-CI is `ubuntu-latest` only, but the user runs on Windows, and the code with the most
-Windows-specific behaviour is server persistence: the rename retry on `EPERM`/`EBUSY`/`EACCES`,
-CRLF files, `process.cwd()` paths. Today that path is only *simulated* with `fsHooks`. Add a
-`windows-latest` job for `test:server` (+ Python unit tests, which have the same
-`replace_with_retry`). Skip e2e there to keep it fast.
+### P1.2 Run the server and unit tests on Windows in CI ✅ Done (`server-test-coverage`)
+*Trimmed 2026-12-11: Python dropped; e2e stays Linux-only.*
+CI is `ubuntu-latest` only, but the user runs on Windows and runs only narrowed tests locally.
+The code with the most Windows-specific behaviour is server persistence: the rename retry on
+`EPERM`/`EBUSY`/`EACCES`, CRLF files, `process.cwd()` paths, `.backups/` names. Add a
+`windows-latest` job running `npm ci`, `test:server` and `test:unit` (no build, no e2e).
 
-### P1.3 Model-based concurrency test
+### P1.3 Model-based concurrency test ✅ Done (`catalogue-concurrency-model`)
+*Grown 2026-12-11: restore, bulk delete, refresh and backups joined the queue.*
 Persistence tests cover chosen interleavings (import during delete, append during rewrite,
-double import). A seeded random **sequence** of operations (import, delete, external append,
-external rewrite, external header change, a GET) run against the server, with fs hooks pausing at
-random points, checked after each step against a simple in-memory model:
+double import). A seeded random **sequence** of operations (import, delete, bulk delete, restore,
+refresh, external append, external rewrite, external header change, a GET) run against the
+server, with fs hooks pausing at random points, checked after each step against a simple
+in-memory model:
 - the file and `/api/movies` agree;
 - no externally added row is ever lost;
-- no id appears twice;
-- no `.tmp` file is left behind.
-This is the same `reached()` machinery, driven by a scheduler instead of by hand. It's the test
-that would catch a regression in `enqueue`/`reloadIfChanged` ordering, and it protects the
-Batch A store split (`split-catalogue-store`) directly.
+- no id appears twice (a restore never duplicates);
+- no `.tmp` file is left behind, and `.backups/` never holds more than `BACKUPS_KEPT`.
+Same `reached()` machinery, driven by a scheduler instead of by hand, against
+`createCatalogueStore` directly where HTTP adds nothing. It catches a regression in
+`enqueue`/`reloadIfChanged` ordering.
 
-### P1.4 Fill the coverage holes, and measure them
-- No server test touches **CORS** (`CLIENT_ORIGIN`: allowed origin gets the header, another
-  origin doesn't, no wildcard), **compression** (a large list response is gzipped, `Vary` set),
-  or **rate-limit headers** (`RateLimit-*` present). All three are security/behaviour promises
-  in CLAUDE.md and `server-exposure`.
-- Turn on Node's built-in coverage (`tsx --test --experimental-test-coverage`, or
-  `--test-coverage-*` thresholds on Node 22) to list untested branches. Likely gaps (verify):
-  the delete retry giving up after 3 `CatalogueChangedError`s, `markWritten` stat failure on the
-  delete path, the readiness middleware's retry on every request while `loadError` is set.
+### P1.4 Fill the coverage holes, and measure them ✅ Done (`server-test-coverage`)
+*Verified 2026-12-11.*
+- No server test touches **CORS** (`CLIENT_ORIGIN`: the allowed origin gets
+  `Access-Control-Allow-Origin`, another origin doesn't, never `*`), **compression** (a large
+  list response is gzipped, `Vary: Accept-Encoding`), or **rate-limit headers** (`RateLimit-*`
+  present, no legacy `X-RateLimit-*`). All three are promises in CLAUDE.md and `server-exposure`.
+- Add a `test:server:coverage` script (`tsx --test --experimental-test-coverage`) to list untested
+  branches, print-only, no threshold. Likely gaps (verify with it): the delete retry giving up after
+  3 `CatalogueChangedError`s, `markWritten`'s stat failure on the delete path, the readiness
+  middleware retrying on every request while `loadError` is set.
 
 ---
 
 ## P2 — clear value, more design needed
 
-### P2.1 Spec ↔ test traceability check
-The last release "tested the last spec scenarios", which was done by hand. Tag tests with the
-scenario they prove (`it('…', { /* spec: catalog-persistence#Delete keeps external rows */ })`,
-or a name prefix), and a script compares them with every `#### Scenario:` in
-`openspec/specs/**/spec.md`. CI fails when a scenario has no test (with an allowlist for
-e2e-only or manual ones). Archiving a change then can't silently add untested scenarios.
-- *(From specs P2.1, `features.txt` P2.2.)* Give each scenario a stable slug
-  (`catalogue-writing/rename-retries-windows-locks`) and accept tags from all three runners
-  (Playwright `tag`, `node:test` name prefix, a Python docstring line). Fail CI only on a *new*
-  untested scenario (a ratchet), so old gaps don't block. The same script can print a
-  feature-level matrix (feature id → spec → e2e/unit counts, ⚠ untested) once features get ids.
+### P2.1 New spec scenarios name their tests (a ratchet) ◐ check built, baseline not generated yet (`spec-scenario-tests`)
+*Trimmed 2026-12-11: no back-tagging of the 539 existing scenarios, no feature matrix.*
+Every archive so far "tested the last spec scenarios" by hand. From now on, a change's delta
+specs say which tests prove each new or modified scenario:
+- a test names its scenario by a title prefix or a `// spec: <capability>#<scenario>` comment
+  (Playwright, `node:test` alike);
+- a small script (`scripts/check-spec-tests.ts`) lists the scenarios in
+  `openspec/changes/*/specs/**` (not yet archived) that no test names, and fails when there are any
+  (allowlist for manual-only ones). Run it before archiving and in CI.
+- Bonus: the names give "test only what changed" a direct map from changed scenario → tests to run.
+- The `BUG_BACKLOG.md` ideas' "regression test per fixed B-ID" can use the same tag style.
 
-### P2.2 A fixture builder instead of a fixture zoo
-`FIXTURES` has 5 named shapes, and tests that need another (CRLF + BOM + blank middle header)
-build strings inline. Replace with `csvFile({ bom, eol, header, rows, trailingNewline })` plus
-`row({ id, name, … })` with defaults. Each test then states only what it's about, and P1.1's
-generator reuses the builder.
-
-### P2.3 A fault matrix instead of one-off fault tests
-Fault tests exist for some operations (EBUSY/EPERM on rename, EACCES on append, failing stat).
-Make it a table: every fs operation the store uses (read stream, stat, writeFile temp, rename,
-appendFile, unlink temp; later copyFile for backups) × error codes (`ENOENT`, `EACCES`, `EBUSY`,
-`ENOSPC`, `EIO`) → expected HTTP status, file unchanged, memory unchanged, no temp file left,
-error logged once without secrets. It needs `fsHooks` to cover `writeFile`, `createReadStream`
-and `unlink` too.
-
-### P2.4 One real-process smoke test
-`bootstrap.test.ts` tests `main()`'s pieces with injection, but nothing starts the real entry
-point. One test spawns `tsx server/server.ts` with `PORT=0`-style config (or a fixed free port),
-a temp CSV via env, waits for `/api/health` ok, sends SIGTERM (or `taskkill` on Windows CI) and
-checks exit code 0 and that no request was dropped. It catches wiring mistakes the unit-level
-tests can't: an option not passed through, an import-order problem, the BOM/`.env` loading.
-
-### P2.5 Shared API types checked against real responses
-The client declares its own response shapes (`TmdbSearchResult` in `AddMovieModal`, the movie
-list, error bodies `{ error }`). The server builds them separately. Put the response types in
-one shared file (`src/types/api.ts`, already in reach of `server/tsconfig.json` like
-`csvEscape.ts`), type the route handlers with them, and add a tiny runtime shape check in the
-route tests (`assertShape(body, searchResultShape)`) so a renamed field fails a test instead of
-showing "undefined" in the UI.
+### P2.2 Shared API types checked against real responses ✅ Done (`api-contract-types`)
+*Verified 2026-12-11.*
+The client declares its own response shapes (`TmdbSearchResult` in `AddMovieModal`, the
+`{ results }` of refresh/bulk-delete in `Movies.tsx`, error bodies `{ error }`), and route tests
+redeclare them (`routes.test.ts`'s `Result`). Put them in `src/types/api.ts` (the server already
+imports `src/types/movie.ts`), type the route handlers' `res.json(...)` with them, and import them
+in both the client and the tests, so a renamed field fails the type check instead of showing
+"undefined" in the UI.
 
 ---
 
 ## P3 — nice to have / speculative
 
-### P3.1 Mutation testing on the persistence core
-Run Stryker (command runner around `tsx --test`) on `app.ts`'s storage functions only, to see
-which changed operators no test notices. Run it occasionally, not in CI; it's slow. It answers
-"are these 118 tests actually strong?" better than coverage does.
-
-### P3.2 Benchmarks for the hot paths
-A small `node:test`-style benchmark script (not run in CI): list response time and memory for a
-10k / 50k-row generated catalogue, delete-rewrite time, reload time. It gives the Batch A
-response cache (`live-catalogue-updates`) and the id index (`split-catalogue-store`) a
-before/after number.
-
-### P3.3 TMDB contract snapshots
-`stubTmdb` returns hand-written shapes (`tmdbDetails`, `TMDB_CREDITS`). Record one real TMDB
-response per endpoint (details with `append_to_response`, search, person credits), strip it,
-commit it as a fixture, and run the import/search tests against it too. A manual script
-refreshes the recordings (needs the API key, never in CI). It catches TMDB field changes that the
-hand-written stubs would hide.
-
-### P3.4 Test-time budget
-118 tests each start a real HTTP server in a temp dir. Print the 10 slowest tests in CI
-(`--test-reporter` with durations) and keep a soft budget for the whole suite, so a test
-that accidentally waits on a real timer (e.g. the 750 ms rename backoff or a Retry-After) is
-noticed.
+### P3.1 One recorded TMDB details response ◐ recorder and test done, fixture not recorded yet (`api-contract-types`)
+*Trimmed 2026-12-11: details only.*
+`stubTmdb` returns hand-written shapes (`tmdbDetails`, `TMDB_CREDITS`). Import reads the details
+plus five appended parts leniently, so a TMDB field change gives empty cells, not an error. Record
+one real `/movie/{id}?append_to_response=…` response (a manual script, needs the API key, never in
+CI), commit it as a fixture, and assert `buildImportRow` fills every extended column from it.
 
 ## Open questions (Batch L)
-- P1.1: `fast-check` as a dev dependency, or an in-house seeded generator?
-- P1.2: a Windows CI job for server + Python tests only, or the whole pipeline?
-- P2.1: tag tests with spec scenarios by name prefix, or by a comment the script parses?
+- None left: in-house generator (P1.1), Windows job for server + unit tests only (P1.2), tags by
+  title prefix or a `// spec:` comment, new scenarios only (P2.1).
 
 ---
 ---
 
 # IDEAS — Batch M · E2E spec + helpers
 
-Scope: `BUG_BACKLOG.md` §6 Batch M. Rows 67 (`tests/app.spec.ts`, 2,714 lines, 153 tests, 13
-describes) and 73 (`tests/helpers.ts`, 296 lines). Both are CR/SR/Fix ☑ (B162–B171,
-`fix-e2e-review`). Explored 2026-12-03; nothing implemented, no tests run.
+Scope: `BUG_BACKLOG.md` §6 Batch M. Rows 67 (`tests/app.spec.ts`) and 73 (`tests/helpers.ts`).
+Both are CR/SR/Fix ☑ (B162–B171, `fix-e2e-review`). Explored 2026-12-03; **reviewed again
+2026-12-11** against the code as it is now: 4,987 lines, 283 tests in 27 describes, helpers 485
+lines; `tests/a11y.spec.ts` (32 axe scans) and `tests/smoke.mobile.spec.ts` (WebKit phone) beside
+it. Nothing implemented, no tests run.
 
-Already logged elsewhere (not repeated): hermetic e2e server on its own ports (Batch C P1.1),
-axe checks in both themes, Firefox/WebKit smoke, workers + local `retain-on-failure` traces, visual snapshots (C P2/P3),
-deterministic chart element positions instead of cursor scans (J P2.4), spec ↔ test
-traceability (L P2.1).
+Already logged elsewhere (not repeated): spec ↔ test traceability (L P2.1, `spec-scenario-tests`).
 
 ```
- tests/app.spec.ts (one file)                          tests/helpers.ts
-  Dashboard 321 · Movies 198 · Grid 32 · GridSort 35     test = base.extend(context write-guard,
-  AdvFilters 155 · Add&Delete 398 · Navigation 202        GET-only request) · 30 locator/action
-  Mobile 53 · Stats 385 · Theme 87 · Persistence 61       helpers · makeMovie · mockMovies ·
-  Edge 335 · Drill-down 222                               mockDelete · searchMatchCount (app code)
-        │
-  data: 66 tests mock rows (mockMovies) · the rest read whatever src/movies.csv holds
-        (real 1,989 rows locally, 5-row template in CI) · 5 conditional test.skip
-  run: one file → one worker (fullyParallel: false) · against `npm run dev` (Vite, no CSP)
+ playwright.config.ts: fullyParallel: true · CI workers 2 · retries 0 local / 1 CI (no flaky report)
+ webServer: vite dev :3100 + scripts/e2e-api.mjs :5100 (temp copy of the 5-row template, or E2E_CSV)
+        │                                             no CSP in dev ──► never checked in a browser
+ tests/app.spec.ts ─ 283 tests · 160 mockMovies() calls · rest dataset-agnostic via fetchMovies()
+ tests/a11y.spec.ts ─ 16 views × 2 themes        tests/smoke.mobile.spec.ts ─ iPhone 13 WebKit
+ console errors: only 2 tests listen for `pageerror`; none for console.error / CSP
 ```
+
+**Removed on review (2026-12-11):**
+- *P1.3 rich fixture / real-data split.* The part that mattered is done: `hermetic-e2e-runs` serves
+  a temp copy on its own ports and CI no longer seeds `src/movies.csv`. 160 call sites already mock
+  rows for edge cases, and the 5-row template (five years, five languages, all rated) never trips
+  the data-shape `test.skip`s in CI. Moving the other ~120 dataset-agnostic tests to a fixture is
+  a rewrite for little new coverage.
+- *P1.4 independent oracles in e2e.* `search.test.ts`, `filterMovies.test.ts` (bucket ↔ filter
+  counts) and `movieNumbers.test.ts` already pin those helpers with hand-written values; e2e
+  reusing them only guards the UI wiring, which is the point.
+- *P2.2 page objects.* The antd workarounds already live in one place each (`selectInDrawer`,
+  `filterChip`, `columnCells`, `movieCards`, `activeTabPane`, `chartCanvas`); the antd 6 upgrade
+  was absorbed there. A second abstraction layer would mean rewriting 283 tests.
+- *P2.3 mobile pass.* Done by `e2e-a11y-and-webkit-smoke` + `dashboard-chart-access`: the
+  `webkit-mobile` project covers bottom nav, grid, filters drawer, movie drawer and the two-tap
+  chart drill-down; the "Mobile" describe covers narrow-width table rules.
+- *P3.1 resilience suite.* Already covered across Edge Cases and Movies: first-load retries
+  (502/503), server error text, refresh errors, aborted chunks (route and drawer
+  `ChunkLoadError`), lost connection, failed import/delete.
+- *P3.2 tags.* The "test only what changed" rule runs by file/`--grep` on describe names and
+  `check:spec-tests -- --list` maps scenarios to files; the one subset worth naming (a smoke set)
+  is part of P1.2 below.
 
 ---
 
 ## P1 — worth doing next
 
-### P1.1 Split the spec file so it can run in parallel
-`app.spec.ts` is one 2,714-line file, and with `fullyParallel: false` Playwright runs a file's
-tests in one worker. So the whole suite runs serially whatever the worker count (Batch C P2.4's
-`fullyParallel: true` would parallelise it without a split; splitting still helps readability).
-- One file per area: `dashboard.spec.ts`, `movies.spec.ts`, `movies-filters.spec.ts`,
-  `movies-mutations.spec.ts`, `navigation.spec.ts`, `stats.spec.ts`, `theme.spec.ts`,
-  `persistence.spec.ts`, `edge-cases.spec.ts`, `drilldown.spec.ts`. Shared in-file helpers
-  (`recordCanvasText`, `canvasTexts`, `yearRows`, `expectFirstTwoOrdered`, the pointer scanners)
-  move to `tests/helpers/` modules.
-- Files then run in parallel (workers = cores/2 locally). Every test already uses its own
-  `page`, and the write guard keeps the shared CSV read-only, so files are independent.
+### P1.1 Fail a test on any uncaught page error or `console.error`
+Only 2 of 283 tests listen for `pageerror`. A React warning, an antd deprecation warning
+(`Warning: [antd: X] y is deprecated`, which is how v6 renames surface), an unhandled rejection or
+a key warning passes silently everywhere else.
+- An auto fixture in `tests/helpers.ts`'s `test.extend` collects `pageerror` and `console`
+  messages of type `error` and fails the test at the end if any arrived (attaching them).
+- **Noise to plan for:** Chromium logs `Failed to load resource: … status of 500` for every mocked
+  error response, and ~20 tests mock 4xx/5xx on purpose. Ignore that message for URLs the test
+  itself routed (or every `Failed to load resource`, since a real failed chunk still surfaces as a
+  `pageerror`/error boundary). Tests that expect an error opt out with
+  `allowConsoleErrors(page, /pattern/)`.
+- Likely finds real warnings on the first run; budget a fix-or-allowlist pass (like
+  `A11Y_ALLOWLIST`: each entry with a reason, fails when stale).
 
-### P1.2 Fail on any console error, page error or CSP violation
-Only 2 tests listen for `pageerror`. A React warning, a failed chunk, an unhandled rejection or
-a blocked resource passes silently in every other test.
-- An auto fixture in `helpers.ts`'s `test.extend` collects `pageerror`, `console` messages of
-  type `error`, and `securitypolicyviolation` events (via an init script), and fails the test at
-  the end if any arrived. Tests that *expect* an error (error boundary, failed import) opt out
-  with `test.info().annotations` or an `allowConsoleErrors(page, /pattern/)` helper.
-- This is the cheapest way to catch the "it renders but logs an error" class of bugs.
-
-### P1.3 Known data instead of whatever the CSV holds — ◐ partly done
-*Partly done in 0.15.0 (`hermetic-e2e-runs`): e2e serves a fresh temp copy of the template (or of `E2E_CSV`) on its own ports, so CI no longer seeds `src/movies.csv` and local runs never read the real catalogue unless asked. Still open: the rich fixture, the `@real-data` smoke tag and dropping the data-shape `test.skip`s.*
-About 87 tests read the real `src/movies.csv` locally and the 5-row template in CI. That has
-three costs. The same test exercises different paths on each machine. Five tests `skip` when the
-data doesn't fit (single year, ambiguous language), so CI may never run them. And expectations
-are computed rather than known.
-- A committed **rich fixture** (`tests/fixtures/catalogue.ts`, ~60 `makeMovie` rows built to
-  hit every case: several years and decades, unrated, unknown runtime/revenue, two codes with
-  one language name, accents, formula-like titles, missing posters) served through
-  `mockMovies()` by default for the behavioural suites.
-- Keep a small **real-data smoke** suite (`@real-data` tag: loads each page, totals match
-  `fetchMovies()`, no console errors) that stays dataset-agnostic. Then no test needs
-  `test.skip` for data shape.
-- *(From template P2.1.)* CI then stops copying `public/movies.template.csv` into
-  `src/movies.csv` for e2e. The template goes back to being a clean starter for new users, and
-  the rich fixture holds every edge case.
-
-### P1.4 Independent oracles for the core rules
-Several expectations are computed with the same app code they test: `searchMatchCount` calls the
-app's `matchesSearch`, and the drill-down tests use the app's `countIntoBuckets`/`parseVote`/
-`RATING_BUCKETS`. That prevents drift, but if one of those helpers is wrong, the app and the
-test agree and the test still passes.
-- With P1.3's fixture, add a handful of **hand-written expected values** ("search 'nolan 2010'
-  → exactly these 2 ids", "rating bucket 4–6 → 7 movies") next to the computed ones. Keep the
-  computed versions for the real-data smoke.
+### P1.2 A production-build smoke project (CSP, hashed chunks, SPA fallback)
+Every e2e test runs against Vite dev, which sends no CSP, serves unbundled modules and has no
+`server.ts` static hosting. The CSP (`img-src`, `script-src 'self'`, `connect-src`), immutable
+`assets/*`, the SPA fallback and the built lazy chunks are never exercised in a browser
+(CLAUDE.md: "verify under `server:prod`"); `hosting.test.ts` checks them only over HTTP.
+- A third Playwright project, `chromium-prod`, with its own `webServer`: `scripts/e2e-api.mjs`
+  with a `--static dist` switch (the same temp catalogue, `createApp({ staticDir })`, port 5200).
+  CI already builds before e2e; locally the project needs `npm run build` first (skip with a clear
+  message when `dist/index.html` is missing).
+- Runs a small `tests/prod.smoke.spec.ts`: each route loads and reloads (fallback), a deep link
+  `/movies?genre=…&movie=…` opens the drawer, Stats tabs and Add Movie load their chunks, a poster
+  from `image.tmdb.org` isn't blocked, and an init-script listener for
+  `securitypolicyviolation` (plus P1.1's console check) finds nothing.
+- Chart tests can't run there (the `__charts` registry is dev-only, by design). Every CI run: it's
+  a handful of tests.
 
 ---
 
 ## P2 — clear value, more design needed
 
-### P2.1 Run e2e against the production build too
-The suite runs against `npm run dev` (Vite). The production server is what sends the CSP,
-serves hashed chunks with immutable caching and does the SPA fallback, and none of that is
-exercised in a browser today (CLAUDE.md: "verify under `server:prod`"). A second Playwright
-project with `webServer: npm start` (built once in CI, which already runs `build`) runs the
-smoke suite + P1.2's CSP check. It catches a new image host or inline script blocked by CSP,
-and a lazy chunk that only fails when built.
+### P2.1 Split `app.spec.ts` by area
+Parallelism no longer needs it (`fullyParallel: true` since `hermetic-e2e-runs`), but the file is
+now 4,987 lines and nearly every OpenSpec change edits it, so changes collide ("rebase whichever
+lands second") and narrowed runs depend on `--grep` matching describe names.
+- One file per area, matching the describes: `dashboard`, `movies` (+ grid/sort/view),
+  `movies-filters` (+ address, persistence), `movies-mutations`, `movie-drawer`, `navigation`,
+  `stats` (+ tabs, scope, charts, drill-down), `theme-motion`, `edge-cases`. The in-file helpers
+  (`recordCanvasText`, `canvasTextX`, `isPointerAt`/`findPointer`/`pointerRuns`, `clickVerticalBar`,
+  `firstPaintedX`) move to `tests/helpers/canvas.ts`.
+- A pure move (no test changes), done in one commit while no other change touches the file; the
+  `// spec:` tags travel with their tests. Narrowed runs then become `npx playwright test tests/stats.spec.ts`.
 
-### P2.2 Page objects for the busy pages
-`helpers.ts` is a flat bag of ~30 functions taking `page`, and many tests still compose
-selectors inline. Small page objects (`MoviesPage`: `search(term)`, `openFilters()`,
-`filter('Genre', 'Drama')`, `total()`, `rows()`, `openMovie(name)`; `StatsPage`:
-`tab('ratings')`, `chart(title)`, `setYears(a, b)`; `MovieDrawer`, `AddMovieModal`) would make
-the antd-specific workarounds (virtual Select lists, `.ant-select-content`) live in one place.
-That makes antd upgrades a one-file fix.
+### P2.2 Keyboard-only journeys with focus return
+Focus is tested for navigation (PageTitle, sidebar, BottomNav) and `selectInDrawer` picks by
+keyboard, but no test finishes a task without the mouse or checks where focus lands after a
+drawer or dialog closes. Three journeys: (1) Tab to the search, type, Tab to a row's name link,
+Enter opens the drawer, Escape closes it, focus is back on that link (and on the card in grid
+view); (2) open Filters with the keyboard, pick a genre, close, remove its chip with its
+"Remove …" button, focus lands on the next chip or "Clear all"; (3) Add Movie: search, Tab to
+Import, Enter, the status line reads "Imported X", Escape returns focus to "Add Movie". Expect
+some to fail first (antd Drawer returns focus to the trigger only if it had focus): that's the
+point.
 
-### P2.3 A mobile pass
-The Mobile describe is 53 lines. A `Pixel 7` project (`hasTouch`, `isMobile`) running the
-navigation, filters drawer, movie drawer and chart-tap flows would cover the touch issues raised
-in Batch J P1.2. (The light-theme contrast suspicions from Batches D/F/H/I are left to C P2.1's
-axe scans in both themes.)
-
-### P2.4 Keyboard-only journeys
-No test does a full task with the keyboard only. Three journeys would cover most of the a11y
-promises: (1) Tab to search, type, open a movie with Enter, close with Esc, focus returns to the
-row; (2) open Filters, pick a genre with the keyboard, Done, remove the chip with its button;
-(3) Add Movie: search, Tab to Import, Enter, hear the status (once H P1.3 adds it). Assert focus
-location at each step (`expect(locator).toBeFocused()`).
-
-### P2.5 Flake policy
-CI has `retries: 1`, so a flaky test passes on retry and nobody notices. Playwright marks those
-as "flaky" in the report. Either fail CI on flaky tests (`failOnFlakyTests: true`) or post the
-flaky list to `$GITHUB_STEP_SUMMARY` so they're visible and fixed. Locally `retries: 0` already
-surfaces them.
+### P2.3 Make flaky tests visible in CI
+CI keeps `retries: 1`, so a test that fails once and passes on retry is green and nobody looks
+(B264 recurred twice that way before `test.slow()`). Playwright 1.64 has `failOnFlakyTests`; a
+softer option is a reporter step that lists flaky tests in `$GITHUB_STEP_SUMMARY`. Start with the
+summary (no red builds from a WebKit hiccup), switch to failing once the list stays empty.
 
 ---
 
-## P3 — nice to have / speculative
+## P3 — nice to have
 
-### P3.1 Network-failure and slow-network tests
-Mock `/api/movies` with a delay (skeleton shows, then data), a 500 then success (retry button
-works), an aborted chunk request (the `ChunkLoadError` path: "Reload page" alert), and offline
-mid-session (`context.setOffline(true)`: refetch fails, data stays). Some exist (Edge Cases);
-make them a dedicated `resilience.spec.ts` covering each documented recovery path.
-
-### P3.2 Tag-based subsets
-Tags (`@smoke`, `@a11y`, `@charts`, `@real-data`, `@slow`) with `--grep` so a developer can run
-`npm run test:e2e -- --grep @smoke` in under a minute before pushing, and CI shards the full run
-by file.
-
-### P3.3 Generated filter-combination tests
-Generate random filter states over P1.3's fixture (genres × languages × ranges × search), apply
-them through the UI or via a `/movies?…` address, and check the visible total against the
-pure `filterMovies()` (Batch G P1.2, ✅ done) plus the chip list against `buildFilterChips`. A few seeded
-runs per CI build would find interaction bugs between filters that no hand-written test lists.
+### P3.1 Generated filter combinations, at the unit level
+The filter pipeline is pure end to end (`filtersToSearch` ↔ `filtersFromSearch`,
+`sanitizeFilters`, `filterMovies`, `buildFilterChips`, `mergeDrilldown`), so the interaction bugs
+the old e2e idea aimed at are cheaper to find in `node:test` with the Batch L generator style
+(seeded, `MOVIE_DASH_SEED` replay): random `FilterState`s over random rows → address round trip
+is the identity on active filters, chips = active facets, `filterMovies` with a range covering
+the data = without it, a drill-down merged into a scope never widens the scope's result. Keep the
+existing "Filters in the address" e2e cases as the UI check.
 
 ## Open questions (Batch M)
-- P1.1: one file per page, or per describe block (13 files)?
-- P1.3: mock data by default and real data only for a smoke subset, or both runs for every test?
-- P2.1: production-build e2e in every CI run, or nightly?
+- P1.1: ignore every `Failed to load resource` line, or only for routes the test mocked?
+- P1.2: run the prod smoke in every CI run (a few tests) or only on `main` pushes?
+- P2.1: split before or after the open Batch K/L changes land (both touch `app.spec.ts` only lightly)?
 
 ---
 ---
@@ -443,115 +414,97 @@ runs per CI build would find interaction bugs between filters that no hand-writt
 
 Scope: `BUG_BACKLOG.md` §6 Batch N. Rows 76 (`hooks/useLatest.ts`), 77
 (`Charts/chartHelpers.ts`), 78 (`utils/httpError.ts`), 79 (`utils/vote.ts`), 80
-(`tests/unit/*.test.ts`, 12 files, 523 lines), 81 (`components/ChunkErrorBoundary.tsx`), 83
-(`utils/csvEscape.ts`), 84 (`tests/python/test_catalogue_io.py`, 454 lines), 85
-(`utils/chartBuckets.ts`). All are CR/SR/Fix ☑ (B178–B186 + B177, `fix-batch-n-review`).
-Explored 2026-12-03; nothing implemented, no tests run.
+(`tests/unit/*.test.ts`), 81 (`components/ChunkErrorBoundary.tsx`), 83 (`utils/csvEscape.ts`),
+85 (`utils/chartBuckets.ts`); row 84 (Python tests) retired with the Python tools in 0.14.0. All
+are CR/SR/Fix ☑ (B178–B186 + B177, `fix-batch-n-review`). Explored 2026-12-03; **reviewed again
+2026-12-11** against the code as it is now. Nothing implemented, no tests run.
 
-Already logged elsewhere (not repeated): everything about `chartHelpers` (Batch J: keyboard,
-touch, base options), `RUNTIME_BUCKETS` → `chartBuckets.ts` and the bucket-module merge (I2
-P2.3, K P2.1), unit/Python coverage reports (L P1.4), generated CSV round-trip tests (L P1.1),
-shared Python/TS fixtures (B P2.4), lazy `AddMovieModal` / Stats tabs + a `<LazyMount>` wrapper
-(G P3.6, I1 P3.4 removed on review 2026-12-11), drawer prefetch (D P2.2), export options incl. a raw export (H P3.2, removed on review 2026-12-10).
+Already logged elsewhere (not repeated): everything about `chartHelpers` (Batch J), the
+bucket-module merge (✅ `stats-helpers-tidy`), generated CSV round trips (✅ L P1.1).
 
 ```
  Batch N = "modules that appeared after the 2026-11-20 sweep": each was found by hand
-   useLatest ── chartHelpers (J)            httpError ── axios ── MoviesContext (landing!)
-                                                          ├─ AddMovieModal · MovieDrawer
-   vote.voteColor (7 / 5 thresholds)  ≠  RATING_BUCKETS (2/4/6/8)  ≠  VOTE_BUCKETS (1..9)
-   csvEscape ── server writes · Export CSV · (Python mirror via test)
-   ChunkErrorBoundary ── Dashboard's lazy MovieDrawer only (+ ChunkLoadError used by ErrorBoundary)
-   tests/unit: 12 files, pure helpers only — no hook/component tests
+   §6 tracker today (2026-12-11) misses: src/hooks/useLazyMovieDrawer.tsx (0.21.0),
+     src/types/api.ts, src/utils/chartData.ts, scripts/specTests.ts, check-spec-tests.ts,
+     record-tmdb-details.ts (open Batch K/L changes)
+   axios (client): MoviesContext · moviesLoad · httpError · AddMovieModal · MovieDrawer · Movies
+     → bundled into the landing DrilldownContext chunk, ~18 kB gzip of ~333 kB
+   RangeSlider.keepUntouched: crossing-handle logic inline in a component, no unit test
 ```
+
+**Removed on review (2026-12-11):**
+- *P1.3 One rating scale (tag colours as chart bands).* Colouring the Dashboard rating bars by
+  band breaks the design system's rules (`chart-palette-validated`: a single-series chart takes one
+  colour, a quantity by intensity takes the sequential ramp, no red/green pairs). The tags carry the
+  number, so their colour is a hint, not data; three scales for three purposes are fine.
+- *P2.1 Hook/component tests with a DOM (happy-dom or Vitest).* The project's pattern is to pull
+  logic into pure modules and unit-test those (`moviesLoad`, `filterUrl`, `drilldownScope`, the
+  figure modules), and the boundaries it named are covered end to end: failed chunk downloads for
+  routes and the drawer, "Reload page", `retryFailedLazies`. One real gap remains, and it is pure:
+  P2.1 below.
+- *P3.1 Strip control characters from names.* None seen in the data; stripping at load would
+  change values the load step promises to keep (`catalog-data-format`), and RTL/emoji make the rule
+  easy to get wrong. Revisit only if one shows up.
 
 ---
 
 ## P1 — worth doing next
 
 ### P1.1 Catch untracked modules automatically
-This whole batch exists because new files (`useLatest`, `httpError`, `vote`, `csvEscape`,
-`chartBuckets`, `ChunkErrorBoundary`, the unit tests, the Python tests) were added after the
-per-module review table was built, and were only tracked when someone noticed (Batch O did the
-same for `retryableLazy.ts`, `documentTitle.ts` and `firstPage.ts`, rows 88–90). The next new
-file will slip the same way.
-- A small script (`scripts/check-review-tracker.mjs`, plain Node) lists source/test files
-  (`src/**`, `server/**`, `*.py`, `tests/**`) and compares them with the paths in
-  `BUG_BACKLOG.md` §6. It prints untracked files and rows whose file no longer exists. Run it in
-  CI as a warning (not a failure), or as a `/code-review` pre-step.
-
-### P1.2 Drop axios from the browser bundle
-The browser uses axios in 4 files, including `MoviesContext`, so it's on the landing route.
-The reason for axios (undici TLS resets behind AV/proxy inspection) is **server-side only**.
-The client makes four kinds of call (GET list, GET search with abort, POST import, DELETE), all
-easy with `fetch`.
-- A ~40-line `api.ts` (`getJson`, `postJson`, `del`, with `AbortSignal`, a timeout, JSON error
-  body parsing) that throws a typed `ApiError { status, message, kind: 'network' | 'timeout' |
-  'http' }`. `httpError.ts` shrinks to checks on that type, and Batch E P1.1's actionable errors
-  get a `kind` to switch on.
-- Saves axios's minified size from the landing JS (measure with `check:bundle`; likely 10–15 kB
-  gzip), and removes a dependency from the client audit surface. The server keeps axios.
-- The e2e write guard and mocks are URL-based, so they don't care which client makes the call.
-
-### P1.3 One rating scale
-Three different cut-points describe "how good is this rating": `voteColor` (green ≥ 7, gold ≥ 5,
-red), `RATING_BUCKETS` (0–2–4–6–8–10) and `VOTE_BUCKETS` (whole numbers). A 6.5 film is gold in
-the drawer, in the "6–8" Dashboard bar, and in the "6–7" Stats bar. Each is defensible, but
-nothing ties the tag colour to any chart.
-- Define the colour bands as a `Bucket[]` in `chartBuckets.ts` (`VOTE_BANDS`: poor < 5 ≤ mixed
-  < 7 ≤ good), use it in `voteColor`, and colour the Dashboard rating bars by band (each bar takes
-  its band's colour, with a small legend), so the chart teaches the tag colours. Unit-test that
-  every band boundary sits on a `RATING_BUCKETS` boundary or is explicitly allowed not to.
-- Red/green alone is a colour-blind trap. The tags carry the number, so they're fine, but the
-  band legend should name the bands ("Good 7+").
+This whole batch exists because new files were added after the per-module review table was
+built, and were only tracked when someone noticed (Batch O did the same for rows 88–90). It is
+still happening: `src/hooks/useLazyMovieDrawer.tsx` shipped in 0.21.0 and has no §6 row, and the
+open Batch K/L changes add five more files.
+- A small pure check (`scripts/reviewTracker.ts` + `check-review-tracker.ts`, unit-tested like
+  `bundleChecks.ts`): list tracked source files (`src/**`, `server/**` minus `__tests__`/`dist`,
+  `scripts/**`) and compare with the paths named in `BUG_BACKLOG.md` §6. Print files with no row
+  and rows whose file is gone.
+- A warning, not a CI failure (a new file legitimately waits for the next review batch); run it
+  as part of `/opsx:archive`'s checklist so each archived change adds its rows.
 
 ---
 
 ## P2 — clear value, more design needed
 
-### P2.1 Unit tests for hooks and components
-All 12 unit files test pure helpers. The trickiest client logic lives in hooks and boundaries:
-`usePersistedFilters` (partly tested via its pure parts), `useDebounce`'s immediate path,
-`useLatest`'s layout-effect timing, `ChunkErrorBoundary`'s rethrow-vs-swallow, `retryableLazy`'s
-retry queue, `RangeSlider`'s `keepUntouched`. These are covered only by e2e, slowly and
-indirectly.
-- A tiny `renderHook`/`render` helper on `react-dom/client` + a DOM (`happy-dom` as a dev
-  dependency, registered only in unit tests), keeping `node:test`. Or switch unit tests to
-  Vitest (browser-free, `environment: 'happy-dom'`). The project chose `node:test` on purpose,
-  so the small helper is the lighter step.
-- First targets: `retryableLazy` (a rejected import queues exactly one fresh lazy, and
-  `retryFailedLazies` applies it), `ChunkErrorBoundary` (a `ChunkLoadError` calls `onError` once
-  and renders null; any other error reaches the parent boundary).
+### P2.1 Unit-test `RangeSlider`'s untouched-bound rule
+`keepUntouched` (`RangeSlider.tsx`) decides which committed bound survives a commit: by index,
+then the other bound when handles crossed, each used once, compared in slider positions on a log
+track. It is the B-rule behind "a drill-down's 3.999 stays 3.999" and only one e2e test touches it
+(no crossing, no log scale). Move it and `valueAt` into `filterSpans.ts` as pure functions of
+`(value, next, scale)` and add unit cases: one handle moved, handles crossed, both moved, a value
+off-step on a 0.1 track, a log-scale revenue track. No DOM needed.
 
-### P2.2 Python test depth to match the TS side — *moot*
-*Moved to ✅ Done at the bottom of the file (moot since 0.14.0).*
+### P2.2 Drop axios from the browser bundle
+The browser uses axios in 6 files, so it sits in the landing chunk (~18 kB gzip of ~333 kB). The
+reason for axios (undici TLS resets behind AV/proxy inspection) is server-side only.
+- A small `src/utils/api.ts` over `fetch` (`getJson` returning body + `ETag`, `postJson`, `del`;
+  `AbortSignal`; JSON error body) throwing a typed `ApiRequestError { status?, message, kind:
+  'network' | 'http' | 'aborted' }`, typed with the shared `src/types/api.ts`. `httpError.ts` and
+  `moviesLoad.classifyLoadError` switch on that type instead of `axios.isAxiosError`.
+- Cost: rewrite `moviesLoad.test.ts`'s axios-shaped errors, and keep the `304`-as-`200` ETag path
+  (`fetch` behaves the same). e2e mocks and the write guard are URL-based, so they don't care.
+- Not urgent: the landing budget has ~67 kB of headroom. Worth doing with the next change that
+  touches the client's API calls.
 
 ---
 
-## P3 — nice to have / speculative
+## P3 — nice to have
 
-### P3.1 Control-character hygiene in names
-Names come from TMDB and hand edits. Bidi overrides (U+202E), zero-width characters and other
-control characters can make a title display differently from what it is (in the table, the
-export, Excel). Strip or flag them on import (`normalizeStoredValue` / `build_row`), and show a
-"contains hidden characters" option in the data-quality filter (Batch G P2.5, ✅ `movies-filter-facets`). Note: never
-strip ZWJ inside emoji sequences, and keep RTL text itself intact.
+### P3.1 Bucket tooltips that say what they include
+Bars are labelled "4–6" while the bucket is `[4, 6)` and its drill-down is `[4, 3.999…]`-style
+inclusive bounds. The chip shows the real bounds, the bar doesn't. Add a tooltip line built from
+the `Bucket` ("4.0 to under 6.0"), through the existing `extraTooltipLines` path, so the label
+stays short and the data table gets the same column.
 
-### P3.2 Bucket labels that say what they include
-Bars are labelled "4–6" while the bucket is `[4, 6)`, and its drill-down is `[4, 5.999]`. The
-chip shows the real bounds, but the bar label doesn't. Show the exact range in the tooltip
-("4.0 to under 6.0 · 312 movies"), generated from the `Bucket`, so the label can stay short.
-
-### P3.3 `useLatest` vs React's `useEffectEvent`
-React 19.2 ships `useEffectEvent`, but its functions may only be called from effects, not from
-Chart.js callbacks or DOM handlers, so `useLatest` stays the right tool here. Add a sentence to
-its doc comment saying so, so a later "modernise" pass doesn't swap it out and break chart
-clicks. Also document the one hazard: reading `.current` during render returns the previous
-render's value.
+### P3.2 Say why `useLatest` isn't `useEffectEvent`
+React 19.2's `useEffectEvent` functions may only be called from effects, not from Chart.js
+callbacks or DOM handlers, so `useLatest` stays the right tool. One sentence in its doc comment,
+so a later "modernise" pass doesn't swap it and break chart clicks. Do it with any change that
+touches the file; not worth a change of its own.
 
 ## Open questions (Batch N)
-- P1.2: replace axios in the browser with `fetch`, accepting a small API wrapper of our own?
-- P1.3: tie the vote tag colours to chart bands, or keep them independent on purpose?
-- P2.1: tiny `renderHook` on `node:test` + happy-dom, or move unit tests to Vitest?
+- P1.1: warn in CI, or only as an archive-checklist step?
+- P2.2: drop axios now, or wait for the next change that touches client API calls?
 
 ---
 ---
@@ -564,143 +517,140 @@ Scope: `BUG_BACKLOG.md` §6 Batch O, rows 86–101. Covers:
 - Config and entry files: the three tsconfigs + `server/tsconfig.test.json`, `package.json`,
   `ci.yml`, `robots.txt`, `index.html`, `public/theme-init.js`, `src/index.css`.
 
-All are CR/SR/Fix ☑ (B201–B208). Explored 2026-12-03; nothing implemented, no tests run.
+All are CR/SR/Fix ☑ (B201–B208). Explored 2026-12-03; **reviewed again 2026-12-11** against the
+code as it is now. Nothing implemented, no tests run.
 
-Already logged elsewhere (not repeated):
-- Stale-deploy auto-reload (Batch D P1.3), single theme token source (D P2.3).
-- `theme-init.js` ↔ ThemeContext parity test (E P2.6), `theme-color` meta (E P2.5).
-- Hermetic e2e / parallel jobs / bundle ratchet (C), Windows CI (L P1.2), review-tracker drift
-  check (N P1.1), `axios` out of the browser (N P1.2).
+Already logged elsewhere (not repeated): review-tracker drift check (N P1.1), `axios` out of the
+browser (N P2.2), production-build e2e (M P1.2), Windows CI (✅ `server-test-coverage`).
 
 ```
- tsconfig.json (src, ES2020) ─ tsconfig.node.json (tests+configs, ES2022) ─ server/tsconfig.json
-   (ES2020, node16, hand-written include list of 6 files) ─ server/tsconfig.test.json (extends)
- package.json  caret ranges + lockfile · no `npm test`/`verify` · concurrently for dev (orphans)
- ci.yml        one serial job · actions pinned by tag (@v4/@v5) · no dependabot/renovate
- index.html → theme-init.js (blocking) → inline <style> (base colour) → main.tsx
- index.css     tokens per theme · 8 !important antd overrides · focus rings hardcoded #818cf8
- PageTitle = h3 · no h1/h2 anywhere in src (grep)
+ tsconfig.json ES2020 · tsconfig.node.json ES2022 · server/tsconfig.json ES2020 + 15 hand-listed files
+ package.json  no `verify` · dev = bare `concurrently` (Windows orphans) · engines >=22.22.0, no .nvmrc
+ ci.yml        build-and-test (serial) + server-and-unit-windows · actions by tag @v4 · no
+               concurrency/timeout · no .github/dependabot.yml
+ index.css     6 focus outlines hardcoded #818cf8 (light: ~2.8:1) · 8 !important (2 dead Menu rules,
+               3 dark Tabs rules fighting the Tabs tokens)
+ PageTitle = h3 · DashboardSection h4 · ChartBlock h5 · only h1 is AppCrashBoundary's
 ```
+
+**Removed on review (2026-12-11):**
+- *P3.1 Head metadata (`<noscript>`, `noindex`).* The app is a local/LAN tool, `robots.txt`
+  already disallows everything, and nothing links to it publicly; a blank page without JS is fine
+  for its users.
+- *P3.4 `EmptyState` variants.* No caller needs a second action or icon today (the empty
+  Movies result shows the result count line and the empty table); add props when one does.
+- *P1.3 as written ("the include list will bite the store split").* The split landed and the
+  list was kept up by hand. Reworked as P3.3 below: TypeScript emits every file the entry imports,
+  so the hand list is the wrong thing to warn about.
 
 ---
 
 ## P1 — worth doing next
 
 ### P1.1 The page has no h1
-Every page's main heading is `PageTitle` at h3, section titles are h4, and a grep of `src/` finds
-no h1 or h2 at all. Screen-reader users who jump to "heading level 1" find nothing, and the
-outline starts at level 3. Make `PageTitle` an h1 (antd `Title level={1}` with the current h3
-styling), shift sections to h2, and `ChartBlock` titles to h3 (fixing the h3→h5 skip I1 P2.5 noted at
-the same time). e2e selects headings by role + name, not level, so tests shouldn't care (verify
-any `level:` filters).
+Every page's main heading is `PageTitle` at h3, sections are h4 (`DashboardSection`), chart
+cards h5 (`ChartBlock`, an h3→h5 skip inside Stats tabs), and the only h1 in `src/` is the crash
+screen's. Screen-reader users who jump to "heading level 1" find nothing, and the outline starts
+at level 3. Make `PageTitle` an h1 with the current h3 size, `DashboardSection` and the Stats tab
+sections h2, `ChartBlock` h3. Two e2e assertions use `level: 4` (Dashboard sections) and change
+with it; everything else selects headings by role + name. `a11y.spec.ts` doesn't flag this today
+(axe's `page-has-heading-one` is a best-practice rule, not in the WCAG tags it runs): add that rule
+to the scan.
 
 ### P1.2 Focus rings fail contrast on the light theme
-Three focus outlines in `index.css` (`.movie-name-button`, `.chip-remove-button` and
-`.recent-release-button` `:focus-visible`) are hardcoded `#818cf8` on both themes. B209 measured
-that colour at ~2.8:1 on the light background, below the 3:1 that WCAG 1.4.11 asks for non-text
-UI. `--accent-text` already holds the right pair (`#818cf8` / `#4f46e5`). Use a `--focus-ring`
-token, defaulting to it, in all three rules. (The fourth `#818cf8`, the selected-item border in
-`.ant-menu-dark`, is dark-only and fine.)
+Six `:focus-visible` outlines in `index.css` are hardcoded `#818cf8` on both themes
+(`.movie-name-button`, `.metric-value-button`, `.tag-drill-button`, `.chip-remove-button`,
+`.recent-release-button`, `.chart-data-scroll`); B209 measured
+that colour at ~2.8:1 on the light background, below WCAG 1.4.11's 3:1 for focus indicators.
+`--accent-text` already holds the right pair (`#818cf8` / `#4f46e5`, and `.side-nav-link` uses it).
+Add a `--focus-ring` variable (= `--accent-text`), use it in all of them, and extend
+`themeTokens.test.ts` to fail when a hardcoded colour appears in a `:focus-visible` rule or the
+ring drops under 3:1 on either background.
 
-### P1.3 Server `include` list will bite the store split
-`server/tsconfig.json` lists six files by name, and CLAUDE.md warns that a new server file not
-listed there isn't emitted by `build:server`. Batch A's `split-catalogue-store` adds at least
-four (`catalogueStore.ts`, `routes/catalogue.ts`, `routes/tmdb.ts`, `hosting.ts`), so the gotcha
-fires immediately. Switch to globs (`"./*.ts", "./routes/**/*.ts"`, plus the two shared `src`
-files) with `"exclude": ["./__tests__", "dist"]`. Add a check that `server/dist` contains a `.js`
-for every server `.ts` (a hosting test or a tiny script after `build:server`).
-
-### P1.4 Harden the CI supply chain
-- Actions are referenced by tag (`actions/checkout@v4`, `setup-node@v4`,
-  `upload-artifact@v4`). A moved tag runs new code with the repo token. Pin each to a full commit
-  SHA (with the tag in a comment).
-- There's no Dependabot/Renovate config (`.github/` holds only `workflows/`). A `dependabot.yml`
-  for `npm`, `pip` and `github-actions` (weekly, grouped minor/patch) keeps pins fresh. It also
-  surfaces the TypeScript 7 unblock (CLAUDE.md: propose it once typescript-eslint allows 7).
-- Add `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` and a
-  `timeout-minutes` so a hung e2e can't burn 6 hours.
-- ~~*(From `requirements` P2.1.)* Dependabot's `pip` ecosystem also raises Python security
-  advisories, which `npm audit` never sees, and updates hashed pins (Batch B P2.6).~~ Moot: no
-  Python deps since 0.14.0, so `dependabot.yml` needs only `npm` + `github-actions`
-  (`ci.yml` no longer uses `setup-python`).
+### P1.3 Harden the CI supply chain
+- Actions are referenced by tag (`actions/checkout@v4`, `setup-node@v4`, `upload-artifact@v4`,
+  now in two jobs). A moved tag runs new code with the repo token. Pin each to a full commit SHA
+  (tag in a comment).
+- No `.github/dependabot.yml`. One for `npm` + `github-actions` (weekly, minor/patch grouped)
+  keeps the pins and the lockfile fresh, and surfaces the TypeScript 7 unblock (CLAUDE.md:
+  propose it once typescript-eslint allows 7). Mind `allowScripts`' exact esbuild version
+  (`allowScripts.test.ts`): a Dependabot esbuild bump must update both, so group them.
+- `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` and a
+  `timeout-minutes` per job, so a hung WebKit run (B250-style) can't burn 6 hours.
 
 ---
 
 ## P2 — clear value, more design needed
 
-### P2.1 Stricter, more uniform TypeScript
-- `noUncheckedIndexedAccess`: chart code is full of `labels[index] as string`,
-  `RUNTIME_BUCKETS[index]`, `counts[i]`. This flag makes every such lookup `T | undefined`, so the
-  guards become checked instead of conventional. Measure the error count first, then adopt it
-  per project (server first, it's smaller).
-- Align targets: the app is ES2020 (which is why `languages.ts` can't use `Object.hasOwn`), the
-  tests are ES2022, and the server is ES2020 on Node 22. Move the app to ES2022 (Vite 8's default
-  browser baseline supports it) and the server to ES2023.
-- `verbatimModuleSyntax` + `noImplicitOverride` are cheap wins that lint partly covers today.
+### P2.1 Fewer `!important` overrides (three of them fight the theme tokens)
+`index.css` has 8 `!important` rules:
+- `.ant-menu-dark .ant-menu-item-selected` / `:hover` (2): dead since `sidebar-nav-links`
+  removed antd `Menu` from the Sidebar (the Table filter dropdown's menu isn't `ant-menu-dark`).
+  Delete.
+- `[data-theme="dark"] .ant-tabs-*` (3): the dark Tabs divider, inactive and hover colours. The
+  hover rule overrides `components.Tabs.itemHoverColor` (= `accentText`) in `App.tsx`, so the token
+  and the CSS disagree about dark-theme hover. Move them to `itemColor` / `itemHoverColor` /
+  the divider token in the dark branch, and pick one hover colour.
+- Table row hover / odd rows (2): antd 6 `components.Table` `rowHoverBg` covers the hover; the
+  zebra row stays a class but may not need `!important`.
+- The `@supports not (backdrop-filter)` glass fallback (1): legitimate, keep.
 
-### P2.2 One local command that does what CI does
-There's no `npm test`, and CI runs ten steps in order. Add `npm run verify` (lint →
-type-check → type-check:server → unit → server) with an optional `:full` that adds
-build + check:bundle + e2e, so "it passed locally" means the same thing as CI. Point CLAUDE.md
-and the PR flow at it.
-- *(From README P1.5.)* Make the README's Contributing section point at `npm run verify`.
-  (The `py:lint` / `py:test` half from `requirements` P2.2 is moot since 0.14.0.)
+### P2.2 Stricter, more uniform TypeScript
+- Align targets: the app is ES2020 (which is why `languages.ts` uses
+  `hasOwnProperty.call` instead of `Object.hasOwn`), the tests ES2022, the server ES2020 on
+  Node 22. Move the app to ES2022 (Vite builds to its own browser target anyway; this changes only
+  the type library) and the server to ES2023.
+- `verbatimModuleSyntax` + `noImplicitOverride`: cheap, lint covers part today.
+- `noUncheckedIndexedAccess`: measure the error count first (`tsc --noEmit` with the flag);
+  adopt it per project (server first) only if the number is small. Much of the index-heavy chart
+  code now reads through `drillableLabelAt` and the figure modules.
 
-### P2.3 A dev runner that doesn't orphan processes
-CLAUDE.md documents the Windows orphan problem at length (`concurrently` children keeping ports
-3000/5000, Playwright reusing a stale server). A small `scripts/dev.mjs` could:
-- start Vite and `tsx watch` itself;
-- on exit or signal, kill each child's whole tree (`taskkill /T /F` on Windows, process groups
-  elsewhere);
-- refuse to start if 3000/5000 are held, printing the PID holding them.
+### P2.3 Pin the Node version in one place
+`engines` says `>=22.22.0`, CI uses `node-version: 22` (two jobs), and local is whatever is
+installed. Add `.nvmrc` with the exact version, use `node-version-file: .nvmrc` in both CI jobs,
+and set `engine-strict=true` in `.npmrc` so a too-old local Node fails at install, not at runtime.
 
-That turns three paragraphs of gotchas into one script. Alternatively
-`concurrently --kill-others --kill-signal SIGKILL` covers part of it (verify on Windows).
+### P2.4 One command for the fast checks
+There's no `npm test`/`verify`, and the user's rule is "test only what changed" (full suites only
+on request). So the useful command is the *static* half CI runs, all cheap and whole-repo by
+nature: `npm run verify` = lint → type-check → type-check:server → check:spec-tests (once its
+list exists). The heavy suites stay narrowed or in CI. README's Contributing section points at it.
 
-### P2.4 Parallel CI jobs with fast feedback
-The single job runs lint, type-check, build, bundle, server, unit, e2e in series (the Python
-steps went in 0.14.0). Split it into `static` (lint + type-check), `unit` (unit + server), `build`
-(build + check:bundle, uploads `dist`) and `e2e` (needs build). Lint failures then report in
-about a minute instead of after the build, and e2e can reuse the built `dist` (with M P2.1's
-production-build project).
-
-### P2.5 Pin the Node version in one place
-`engines` says `>=22.22.0`, but CI uses `node-version: 22` and local is whatever is installed.
-Add `.nvmrc` / `.node-version` with the exact version, use `node-version-file` in CI, and set
-`engine-strict` in `.npmrc` so a too-old local Node fails at install, not at runtime (e.g.
-`process.loadEnvFile`, which needs ≥ 20.12).
+### P2.5 A dev runner that doesn't orphan processes
+CLAUDE.md's Windows section still documents orphaned Vite / `tsx watch` children holding ports
+3000/5000 and folder handles (the Playwright half is gone: e2e uses its own servers). Try
+`concurrently --kill-others --kill-signal SIGKILL` first and check on Windows; only if that
+leaves orphans, a small `scripts/dev.mjs` that starts both, kills each child's tree on exit
+(`taskkill /T /F` on Windows) and refuses to start when 3000/5000 are held, naming the PID.
 
 ---
 
-## P3 — nice to have / speculative
+## P3 — nice to have
 
-### P3.1 Head metadata
-- A `<noscript>` line, since the app is blank without JS.
-- `<meta name="robots" content="noindex">` and an `X-Robots-Tag: noindex` header in production
-  serving, because `robots.txt` only asks crawlers not to *crawl*: a URL linked elsewhere can
-  still be indexed.
+### P3.1 Richer document titles
+`document.title` is "<Page> · MovieDash". Now that the open movie and the Stats tab are in the
+address, the tab title could say so: "Heat (1995) · Movies · MovieDash" while the drawer is open,
+"Ratings · Stats · MovieDash", so history and bookmarks are tellable apart. `setDocumentTitle`
+takes optional parts; `PageTitle` keeps the page part.
 
-### P3.2 Richer document titles
-`document.title` is "<Page> · MovieDash". Add the context that makes tabs distinguishable:
-"Stats – Ratings · MovieDash", "Movies (42 filtered) · MovieDash", and the drawer's movie name
-while it's open ("Heat (1995) · Movies · MovieDash"). `setDocumentTitle` takes optional parts,
-and each page passes its own.
+### P3.2 Parallel CI jobs
+`build-and-test` runs lint → type-check → build → bundle → server → unit → e2e in series. Split
+into `static`, `tests` (server + unit), `build` (uploads `dist`) and `e2e` (needs build; with
+M P1.2 it reuses `dist`) so lint failures report in a minute. Each job repeats `npm ci`, so it
+costs runner minutes; worth it only if push-to-red time starts to hurt.
 
-### P3.3 Fewer `!important` overrides
-`index.css` has 8 `!important` rules fighting antd's table/row styles. antd 6's `ConfigProvider`
-`components.Table` tokens (`rowHoverBg`, `headerBg`, …) and `classNames`/`styles` props cover most
-of them. Moving them makes the next antd upgrade safer (it renamed several classes in v6).
-
-### P3.4 EmptyState variants
-`EmptyState` supports one primary action. The empty-results case (G P2.6: "remove the Drama
-filter → 12 movies") and an error-with-retry case want a secondary action and an icon slot. Add
-`secondaryAction?` and `icon?` props rather than new components.
+### P3.3 Let the server's `include` follow imports
+`server/tsconfig.json` hand-lists 15 files, and CLAUDE.md warns that a new server file not listed
+isn't emitted. TypeScript emits every file an included file imports (within `rootDir`), so a
+file `server.ts` reaches is built either way; the list only matters for a file nothing imports.
+Replace it with globs (`"./*.ts", "./routes/**/*.ts"`, excluding `__tests__` and `dist`; the
+shared `src` files come in through imports), confirm with `tsc -p server --listFilesOnly`, and
+drop the CLAUDE.md warning.
 
 ## Open questions (Batch O)
-- P1.1: make `PageTitle` an h1 (and shift everything below), or add a visually hidden h1 per page?
-- P2.1: adopt `noUncheckedIndexedAccess` now, or after the I2/K refactors reduce the index-heavy
-  code?
-- P2.3: write a custom dev runner, or try `concurrently`'s kill options first?
+- P1.1: real h1 per page (shift everything down), or a visually hidden h1?
+- P2.1: in dark theme, should a hovered tab turn accent (the token) or brighter white (the CSS)?
+- P2.5: `concurrently`'s kill options first, or straight to a custom runner?
 
 ---
 
@@ -733,7 +683,7 @@ explore.
 
 The first list filtered out `*.md`, `*.json`, `*.png` and `openspec/`. A fresh
 `git ls-files` + `git status` pass finds these, none of them in §6 and none with its own IDEAS
-section yet. Ideas that only *mention* them in passing (README P3.2 screenshots, Batch O P1.4
+section yet. Ideas that only *mention* them in passing (README P3.2 screenshots, Batch O P1.3
 lockfile, specs P3.3 archive) don't count as explored.
 
 | Status | File(s) | Size | Why it may be worth a pass | Priority |
@@ -767,11 +717,11 @@ is specific to its own module. Numbering is unchanged, so old references still r
 | Stdlib-only Python tools (no `python-dotenv` / `requests`) | Batch B P3.4 (removed on review 2026-12-08) | `requirements` P3.2 |
 | Catalogue path override (`MOVIES_CSV`) | Batch B P3.5 (✅ shipped 0.14.0) | `.env.example` P3.1 bullet, `.gitignore` P1.2 option |
 | About / diagnostics / "What's new" panel | Batch D P3.6 *(trimmed 2026-12-09 to the TMDB attribution; panel and "What's new" dropped)* | `features.txt` P3.1 |
-| One catalogue column schema (+ shipped data dictionary) | Batch K P2.2 | template P2.4 |
-| Spec scenario → test traceability (+ feature ids, ratchet) | Batch L P2.1 | specs P2.1, `features.txt` P2.2 |
-| Rich e2e fixture instead of the template in CI | Batch M P1.3 | template P2.1 |
-| Dependabot / SHA-pinned actions | Batch O P1.4 | `requirements` P2.1 |
-| One local "do what CI does" command (`verify`; `py:*` moot) | Batch O P2.2 | README P1.5, `requirements` P2.2 |
+| One catalogue column schema (+ shipped data dictionary) | Batch K P2.2 *(removed on review 2026-12-11: parity tests cover the column lists)* | template P2.4 |
+| Spec scenario → test traceability (+ feature ids, ratchet) | Batch L P2.1 *(trimmed 2026-12-11: new scenarios only, no feature matrix)* | specs P2.1, `features.txt` P2.2 |
+| Rich e2e fixture instead of the template in CI | Batch M P1.3 *(removed on review 2026-12-11: hermetic runs + `mockMovies()` cover it)* | template P2.1 |
+| Dependabot / SHA-pinned actions | Batch O P1.3 | `requirements` P2.1 |
+| One local "do what CI does" command (`verify`; `py:*` moot) | Batch O P2.4 *(narrowed 2026-12-11 to the static checks)* | README P1.5, `requirements` P2.2 |
 | `.env*` ignore + secret scan | `.gitignore` P1.3 / P2.3 | `.env.example` P2.6 |
 | Docs/config drift check (scripts, badges, env vars, counts) | README P1.2 | `.env.example` P1.3 |
 | Stale `.env.example` description in the README | README P1.1 | `.env.example` P1.2 |
@@ -799,15 +749,14 @@ CHANGELOG P2.1 ↔ BUG_BACKLOG P1.2 (each moves history/process to another file:
 per kind first); CLAUDE.md P3.2 ↔ README P1.3 / P2.1 (generated marked blocks: one generator);
 CLAUDE.md P1.2 ↔ IDEAS.md P2.1 (same split pattern, different files); CHANGELOG P2.4 ↔
 package-lock P3.2 ↔ screenshots P3.2 (release assets: zip, SBOM, images); screenshots P2.4 ↔
-template P3.1 ↔ Batch M P1.3 (screenshot data vs starter vs e2e fixture: three datasets on
-purpose); package-lock P1.2 ↔ Batch B P2.6 / Batch O P1.4 (scheduled audit builds on both).
+template P3.1 (screenshot data vs starter: two datasets on purpose; e2e uses mocked rows); package-lock P1.2 ↔ Batch B P2.6 / Batch O P1.3 (scheduled audit builds on both).
 
 Rule for new sections: search IDEAS.md for the idea first. If it exists, add a *(From …)*
 bullet to that entry and leave a pointer, instead of writing it again.
 
 ## Open questions (unexplored)
 - ~~Add these files to §6 as tracked rows (a "Batch P · data + docs"), or keep §6 code-only?~~ Proposed: yes, see BUG_BACKLOG P2.3 (and IDEAS.md P3.4 for an Ideas column).
-- ~~Should the template CSV gain edge-case rows so e2e covers unknowns?~~ Answered: no. Edge cases go in Batch M P1.3's rich fixture, and the template stays a clean starter (template P2.1).
+- ~~Should the template CSV gain edge-case rows so e2e covers unknowns?~~ Answered: no. Edge cases go in mocked rows (`mockMovies()`; Batch M P1.3's rich fixture was removed on review 2026-12-11), and the template stays a clean starter (template P2.1).
 
 ---
 
@@ -907,10 +856,11 @@ e2e suite depends on network that it doesn't control (its guard covers `/api` on
 ## P2 — valuable (coverage, onboarding)
 
 ### P2.1 Split "starter" from "fixture"
-**→ Merged into Batch M P1.3** (a committed rich fixture for e2e; that entry now says CI stops
-using the template). What's left here: the template becomes the clean **starter** (realistic,
-~10–20 rows), and none of its rows exist for test coverage. Use the edge cases listed in M P1.3
-for the fixture: unrated, under 50 votes with ≥ 10 qualifying (so `ratingPool`'s real cutoff
+**→ Was merged into Batch M P1.3** (a committed rich fixture for e2e), which was removed on
+review 2026-12-11: CI no longer seeds `src/movies.csv` (`hermetic-e2e-runs`) and edge cases live
+in per-test `mockMovies()` rows. What's left here: the template becomes the clean **starter** (realistic,
+~10–20 rows), and none of its rows exist for test coverage. Edge cases worth covering in mocked
+rows: unrated, under 50 votes with ≥ 10 qualifying (so `ratingPool`'s real cutoff
 runs), runtime/revenue/budget 0, dated vs year-only vs undated, a blank director, a repeated
 director/actor, accents, a gap year, a formula-like title, `EN`/` en`, a legacy `N/A`.
 
@@ -934,11 +884,11 @@ only appears as a small icon in the top bar. Ideas:
   P1.1's generated CSV round-trip idea, which this ties into).
 - The template then becomes the output of `seed --rows 10 --seed 1 --starter`, checked in, and a
   test proves the two are equal (no drift).
-- Related: Batch L P3.2 (benchmarks on a 10k/50k generated catalogue) and L P1.1 (generated
+- Related: Batch L P3.2 (benchmarks; removed 2026-12-11) and L P1.1 (generated
   round-trip tests). Build one generator and use it for all three.
 
 ### P2.4 Header documentation travels with the file
-**→ Merged into Batch K P2.2** (one column schema; that entry now includes shipping the generated
+**→ Merged into Batch K P2.2, which was removed on review 2026-12-11** (parity tests in `tmdbRow.test.ts` cover the column lists) (one column schema; that entry now includes shipping the generated
 reference next to the template, and generating the README table from it).
 
 ### P2.5 Consistent, honest sample naming
@@ -1102,7 +1052,7 @@ Hard-coded today, all of them plausible deployment knobs:
 - ~~`RATE_LIMIT_PER_MINUTE`~~: ✅ shipped in 0.15.0 as `API_RATE_LIMIT` (`parseRateLimit`).
 - `TMDB_LANGUAGE` / `TMDB_REGION`: localized titles and release years for non-English users.
 - `LOG_LEVEL` / `LOG_FORMAT=json`: pairs with Batch A P3.8 and the `server-request-timing` change.
-- `VITE_PORT` / `API_PORT` for dev: pairs with Batch C P1.1 (hermetic e2e ports) and O P2.3.
+- `VITE_PORT` / `API_PORT` for dev: pairs with Batch C P1.1 (hermetic e2e ports) and O P2.5.
   `API_PORT` ✅ shipped in 0.15.0 (`vite.config.ts` proxy target); `VITE_PORT` is still open (e2e
   passes `--port 3100` on the command line instead).
 Each one goes through the P2.1 schema, so the template and docs come along for free.
@@ -1340,7 +1290,7 @@ Either show both shells, or replace the steps with `npm run setup` (`.env.exampl
 the template and `.env`, create the venv, install browsers.
 
 ### P1.5 Contributing doesn't match CI
-**→ Merged into Batch O P2.2** (`npm run verify`). The README's Contributing section (`:495`)
+**→ Merged into Batch O P2.4** (`npm run verify`). The README's Contributing section (`:495`)
 lists 4 of CI's 10 checks; point it at `npm run verify` instead.
 
 ---
@@ -1519,7 +1469,7 @@ emit `FEATURES.md`, grouped by capability with each requirement's first sentence
 - CI checks `git diff --exit-code` after regenerating.
 
 ### P2.2 Feature → spec → test traceability matrix
-**→ Merged into Batch L P2.1** (scenario → test check, ratchet, matrix report). What's new here:
+**→ Merged into Batch L P2.1** (scenario → test check, ratchet, matrix report; trimmed 2026-12-11 to a ratchet for new scenarios, matrix dropped). What's new here:
 give each feature a stable id (`F-MOV-07`), so the same report can roll scenarios up to features
 and flag a feature with no spec (P1.1's missing items).
 
@@ -1648,7 +1598,7 @@ CLAUDE.md, which the agent reads, but the OpenSpec CLI's artifact instructions d
 ## P2 — valuable (traceability, structure, review)
 
 ### P2.1 Scenario → test links, checked
-**→ Merged into Batch L P2.1** (scenario → test check). That entry now has the stable slugs,
+**→ Merged into Batch L P2.1** (scenario → test check; trimmed 2026-12-11 to new scenarios only, no back-tagging). That entry now has the stable slugs,
 the three-runner tags, the ratchet and the feature roll-up. It turns `BUG_BACKLOG.md` §4 into a
 live report.
 
@@ -1728,7 +1678,7 @@ Claude Code session. It's not in the §6 tracker. Explored 2026-12-04; nothing i
 **(verify)** = checked against code / a test run today (`test:server` 118 ✓, `test:unit` 60 ✓).
 
 Already logged elsewhere (not repeated): lint the mechanical "never do X" rules (Batch C P1.3);
-one `verify` command to point agents at (Batch O P2.2); stop hand-writing test counts (README
+one `verify` command to point agents at (Batch O P2.4); stop hand-writing test counts (README
 P1.3); version `.claude/` so the workflow it relies on ships (`.gitignore` P1.1); a docs-drift
 check (README P1.2).
 
@@ -1878,7 +1828,7 @@ viewBox). Linked once from `index.html:5` (`rel="icon" type="image/svg+xml"`). I
 tracker. Explored 2026-12-04; nothing implemented. **(verify)** = checked today.
 
 Already logged elsewhere (not repeated): PWA manifest + icons (Batch D P3.3), head metadata such
-as `noindex` and `<noscript>` (Batch O P3.1), one source for theme colours (Batch D P2.3).
+as `noindex` and `<noscript>` (Batch O's old P3.1, removed on review 2026-12-11), one source for theme colours (Batch D P2.3).
 
 It's small and correct. The ideas are about the *icon set* around it, not this file's content.
 
@@ -2091,8 +2041,8 @@ The 10 changes cover Batch A (server). Many P1 ideas from other sections are che
 proposal. Candidates for the next tranche of small changes:
 - `.env.example` P1.1 (blank placeholder), README P1.1 + CLAUDE.md P1.1 (wrong facts),
   `.gitignore` P1.1–P1.4 (version `.claude/`, data patterns, `.env*`, `.gitattributes`);
-- template P1.1 (decouple the server tests), Batch M P1.3 (rich e2e fixture);
-- `requirements` P1.1 (declare `urllib3`), Batch O P2.2 (`npm run verify`);
+- template P1.1 (decouple the server tests);
+- `requirements` P1.1 (declare `urllib3`), Batch O P2.4 (`npm run verify`);
 - specs P1.2 (rename `catalog-*` → `catalogue-*`), which must land **before** safety-net and
   maintenance-ops archive their new `catalogue-*` capabilities.
 Grouped as 3–4 changes (docs-fixes, repo-hygiene, test-data, spec-rename), they're quick wins
@@ -2192,7 +2142,7 @@ it's only an improvement. Until then the backlog says "0 open" while known suspe
   (README / test run). Each number is a snapshot that nobody re-runs.
 Replace both with a 5-line status block (open count by severity, last sweep date, last check
 run), and move the history paragraph into the CHANGELOG. Generate §0 from a `npm run verify`
-run (Batch O P2.2) instead of hand-copying results.
+run (Batch O P2.4) instead of hand-copying results.
 - *(From docs reports P2.4.)* The same script writes the table on demand (or as a CI job summary),
   so §0 becomes a series: the audit's §0 (2026-10-08) → backlog §0 (2026-11-23) → each run. The
   audit's table has the same columns (lint / build / audit / e2e / outdated).
@@ -2418,8 +2368,8 @@ optional; 17 commits). It's not in §6; it's touched only by `npm audit` in CI a
 `allowScripts.test.ts`. Explored 2026-12-04; nothing implemented. **(verify)** = from `npm audit`,
 `npm ls` and a script over the lockfile today (npm 12.0.2).
 
-Already logged elsewhere (not repeated): Dependabot + SHA-pinned actions (Batch O P1.4); drop axios
-from the browser bundle (Batch N P1.2); pin Node in one place (Batch O P2.5).
+Already logged elsewhere (not repeated): Dependabot + SHA-pinned actions (Batch O P1.3); drop axios
+from the browser bundle (Batch N P2.2); pin Node in one place (Batch O P2.3).
 
 ```
  lockfile health today (verify)
@@ -2452,7 +2402,7 @@ CI runs only on push/PR, so a new advisory surfaces whenever someone next pushes
 later, as an unrelated red build (B1, and now P1.1). Add:
 - a **scheduled CI run** (weekly `cron`) of `npm audit` + `pip-audit` (requirements, Batch B
   P2.6) that opens an issue or fails visibly;
-- Dependabot security updates (Batch O P1.4) to raise the fix PR automatically.
+- Dependabot security updates (Batch O P1.3) to raise the fix PR automatically.
 Also decide the policy for advisories that don't apply (SSR-only, Windows-only dev tooling): fix
 anyway (today's habit), or keep a reviewed allowlist (`audit-ci` with an expiry date per entry),
 so "red" always means "act".
@@ -2727,7 +2677,7 @@ Each image also gets descriptive alt text, not just "Dashboard" (README `:21`, `
 5-row data makes every chart flat (P1.2). A dedicated screenshot fixture of ~40 plausible
 (fictional, or real TMDB if attribution is sorted: template P3.1) movies across years, languages
 and genres makes the charts look like the real product. This is separate from the starter template
-and the e2e edge-case fixture (Batch M P1.3).
+and the e2e test rows (`mockMovies()`).
 
 ---
 
@@ -2793,7 +2743,6 @@ by value, risk and effort. Clear candidates from this sweep:
 - `.env.example` P1.1 (placeholder key);
 - CLAUDE.md P1.1–P1.2;
 - BUG_BACKLOG P1.1 (triage the suspects);
-- Batch M P1.3 (rich fixture).
 Everything else stays in its section as the backlog of ideas.
 
 ### P1.2 Status per idea, linked to where it went
@@ -2860,7 +2809,7 @@ they can only be found by reading.
 Keep each idea as a small record (YAML front matter or one JSON/CSV row: id, section, title,
 level, status, effort, area, links, body) and generate the Markdown. A CSV of ideas would load
 straight into… a dashboard that filters, ranks and charts tabular records: this project. Dogfood
-it as a second catalogue (it would also be the stress test for "non-movie columns", Batch K P2.2).
+it as a second catalogue (it would also be the stress test for "non-movie columns", Batch K P2.2, removed 2026-12-11).
 Speculative, but it would turn the triage (P1.1, P2.5) into filters.
 
 ### P3.2 Provenance and confidence
@@ -3182,7 +3131,7 @@ keywords, and **Refresh from TMDB**, which fills blank cells of stored columns.
 | P2.3 catalogue doctor | removed | The real CSV has 0 duplicate ids, 0 padded ids; the server already normalises `N/A`/`Language` on read |
 | P2.4 shared conformance fixtures | removed | One implementation after P1.5: nothing to keep in step |
 | P2.5 TMDB request policy | removed | It was about Python's `requests` session |
-| P2.6 reproducible, audited deps | removed | No Python dependencies after P1.5. Sections that point here (`requirements`, package-lock P1.2, Batch O P1.4) lose their Python half |
+| P2.6 reproducible, audited deps | removed | No Python dependencies after P1.5. Sections that point here (`requirements`, package-lock P1.2, Batch O P1.3) lose their Python half |
 | P2.7 audit log | removed | Lapsed with the audit log (Batch A review) |
 | P3.1 faster backfill | removed | Backfill retired |
 | P3.2 verify posters | removed | Refresh from TMDB rewrites `Poster URL` for the rows you pick |
@@ -3212,7 +3161,7 @@ parity tests to stay equal. The web app covers their jobs now.
 - Delete outright, no `legacy/` folder (decided 2026-12-08); git history keeps the scripts.
 - Lands after P1.6 (decided 2026-12-08), so the app can fill every column before the tools go.
 - Moot afterwards: the whole `requirements.txt` IDEAS section, `.env.example` P2.4 (two `.env`
-  parsers), and the Python halves of package-lock P1.2 and Batch O P1.4.
+  parsers), and the Python halves of package-lock P1.2 and Batch O P1.3.
 
 ### P1.6 Import and Refresh fill the columns the file already has — ✅ Done
 *Implemented 2026-12-08 (`import-extended-columns`); `Date Added` stays local time.*
@@ -3739,7 +3688,7 @@ code 502" or "Network Error": it doesn't tell the user the API server is down. O
 - Keep the kind in state (not just a string), so `LoadingError` and TopBar can choose wording.
 - Extract the transitions as a pure `moviesLoadReducer(state, event)` (first load, retry, refresh
   error, settle) and unit-test it with `node:test` (was half of P2.6).
-- Independent of Batch N P1.2 (drop axios); whichever lands second adapts the classifier.
+- Independent of Batch N P2.2 (drop axios); whichever lands second adapts the classifier.
 
 ### P1.2 The dev-race retry never fires — ✅ Done
 *✅ Done: implemented in `catalogue-load-resilience`, archived 2026-12-09 (0.17.0).*
@@ -4914,7 +4863,7 @@ slow and tied to pixel layout, and it once hit a neighbouring year under a loade
 
 # IDEAS — `requirements.txt` / `requirements-dev.txt`
 
-> **Moot since 2026-12-08:** both files were deleted with the Python tools (`retire-python-tools`). Kept for history only. The same applies to `.env.example` P2.4 and the Python halves of package-lock P1.2 and Batch O P1.4.
+> **Moot since 2026-12-08:** both files were deleted with the Python tools (`retire-python-tools`). Kept for history only. The same applies to `.env.example` P2.4 and the Python halves of package-lock P1.2 and Batch O P1.3.
 
 Scope: the Python dependency files. `requirements.txt` is 2 unpinned lines (`requests`,
 `python-dotenv`). `requirements-dev.txt` is 3 comment lines plus `ruff==0.17.3`. Neither is in the
@@ -4922,7 +4871,7 @@ Scope: the Python dependency files. `requirements.txt` is 2 unpinned lines (`req
 
 Already logged elsewhere (not repeated): no pins and no lock, `pip-audit`, `pyproject.toml` with
 `requires-python >= 3.10` (Batch B P2.6); pyright/mypy, `hypothesis`, `coverage.py` as dev deps
-(Batch N P2.2).
+(Batch N's old P2.2, moot).
 
 ```
  requirements.txt ──▶ movie-search.py ──── tkinter (stdlib, but needs an OS package on Linux)
@@ -4969,11 +4918,11 @@ the Python side a lint level comparable to the TS side's `--max-warnings 0` ESLi
 ## P2 — valuable (supply chain, upkeep, one-command dev)
 
 ### P2.1 Dependabot / Renovate for every ecosystem
-**→ Merged into Batch O P1.4** (Dependabot for `npm`, `pip` and `github-actions`, SHA-pinned
+**→ Merged into Batch O P1.3** (Dependabot for `npm`, `pip` and `github-actions`, SHA-pinned
 actions). The pip part is the only thing that surfaces Python advisories today.
 
 ### P2.2 npm scripts for the Python side
-**→ Merged into Batch O P2.2** (`npm run verify`, which now lists `py:lint` / `py:test`).
+**→ Merged into Batch O P2.4** (`npm run verify`, which now lists `py:lint` / `py:test`).
 
 ### P2.3 Test the oldest supported Python too
 CI runs 3.13 only. If the floor is 3.10 (Batch B P2.6), add a `[3.10, 3.13]` matrix for the two
@@ -5015,7 +4964,7 @@ template-from-seed idea. Contributors edit one file.
 
 # Single ideas from open sections
 
-### Batch N P2.2 Python test depth to match the TS side — *moot*
+### Batch N (old) P2.2 Python test depth to match the TS side — *moot*
 *Moot since 2026-12-08: `catalogue_io.py` and its tests were deleted (`retire-python-tools`).
 L P1.1's round-trip properties now cover the only writer.*
 `test_catalogue_io.py` (454 lines) is example-based with ruff as the only static check.

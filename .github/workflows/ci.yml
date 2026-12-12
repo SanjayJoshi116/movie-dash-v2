@@ -56,3 +56,23 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # The server and unit suites on Windows too (server-test-coverage): rename retries under file locks,
+  # CRLF files and path handling behave differently there. No build, lint or e2e: the Linux job has them.
+  server-and-unit-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Server tests
+        run: npm run test:server
+
+      - name: Unit tests
+        run: npm run test:unit

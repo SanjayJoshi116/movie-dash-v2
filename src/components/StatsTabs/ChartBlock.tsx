@@ -64,7 +64,7 @@ const ChartBlock: React.FC<ChartBlockProps> = ({ title, height, isDark, coverage
   };
 
   return (
-    <div style={{ ...getCardStyle(isDark), padding: 24, marginBottom: 24 }}>
+    <div style={{ ...getCardStyle(), padding: 24, marginBottom: 24 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: coverageLine || source?.click ? 4 : 16 }}>
         <Title level={5} style={{ color: 'var(--text-primary)', margin: 0 }}>{title}</Title>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>

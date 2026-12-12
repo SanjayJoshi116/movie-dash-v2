@@ -7,7 +7,6 @@ import { getCardStyle } from '../utils/chartTheme';
 import { POSTER_FALLBACK, showPosterFallback } from '../utils/poster';
 import { posterSrc } from '../utils/posterSize';
 import { voteColor } from '../utils/vote';
-import { useTheme } from '../contexts/ThemeContext';
 import { splitNames } from '../utils/statsHelpers';
 import { movieNumbers } from '../utils/movieNumbers';
 import { MOVIE_SORTS, SORT_FIELDS, isSortField, type SortState } from '../utils/movieSorts';
@@ -50,7 +49,6 @@ function cardWidth(screens: Partial<Record<'sm' | 'md' | 'lg' | 'xl', boolean>>)
 const PAGE_SIZE_OPTIONS = ['12', '24', '48', '96'] as const;
 
 const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filtersKey, sort, onSortChange, movieHref }) => {
-  const { isDark } = useTheme();
   const screens = Grid.useBreakpoint();
   const [page, setPage] = useState(1);
   // The last page size chosen in this browser (`PREF_KEYS.gridPageSize`), else 12.
@@ -124,7 +122,7 @@ const MovieCardGrid: React.FC<MovieCardGridProps> = ({ movies, onRowClick, filte
               // role="button" card: its name couldn't contain all of its visible text (axe
               // label-content-name-mismatch, B229).
               onClick={() => onRowClick(movie)}
-              style={{ ...getCardStyle(isDark), height: '100%', cursor: 'pointer' }}
+              style={{ ...getCardStyle(), height: '100%', cursor: 'pointer' }}
               styles={{ body: { padding: 12, display: 'flex', flexDirection: 'column' } }}
               cover={
                 <img

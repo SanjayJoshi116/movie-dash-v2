@@ -1,6 +1,4 @@
-import type { ChartData } from 'chart.js';
 import type { Movie } from '../types/movie';
-import { CHART_PALETTE } from './chartTheme';
 import { movieNumbers } from './movieNumbers';
 
 // Fields stored as comma-joined lists of full names (catalog-data-format spec) — a movie counts
@@ -13,18 +11,19 @@ export function splitNames(raw: string | undefined): string[] {
   return (raw ?? '').split(',').map((part) => part.trim()).filter((part) => part !== '');
 }
 
+// The per-name accumulators below use a `Map`, not a plain object: names come from the catalogue,
+// and one like `constructor`, `toString` or `__proto__` would hit Object.prototype (B297).
+// `Object.fromEntries` then defines every name as an own property, in first-seen order (JavaScript still lists integer-like names, e.g. years, first and ascending).
+
 export function groupByField(movies: Movie[], field: keyof Movie): Record<string, number> {
+  const counts = new Map<string, number>();
+  const add = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
   if (MULTI_VALUED_FIELDS.has(field)) {
-    return movies.reduce<Record<string, number>>((acc, m) => {
-      splitNames(m[field]).forEach((value) => { acc[value] = (acc[value] ?? 0) + 1; });
-      return acc;
-    }, {});
+    movies.forEach((m) => splitNames(m[field]).forEach(add));
+  } else {
+    movies.forEach((m) => add(m[field] || 'Unknown'));
   }
-  return movies.reduce<Record<string, number>>((acc, m) => {
-    const k = m[field] || 'Unknown';
-    acc[k] = (acc[k] ?? 0) + 1;
-    return acc;
-  }, {});
+  return Object.fromEntries(counts);
 }
 
 /** The `n` entries with the largest `score`, largest first (ties keep insertion order). */
@@ -47,17 +46,18 @@ export function averagesBy(
   keysOf: (m: Movie) => readonly string[],
   valueOf: (m: Movie) => number | null,
 ): Record<string, { avg: number; count: number }> {
-  const sums: Record<string, { sum: number; count: number }> = {};
+  const sums = new Map<string, { sum: number; count: number }>();
   movies.forEach((m) => {
     const value = valueOf(m);
     if (value === null) return;
     keysOf(m).forEach((key) => {
-      const entry = (sums[key] ??= { sum: 0, count: 0 });
+      let entry = sums.get(key);
+      if (!entry) sums.set(key, (entry = { sum: 0, count: 0 }));
       entry.sum += value;
       entry.count += 1;
     });
   });
-  return Object.fromEntries(Object.entries(sums).map(([k, { sum, count }]) => [k, { avg: sum / count, count }]));
+  return Object.fromEntries([...sums].map(([k, { sum, count }]) => [k, { avg: sum / count, count }]));
 }
 
 /**
@@ -70,13 +70,17 @@ export function medianBy(
   keysOf: (m: Movie) => readonly string[],
   valueOf: (m: Movie) => number | null,
 ): Record<string, { median: number; mean: number; count: number }> {
-  const values: Record<string, number[]> = {};
+  const values = new Map<string, number[]>();
   movies.forEach((m) => {
     const value = valueOf(m);
     if (value === null) return;
-    keysOf(m).forEach((key) => { (values[key] ??= []).push(value); });
+    keysOf(m).forEach((key) => {
+      const list = values.get(key);
+      if (list) list.push(value);
+      else values.set(key, [value]);
+    });
   });
-  return Object.fromEntries(Object.entries(values).map(([key, list]) => {
+  return Object.fromEntries([...values].map(([key, list]) => {
     const sorted = [...list].sort((a, b) => a - b);
     const mid = sorted.length >> 1;
     const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
@@ -111,42 +115,6 @@ export function drillableLabelAt(labels: readonly unknown[] | undefined, index: 
 /** Every year from `first` to `last` inclusive (empty when either is null), for continuous year axes with gaps kept. */
 export function continuousYears(first: number | null, last: number | null): number[] {
   return first === null || last === null ? [] : Array.from({ length: last - first + 1 }, (_, i) => first + i);
-}
-
-// ── Buckets ────────────────────────────────────────────────────────────────
-// A chart's buckets are declared once and used both to count and to build the drill-down
-// filter, so the list a click opens always matches the bar. Buckets are half-open
-// [min, maxExclusive); the last bucket of a domain uses maxExclusive = Infinity.
-
-export interface Bucket {
-  label: string;
-  min: number;
-  maxExclusive: number;
-}
-
-export function bucketIndexOf(value: number, buckets: readonly Bucket[]): number {
-  return buckets.findIndex((b) => value >= b.min && value < b.maxExclusive);
-}
-
-export function countIntoBuckets(values: number[], buckets: readonly Bucket[]): number[] {
-  const counts = buckets.map(() => 0);
-  values.forEach((v) => {
-    const i = bucketIndexOf(v, buckets);
-    if (i >= 0) counts[i] += 1;
-  });
-  return counts;
-}
-
-/**
- * Converts a half-open bucket into the Movies page's inclusive [lo, hi] range filter:
- * hi = maxExclusive − step (step = the data's precision), or `domainMax` for an open-ended bucket.
- */
-export function bucketToRange(bucket: Bucket, step: number, domainMax: number): [number, number] {
-  const decimals = Math.max(0, -Math.floor(Math.log10(step)));
-  const hi = Number.isFinite(bucket.maxExclusive)
-    ? Number((bucket.maxExclusive - step).toFixed(decimals))
-    : Math.max(bucket.min, domainMax);
-  return [bucket.min, hi];
 }
 
 // The value rules live in movieNumbers.ts (with the cached per-row `movieNumbers()`); re-exported here
@@ -239,18 +207,6 @@ export function topFilms(movies: Movie[], keep: (m: Movie) => boolean, value: (m
 /** A chart of films: one bar per film, named by it, with the film kept for the click (`stats-film-clicks`). */
 export function filmSeries(films: Movie[], value: (m: Movie) => number, cover: Coverage | null): FigureSeries {
   return { labels: films.map((m) => m.Name), values: films.map(value), films, coverage: cover };
-}
-
-/** One bar dataset from a `FigureSeries` (a `null` value is a gap, which Chart.js skips). */
-export function bars(series: FigureSeries, label: string, color: string): ChartData<'bar', (number | null)[]> {
-  return { labels: series.labels, datasets: [{ label, data: series.values, backgroundColor: color }] };
-}
-
-export function makeDoughnut(data: Record<string, number>, label: string): ChartData<'doughnut'> {
-  return {
-    labels: Object.keys(data),
-    datasets: [{ label, data: Object.values(data), backgroundColor: CHART_PALETTE }],
-  };
 }
 
 // Largest first: [size, suffix, decimals].

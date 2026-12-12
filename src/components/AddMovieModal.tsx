@@ -8,37 +8,9 @@ import { POSTER_FALLBACK, showPosterFallback } from '../utils/poster';
 import { posterSrc } from '../utils/posterSize';
 import { hasStatus, serverErrorMessage } from '../utils/httpError';
 import { parseTmdbLink, type TmdbLink } from '../utils/tmdbLink';
+import type { PersonCandidate, SearchResponse as TmdbSearchResponse, SearchResult as TmdbSearchResult } from '../types/api';
 
 const { Text } = Typography;
-
-interface TmdbSearchResult {
-  id: number;
-  title: string;
-  year: string;
-  language: string;
-  posterUrl: string;
-  /** What tells same-name films apart (`tmdb-search-results`); each only when TMDB has it. */
-  overview?: string;
-  voteAverage?: number;
-  originalTitle?: string;
-}
-
-interface PersonCandidate {
-  id: number;
-  name: string;
-  knownFor: string[];
-  department: string;
-  profileUrl: string;
-}
-
-interface TmdbSearchResponse {
-  results: TmdbSearchResult[];
-  /** Person searches only: up to 5 matching people, and whose films `results` are. */
-  people?: PersonCandidate[];
-  personId?: number;
-  /** Set when the search was a lookup by a pasted TMDB/IMDb link. */
-  lookup?: 'tmdb' | 'imdb';
-}
 
 type Role = 'cast' | 'director';
 

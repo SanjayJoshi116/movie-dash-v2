@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runtimeFigures } from '../../src/utils/runtimeFigures';
-import { RUNTIME_BUCKETS } from '../../src/utils/chartBuckets';
-import { bucketToRange } from '../../src/utils/statsHelpers';
+import { RUNTIME_BUCKETS, bucketToRange } from '../../src/utils/chartBuckets';
 import { movie } from './fixtures';
 
 test('longest films: unknown runtimes left out, longest first, coverage counts them', () => {

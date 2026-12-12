@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { serverPool, request, readCsvRows, deferred, stubTmdb, tmdbError } from './helpers';
 import { TmdbRequestError } from '../tmdb';
 import { OVERVIEW_MAX } from '../routes/tmdb';
+import type { ApiError, HealthResponse, SearchResponse } from '../../src/types/api';
 
 const start = serverPool();
 
@@ -11,11 +12,11 @@ describe('health', () => {
   it('reports loading before the initial load finishes, ok after', async () => {
     const gate = deferred();
     const s = await start({ onBeforeLoad: () => gate.promise, waitForReady: false });
-    const before = await request<{ status: string }>(s.baseUrl, '/api/health');
+    const before = await request<HealthResponse>(s.baseUrl, '/api/health');
     assert.equal(before.body.status, 'loading');
     gate.resolve();
     await s.ready;
-    const afterLoad = await request<{ status: string; movies: number }>(s.baseUrl, '/api/health');
+    const afterLoad = await request<HealthResponse>(s.baseUrl, '/api/health');
     assert.equal(afterLoad.body.status, 'ok');
     assert.equal(afterLoad.body.movies, 5);
   });
@@ -97,7 +98,7 @@ describe('TMDB search', () => {
   it('maps results and flags movies already in the catalogue', async () => {
     const tmdb = stubTmdb({ '/search/movie': { results: [{ id: 1, title: 'Example Action Film', release_date: '2022-07-15' }, ...searchResult.results] } });
     const s = await start({ tmdbApiKey: 'k', tmdb });
-    const res = await request<{ results: { id: number; year: string; alreadyImported: boolean }[] }>(s.baseUrl, '/api/tmdb/search?query=x');
+    const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?query=x');
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.results.map((r) => [r.id, r.year, r.alreadyImported]), [[1, '2022', true], [10, '1979', false]]);
   });
@@ -111,16 +112,11 @@ describe('TMDB search', () => {
       ] },
     });
     const s = await start({ tmdbApiKey: 'k', tmdb });
-    const res = await request<{ results: { title: string }[] }>(s.baseUrl, '/api/tmdb/search?actor=someone&year=2010');
+    const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?actor=someone&year=2010');
     assert.deepEqual(res.body.results.map((r) => r.title), ['New']);
   });
 
   describe('person searches', () => {
-    type PersonSearch = {
-      results: { id: number; title: string }[];
-      people?: { id: number; name: string; knownFor: string[]; department: string; profileUrl: string }[];
-      personId?: number;
-    };
     const people = { results: [
       { id: 7, name: 'Chris Evans', known_for_department: 'Acting', profile_path: '/ce.jpg',
         known_for: [{ title: 'A' }, { name: 'Show B' }, { title: 'C' }, { title: 'D' }] },
@@ -138,7 +134,7 @@ describe('TMDB search', () => {
 
     it('lists up to 5 people and the first person\'s films', async () => {
       const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
-      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris');
+      const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?person=chris');
       assert.equal(res.status, 200);
       assert.equal(res.body.people?.length, 5);
       assert.deepEqual(res.body.people?.[0], {
@@ -152,8 +148,8 @@ describe('TMDB search', () => {
 
     it('personId picks another person; the people list is unchanged', async () => {
       const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
-      const first = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris');
-      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris&personId=8');
+      const first = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?person=chris');
+      const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?person=chris&personId=8');
       assert.equal(res.body.personId, 8);
       assert.deepEqual(res.body.people, first.body.people);
       assert.deepEqual(res.body.results.map((r) => r.title), ['Pratt Acted']);
@@ -161,19 +157,19 @@ describe('TMDB search', () => {
 
     it('an invalid personId is ignored', async () => {
       const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
-      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris&personId=abc');
+      const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?person=chris&personId=abc');
       assert.equal(res.body.personId, 7);
     });
 
     it('role=director lists only films they directed', async () => {
       const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
-      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=chris&role=director');
+      const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?person=chris&role=director');
       assert.deepEqual(res.body.results.map((r) => r.title), ['Evans Directed']);
     });
 
     it('an unknown role is a 400', async () => {
       const s = await start({ tmdbApiKey: 'k', tmdb: personTmdb() });
-      const res = await request<{ error: string }>(s.baseUrl, '/api/tmdb/search?person=chris&role=writer');
+      const res = await request<ApiError>(s.baseUrl, '/api/tmdb/search?person=chris&role=writer');
       assert.equal(res.status, 400);
       assert.deepEqual(res.body, { error: 'role must be cast or director' });
     });
@@ -181,20 +177,20 @@ describe('TMDB search', () => {
     it('the actor param still works as the person query', async () => {
       const tmdb = personTmdb();
       const s = await start({ tmdbApiKey: 'k', tmdb });
-      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?actor=chris');
+      const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?actor=chris');
       assert.equal(tmdb.calls[0].params.query, 'chris');
       assert.equal(res.body.personId, 7);
     });
 
     it('no match: empty people and results', async () => {
       const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb({ '/search/person': { results: [] } }) });
-      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?person=nobody');
+      const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?person=nobody');
       assert.deepEqual(res.body, { results: [], people: [] });
     });
 
     it('a title search has no people', async () => {
       const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb({ '/search/movie': searchResult }) });
-      const res = await request<PersonSearch>(s.baseUrl, '/api/tmdb/search?query=alien');
+      const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?query=alien');
       assert.equal(res.body.people, undefined);
       assert.equal(res.body.personId, undefined);
     });
@@ -229,8 +225,6 @@ describe('security', () => {
 });
 
 describe('TMDB search results and lookup by link (tmdb-search-results)', () => {
-  type Result = { id: number; title: string; overview?: string; voteAverage?: number; originalTitle?: string; alreadyImported: boolean };
-
   it('adds overview, vote average (only with votes) and a differing original title', async () => {
     const long = `${'word '.repeat(80)}end`;
     const tmdb = stubTmdb({ '/search/movie': { results: [
@@ -239,7 +233,7 @@ describe('TMDB search results and lookup by link (tmdb-search-results)', () => {
       { id: 13, title: 'Bare' },
     ] } });
     const s = await start({ tmdbApiKey: 'k', tmdb });
-    const res = await request<{ results: Result[] }>(s.baseUrl, '/api/tmdb/search?query=x');
+    const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?query=x');
     const [amelie, heat, bare] = res.body.results;
     assert.equal(amelie.overview, 'A shy waitress.');
     assert.equal(amelie.voteAverage, 7.9);
@@ -254,7 +248,7 @@ describe('TMDB search results and lookup by link (tmdb-search-results)', () => {
   it('looks a film up by TMDB id, ignoring person and year', async () => {
     const tmdb = stubTmdb();
     const s = await start({ tmdbApiKey: 'k', tmdb });
-    const res = await request<{ lookup: string; results: Result[] }>(s.baseUrl, '/api/tmdb/search?tmdbId=603&person=someone&year=1999&role=bogus');
+    const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?tmdbId=603&person=someone&year=1999&role=bogus');
     assert.equal(res.status, 200);
     assert.equal(res.body.lookup, 'tmdb');
     assert.deepEqual(res.body.results.map((r) => [r.id, r.title]), [[603, 'Movie 603']]);
@@ -264,7 +258,7 @@ describe('TMDB search results and lookup by link (tmdb-search-results)', () => {
   it('looks a film up by IMDb id through /find', async () => {
     const tmdb = stubTmdb({ '/find/tt0133093': { movie_results: [{ id: 603, title: 'The Matrix', release_date: '1999-03-31' }], tv_results: [] } });
     const s = await start({ tmdbApiKey: 'k', tmdb });
-    const res = await request<{ lookup: string; results: Result[] }>(s.baseUrl, '/api/tmdb/search?imdbId=tt0133093');
+    const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?imdbId=tt0133093');
     assert.equal(res.body.lookup, 'imdb');
     assert.deepEqual(res.body.results.map((r) => r.title), ['The Matrix']);
     assert.equal(tmdb.calls[0].params.external_source, 'imdb_id');
@@ -273,14 +267,14 @@ describe('TMDB search results and lookup by link (tmdb-search-results)', () => {
   it('an unknown film is an empty result, not an error', async () => {
     const tmdb = stubTmdb({ '/movie/999': tmdbError(404), '/find/tt9999999': { movie_results: [] } });
     const s = await start({ tmdbApiKey: 'k', tmdb });
-    assert.deepEqual((await request<{ results: Result[] }>(s.baseUrl, '/api/tmdb/search?tmdbId=999')).body.results, []);
-    assert.deepEqual((await request<{ results: Result[] }>(s.baseUrl, '/api/tmdb/search?imdbId=tt9999999')).body.results, []);
+    assert.deepEqual((await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?tmdbId=999')).body.results, []);
+    assert.deepEqual((await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?imdbId=tt9999999')).body.results, []);
   });
 
   it('a malformed /find reply is no match, not a crash', async () => {
     const tmdb = stubTmdb({ '/find/tt0133093': { movie_results: [null, 'x', { title: 'No id' }, { id: 603, title: 'The Matrix', release_date: 1999 }] } });
     const s = await start({ tmdbApiKey: 'k', tmdb });
-    const res = await request<{ results: Result[] }>(s.baseUrl, '/api/tmdb/search?imdbId=tt0133093');
+    const res = await request<SearchResponse>(s.baseUrl, '/api/tmdb/search?imdbId=tt0133093');
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.results.map((r) => r.id), [603]);
   });

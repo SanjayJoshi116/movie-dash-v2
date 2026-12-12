@@ -21,6 +21,7 @@ import { exportMoviesToCsv } from '../utils/exportCsv';
 import { filterMovies } from '../utils/filterMovies';
 import { computeFilterSpans, clampFiltersToSpans } from '../utils/filterSpans';
 import { DEFAULT_FILTERS, type FilterState, type Movie } from '../types/movie';
+import type { BulkDeleteResponse, RefreshResponse, RefreshStatus } from '../types/api';
 import PageTitle from '../components/PageTitle';
 import { useTheme } from '../contexts/ThemeContext';
 import { THEME } from '../theme/tokens';
@@ -48,7 +49,6 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
-type RefreshStatus = 'refreshed' | 'not_found' | 'failed';
 interface BulkResult { type: 'success' | 'warning' | 'error'; message: string }
 
 const CATALOGUE_FILE_HINT = 'Downloads src/movies.csv exactly as stored, every row and column — a full backup copy.';
@@ -218,7 +218,7 @@ const Movies: React.FC = () => {
     const byStatus: Record<RefreshStatus, string[]> = { refreshed: [], not_found: [], failed: [] };
     try {
       for (const ids of chunks(selected, REFRESH_CHUNK)) {
-        const res = await axios.post<{ results: { id: string; status: RefreshStatus }[] }>('/api/movies/refresh', { ids });
+        const res = await axios.post<RefreshResponse>('/api/movies/refresh', { ids });
         for (const r of res.data.results) byStatus[r.status].push(r.id);
       }
     } catch (err) {
@@ -242,7 +242,7 @@ const Movies: React.FC = () => {
     const deleted: string[] = [];
     try {
       for (const ids of chunks(selected, DELETE_CHUNK)) {
-        const res = await axios.post<{ deleted: string[]; missing: string[] }>('/api/movies/bulk-delete', { ids });
+        const res = await axios.post<BulkDeleteResponse>('/api/movies/bulk-delete', { ids });
         deleted.push(...res.data.deleted);
       }
     } catch (err) {

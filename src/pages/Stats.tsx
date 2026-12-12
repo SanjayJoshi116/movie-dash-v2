@@ -162,7 +162,7 @@ const Stats: React.FC = () => {
         <EmptyState description="No movies yet — add one to see analytics here." actionLabel="Go to Movies" onAction={() => navigate('/movies')} />
       ) : (
       <>
-      <div style={{ ...getCardStyle(isDark), padding: '16px 24px', marginBottom: 24 }}>
+      <div style={{ ...getCardStyle(), padding: '16px 24px', marginBottom: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
           <Text style={{ color: 'var(--text-secondary)', fontSize: 12, fontWeight: 700, letterSpacing: 0.6, textTransform: 'uppercase' }}>
             Release Year Range

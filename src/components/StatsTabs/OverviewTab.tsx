@@ -4,7 +4,7 @@ import type { ChartData } from 'chart.js';
 import BarChart from '../Charts/BarChart';
 import LineChart from '../Charts/LineChart';
 import ChartBlock from './ChartBlock';
-import { getCardStyle, CHART_PALETTE, CHART_PRIMARY, withAlpha, statValueColor, type StatAccent } from '../../utils/chartTheme';
+import { getCardStyle, CHART_PRIMARY, withAlpha, statValueColor, type StatAccent } from '../../utils/chartTheme';
 import { groupByField, topNWithOther, isDrillableLabel, drillableLabelAt, continuousYears, splitNames } from '../../utils/statsHelpers';
 import { movieNumbers } from '../../utils/movieNumbers';
 import { useDrillDown } from '../../contexts/DrilldownContext';
@@ -32,7 +32,7 @@ interface GroupMetric {
 const MetricGroupCard: React.FC<{ title: string; accentColor: StatAccent; metrics: GroupMetric[]; isDark: boolean; colSpan?: number }> = ({
   title, accentColor, metrics, isDark, colSpan = 12,
 }) => (
-  <div style={{ ...getCardStyle(isDark), padding: 16, height: '100%', borderTop: `3px solid ${accentColor}` }}>
+  <div style={{ ...getCardStyle(), padding: 16, height: '100%', borderTop: `3px solid ${accentColor}` }}>
     <div style={{ color: 'var(--text-secondary)', fontSize: 12, marginBottom: 12 }}>{title}</div>
     <Row gutter={[12, 14]}>
       {metrics.map(({ key, label, value, suffix, color, noGrouping, action }) => {
@@ -114,14 +114,14 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ movies }) => {
     const g = topNWithOther(groupByField(movies, 'Language'));
     const codes = Object.keys(g);
     const labels = codes.map((c) => (isDrillableLabel(c) ? getLanguageName(c) : c));
-    const data: ChartData<'bar'> = { labels, datasets: [{ label: 'Movies', data: Object.values(g), backgroundColor: CHART_PALETTE }] };
+    const data: ChartData<'bar'> = { labels, datasets: [{ label: 'Movies', data: Object.values(g), backgroundColor: CHART_PRIMARY }] };
     return { languageBarData: data, languageCodes: codes };
   }, [movies]);
 
-  // Co-productions count toward each country; palette per bar like the language chart.
+  // Co-productions count toward each country. One series, so one colour (the axis names each bar).
   const countryBarData = useMemo<ChartData<'bar'>>(() => {
     const counts = countryCounts(movies);
-    return { labels: Object.keys(counts), datasets: [{ label: 'Movies', data: Object.values(counts), backgroundColor: CHART_PALETTE }] };
+    return { labels: Object.keys(counts), datasets: [{ label: 'Movies', data: Object.values(counts), backgroundColor: CHART_PRIMARY }] };
   }, [movies]);
 
   // Every year from the earliest to the latest dated release, 0 for gap years; undated movies are

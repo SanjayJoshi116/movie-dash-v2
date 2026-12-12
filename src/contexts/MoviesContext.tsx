@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { CATALOGUE_COLUMNS, type Movie } from '../types/movie';
+import type { MoviesResponse } from '../types/api';
 import { classifyLoadError, firstLoadRetryDelay } from './moviesLoad';
 
 /**
@@ -106,7 +107,7 @@ export const MoviesProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     axios
-      .get<Movie[]>('/api/movies', { signal: controller.signal })
+      .get<MoviesResponse>('/api/movies', { signal: controller.signal })
       .then((response) => {
         // A 200 that isn't a list (e.g. a proxy's HTML page) is a failed load, not data: every
         // page would otherwise crash on `.filter`. Thrown so the .catch below handles it.

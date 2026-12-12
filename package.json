@@ -1,6 +1,6 @@
 {
   "name": "movie-dash",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "private": true,
   "engines": {
     "node": ">=22.22.0"
@@ -26,6 +26,8 @@
     "dev": "concurrently \"vite\" \"tsx watch server/server.ts\"",
     "dev:lan": "concurrently \"vite --host\" \"tsx watch server/server.ts\"",
     "build": "tsc --noEmit && tsc -p tsconfig.node.json && vite build",
+    "check:spec-tests": "tsx scripts/check-spec-tests.ts",
+    "record:tmdb": "tsx scripts/record-tmdb-details.ts",
     "check:bundle": "tsx scripts/check-bundle.ts",
     "build:server": "tsc --project server/tsconfig.json",
     "server:prod": "node server/dist/server/server.js --production",
@@ -34,6 +36,7 @@
     "type-check": "tsc --noEmit && tsc -p tsconfig.node.json",
     "type-check:server": "tsc -p server/tsconfig.json --noEmit && tsc -p server/tsconfig.test.json",
     "test:server": "tsx --test server/__tests__/*.test.ts",
+    "test:server:coverage": "tsx --test --enable-source-maps --experimental-test-coverage --test-coverage-exclude=server/__tests__/** server/__tests__/*.test.ts",
     "test:unit": "tsx --test tests/unit/*.test.ts",
     "lint": "eslint . --max-warnings 0 && node scripts/check-no-media.mjs",
     "test:e2e": "playwright test",

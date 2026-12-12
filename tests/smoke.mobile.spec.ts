@@ -13,8 +13,8 @@ import {
   activeTabPane,
   chartElementPoint,
 } from './helpers';
-import { RATING_BUCKETS } from '../src/utils/chartBuckets';
-import { countIntoBuckets, parseVote } from '../src/utils/statsHelpers';
+import { RATING_BUCKETS, countIntoBuckets } from '../src/utils/chartBuckets';
+import { parseVote } from '../src/utils/statsHelpers';
 
 // Core flows on a phone-sized WebKit (the `webkit-mobile` project, iPhone 13; the Chromium project
 // ignores this file). A smoke test for engine-level breakage, not device fidelity: mocked rows,

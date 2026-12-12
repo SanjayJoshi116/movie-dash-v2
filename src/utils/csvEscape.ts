@@ -3,7 +3,7 @@
 
 // Tab and CR too (OWASP): some importers trim leading whitespace before deciding a cell is a formula (B181).
 // The one definition of the rule: the server's writes and the export both import it.
-const FORMULA_PREFIXES = ['=', '+', '-', '@', '\t', '\r'];
+export const FORMULA_PREFIXES: readonly string[] = ['=', '+', '-', '@', '\t', '\r'];
 
 // Prevent CSV/formula injection: Excel/Sheets can execute a cell starting with =, +, -, @ (or a tab/CR)
 // when the file is opened later, so such a value gets a leading `'`. Leading apostrophes before

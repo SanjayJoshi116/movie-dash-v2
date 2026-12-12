@@ -1,9 +1,43 @@
-import type { Bucket } from './statsHelpers';
+/**
+ * Chart buckets in one file: the type, the counting and drill-down helpers, and the definitions shared
+ * by the charts that count with them, their drill-down clicks and the e2e tests that check those
+ * counts — one copy, so the expectations can't drift from the app.
+ */
+
+// A chart's buckets are declared once and used both to count and to build the drill-down
+// filter, so the list a click opens always matches the bar. Buckets are half-open
+// [min, maxExclusive); the last bucket of a domain uses maxExclusive = Infinity.
+
+export interface Bucket {
+  label: string;
+  min: number;
+  maxExclusive: number;
+}
+
+export function bucketIndexOf(value: number, buckets: readonly Bucket[]): number {
+  return buckets.findIndex((b) => value >= b.min && value < b.maxExclusive);
+}
+
+export function countIntoBuckets(values: number[], buckets: readonly Bucket[]): number[] {
+  const counts = buckets.map(() => 0);
+  values.forEach((v) => {
+    const i = bucketIndexOf(v, buckets);
+    if (i >= 0) counts[i] += 1;
+  });
+  return counts;
+}
 
 /**
- * Bucket definitions shared by the charts that count with them, their drill-down clicks and the
- * e2e tests that check those counts — one copy, so the expectations can't drift from the app.
+ * Converts a half-open bucket into the Movies page's inclusive [lo, hi] range filter:
+ * hi = maxExclusive − step (step = the data's precision), or `domainMax` for an open-ended bucket.
  */
+export function bucketToRange(bucket: Bucket, step: number, domainMax: number): [number, number] {
+  const decimals = Math.max(0, -Math.floor(Math.log10(step)));
+  const hi = Number.isFinite(bucket.maxExclusive)
+    ? Number((bucket.maxExclusive - step).toFixed(decimals))
+    : Math.max(bucket.min, domainMax);
+  return [bucket.min, hi];
+}
 
 /** Dashboard "Rating Distribution": half-open; the last bucket also takes 10.0. */
 export const RATING_BUCKETS: Bucket[] = [

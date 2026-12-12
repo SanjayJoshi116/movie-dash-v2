@@ -11,9 +11,9 @@ import { BULK_DELETE_MAX } from '../routes/catalogue';
 import { mergeRefreshed, type ImportRow } from '../tmdbRow';
 import { NEW_FILE_COLUMNS } from '../catalogueStore';
 import type { Movie } from '../../src/types/movie';
+import type { BulkDeleteResponse, RefreshResponse } from '../../src/types/api';
 
 type MovieJson = Record<string, string>;
-type RefreshReply = { results: { id: string; status: string }[] };
 
 const start = serverPool();
 
@@ -40,7 +40,7 @@ describe('Movies can be refreshed from TMDB', () => {
     const tmdb = stubTmdb({ '/movie/604': tmdbDetails(604, { vote_average: 7.4, title: 'New Title' }) });
     const s = await start({ tmdbApiKey: 'k', tmdb, fsHooks: { rename: renames.rename } });
     await withRows(s, ['603', '604', '605']);
-    const res = await postJson<RefreshReply>(s.baseUrl, '/api/movies/refresh', { ids: ['604', '605'] });
+    const res = await postJson<RefreshResponse>(s.baseUrl, '/api/movies/refresh', { ids: ['604', '605'] });
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.results, [{ id: '604', status: 'refreshed' }, { id: '605', status: 'refreshed' }]);
     assert.equal(renames.calls(), 1);
@@ -89,7 +89,7 @@ describe('Movies can be refreshed from TMDB', () => {
     const s = await start({ tmdbApiKey: 'k', tmdb });
     await withRows(s, ['603', '604', '605']);
     const before = (await readCsvRows(s.csvPath))[1];
-    const res = await postJson<RefreshReply>(s.baseUrl, '/api/movies/refresh', { ids: ['603', '604', '605', '999'] });
+    const res = await postJson<RefreshResponse>(s.baseUrl, '/api/movies/refresh', { ids: ['603', '604', '605', '999'] });
     assert.deepEqual(res.body.results.map((r) => r.status), ['refreshed', 'failed', 'not_found', 'not_found']);
     assert.deepEqual((await readCsvRows(s.csvPath))[1], before);
     assert.ok(!tmdb.calls.some((c) => c.path === '/movie/999'), 'ids not in the catalogue cost no TMDB call');
@@ -99,7 +99,7 @@ describe('Movies can be refreshed from TMDB', () => {
     const renames = countingRename();
     const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb({ '/movie/603': tmdbError(500) }), fsHooks: { rename: renames.rename } });
     await withRows(s, ['603']);
-    const res = await postJson<RefreshReply>(s.baseUrl, '/api/movies/refresh', { ids: ['603'] });
+    const res = await postJson<RefreshResponse>(s.baseUrl, '/api/movies/refresh', { ids: ['603'] });
     assert.deepEqual(res.body.results, [{ id: '603', status: 'failed' }]);
     assert.equal(renames.calls(), 0);
   });
@@ -126,7 +126,7 @@ describe('Movies can be refreshed from TMDB', () => {
     }]));
     const s = await start({ tmdbApiKey: 'k', tmdb: stubTmdb(routes) });
     await withRows(s, ids);
-    const res = await postJson<RefreshReply>(s.baseUrl, '/api/movies/refresh', { ids });
+    const res = await postJson<RefreshResponse>(s.baseUrl, '/api/movies/refresh', { ids });
     assert.ok(res.body.results.every((r) => r.status === 'refreshed'));
     assert.ok(peak <= REFRESH_CONCURRENCY && peak > 1, `peak ${peak}`);
   });
@@ -148,7 +148,7 @@ describe('Movies can be refreshed from TMDB', () => {
       },
     });
     await withRows(s, ['603']);
-    const res = await postJson<RefreshReply>(s.baseUrl, '/api/movies/refresh', { ids: ['603'] });
+    const res = await postJson<RefreshResponse>(s.baseUrl, '/api/movies/refresh', { ids: ['603'] });
     assert.ok(fired);
     assert.deepEqual(res.body.results, [{ id: '603', status: 'refreshed' }]);
     const rows = await readCsvRows(s.csvPath);
@@ -173,7 +173,7 @@ describe('Many movies can be deleted at once', () => {
     const renames = countingRename();
     const s = await start({ fsHooks: { rename: renames.rename } });
     fs.writeFileSync(s.csvPath, [HEADER, csvRow('1', 'A'), csvRow('2', 'B'), csvRow('2', 'B again'), csvRow('3', 'C')].join('\n') + '\n', 'utf8');
-    const res = await postJson<{ deleted: string[]; missing: string[] }>(s.baseUrl, '/api/movies/bulk-delete', { ids: ['2', '3', '9', '2'] });
+    const res = await postJson<BulkDeleteResponse>(s.baseUrl, '/api/movies/bulk-delete', { ids: ['2', '3', '9', '2'] });
     assert.equal(res.status, 200);
     assert.deepEqual(res.body, { deleted: ['2', '3'], missing: ['9'] });
     assert.equal(renames.calls(), 1);
@@ -185,7 +185,7 @@ describe('Many movies can be deleted at once', () => {
   it('nothing to delete: no rewrite', async () => {
     const renames = countingRename();
     const s = await start({ fsHooks: { rename: renames.rename } });
-    const res = await postJson<{ deleted: string[]; missing: string[] }>(s.baseUrl, '/api/movies/bulk-delete', { ids: ['999'] });
+    const res = await postJson<BulkDeleteResponse>(s.baseUrl, '/api/movies/bulk-delete', { ids: ['999'] });
     assert.deepEqual(res.body, { deleted: [], missing: ['999'] });
     assert.equal(renames.calls(), 0);
   });
