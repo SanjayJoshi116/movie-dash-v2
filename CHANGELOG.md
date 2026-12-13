@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies: minor and patch updates (Dependabot group, 17 packages). chart.js 4.6 types tooltip and parsed coordinates as `number | null`: `MatrixChart` skips a cell label without a position, `ScatterChart`'s tooltip prints `—` for a missing value.
+
 ## [0.27.1] - 2026-12-12
 
 The seven bugs open at 0.27.0, fixed directly (no OpenSpec change); the fixes went through `/simplify`, `/code-review` (high) and `/security-review` (no findings), and narrowed runs passed (server 26, unit 27, Playwright 159).
