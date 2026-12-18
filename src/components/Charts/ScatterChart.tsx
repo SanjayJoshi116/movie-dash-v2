@@ -171,7 +171,9 @@ const ScatterChart: React.FC<ScatterChartProps> = ({
               const name = pointLabels?.[ctx.dataIndex];
               const { x, y } = ctx.parsed;
               // Named by the chart's own axis labels, not hardcoded units (B141).
-              const format = latest.current.formatValue ?? formatNumber;
+              const formatValue = latest.current.formatValue ?? formatNumber;
+              // chart.js 4.6 types parsed values as number | null (a skipped point).
+              const format = (v: number | null) => (v == null ? '—' : formatValue(v));
               const values = `${xLabel ?? 'x'} ${format(x)} · ${yLabel ?? 'y'} ${format(y)}`;
               return name ? `${name}: ${values}` : values;
             },

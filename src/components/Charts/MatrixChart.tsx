@@ -109,6 +109,7 @@ const MatrixChart: React.FC<MatrixChartProps> = ({
         const point = points[i];
         if (!point || point.v <= 0) return;
         const { x, y } = element.tooltipPosition(false); // the cell centre (matrix: getCenterPoint, untyped)
+        if (x == null || y == null) return; // chart.js 4.6 types: a point not yet laid out has null coordinates
         ctx.fillStyle = inkOn(fill(point.v));
         ctx.fillText(text?.(point) ?? formatNumber(point.v), x, y);
       });
