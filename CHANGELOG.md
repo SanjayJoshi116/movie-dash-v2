@@ -7,7 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Dependencies: minor and patch updates (Dependabot group, 17 packages). chart.js 4.6 types tooltip and parsed coordinates as `number | null`: `MatrixChart` skips a cell label without a position, `ScatterChart`'s tooltip prints `—` for a missing value.
+- Dependencies: minor and patch updates (Dependabot group, 17 packages). chart.js 4.6 types tooltip and parsed coordinates as `number | null`: `MatrixChart` skips a cell label without a position, `ScatterChart`'s tooltip prints `—` for a missing value. antd 6.7.3 no longer puts focusable controls in the table's hidden measure row, so the B231 accessibility allowlist entry is removed (`A11Y_ALLOWLIST` is empty).
 
 ## [0.27.1] - 2026-12-12
 

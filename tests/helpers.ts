@@ -501,15 +501,7 @@ export const inBothThemes = (...views: string[]): string[] => views.flatMap((v) 
  * when the entry matches nothing there, so a fixed or moved violation can't leave a stale entry
  * behind (B237: each scan checks its own entries, so the spec needs no shared state across workers).
  */
-export const A11Y_ALLOWLIST: A11yException[] = [
-  {
-    rule: 'aria-hidden-focus',
-    selector: /\.ant-table-measure-row/,
-    views: inBothThemes('movies-table'),
-    reason: "antd's hidden column-measure row (aria-hidden) holds copies of the header cells' sort/select controls; antd-internal.",
-    ref: 'B231',
-  },
-];
+export const A11Y_ALLOWLIST: A11yException[] = [];
 
 const A11Y_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 /**
