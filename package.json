@@ -63,7 +63,7 @@
     "eslint-plugin-unused-imports": "^4.4.1",
     "globals": "^17.15.0",
     "tsx": "^4.23.15",
-    "typescript": "~6.0.3",
+    "typescript": "~7.0.2",
     "typescript-eslint": "^8.72.1",
     "vite": "^8.4.2"
   },
