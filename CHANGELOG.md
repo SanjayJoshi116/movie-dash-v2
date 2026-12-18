@@ -5,9 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.27.2] - 2026-12-18
+
+Dependency updates and one e2e fix. CI is still red on the WebKit phone smoke test: B322 (a second tap on a Dashboard chart bar doesn't drill down on CI's Linux WebKit) is open. Narrowed local runs: WebKit smoke passed; of the 104 Chromium tests in the four specs that use `closeFiltersDrawer`, 3 time out on this machine with or without the fix (they pass in CI).
+
 ### Changed
 
 - Dependencies: minor and patch updates (Dependabot group, 17 packages). chart.js 4.6 types tooltip and parsed coordinates as `number | null`: `MatrixChart` skips a cell label without a position, `ScatterChart`'s tooltip prints `—` for a missing value. antd 6.7.3 no longer puts focusable controls in the table's hidden measure row, so the B231 accessibility allowlist entry is removed (`A11Y_ALLOWLIST` is empty).
+
+### Fixed
+
+- **B321:** e2e `closeFiltersDrawer()` now waits until the drawer has finished closing (no `dialog` left), not just until it starts closing: on CI WebKit the drawer took focus back during the next `fill()`, so the Movies search was never cleared and the mobile smoke test failed.
+
+### Known issues
+
+- **B322 (open):** on CI's Linux WebKit, a second tap on a Dashboard rating bar doesn't drill down. The suspects are chart.js 4.6.3 or Playwright 1.65.2's WebKit; this release doesn't fix it.
 
 ## [0.27.1] - 2026-12-12
 

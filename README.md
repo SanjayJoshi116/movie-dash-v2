@@ -350,7 +350,8 @@ Tests run automatically on every push and pull request to `main` via GitHub Acti
 ### Run tests locally
 
 ```bash
-# Install browsers (first time only)
+# Install browsers (first time, and again after every @playwright/test update:
+# each release pins its own browser builds, e.g. "Executable doesn't exist at …/webkit-2388")
 npx playwright install chromium webkit
 
 # Run headless

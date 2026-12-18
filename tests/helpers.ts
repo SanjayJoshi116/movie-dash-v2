@@ -196,6 +196,9 @@ export async function openFiltersDrawer(page: Page) {
 export async function closeFiltersDrawer(page: Page) {
   await page.locator('.ant-drawer-open .ant-drawer-close').click();
   await expect(page.locator('.ant-drawer-open')).toHaveCount(0);
+  // `.ant-drawer-open` goes at the start of the close animation; the drawer hands focus back at its
+  // end. Wait for that too, or a following `fill()` can lose focus mid-way (CI WebKit kept "Charlie").
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 /** The currently open Select dropdown (closed ones stay in the DOM, hidden). */

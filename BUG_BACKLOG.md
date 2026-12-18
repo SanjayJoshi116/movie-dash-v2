@@ -1,6 +1,6 @@
 # Bug Backlog
 
-**Status (2026-12-12, v0.27.1):** 0 open — the seven open at 0.27.0 (B262, B304, B305, B306, B308, B318, B319) were fixed in 0.27.1 (reviewed with `/simplify`, `/code-review` high and `/security-review`: three review findings fixed before release, no security findings). Last full sweep: 2026-10-28 (v0.9.1); since then every batch has had its own `/code-review` and `/security-review`, tracked in §6. Checks: `npm run verify` (lint, type-checks, spec-scenario and review-tracker checks) plus the test scripts; last full CI run green on `e574515` (0.27.1, 2026-12-12), which confirms 0.24.0–0.27.1 (tested locally by narrowed runs). B320 (0.27.0) found and fixed; §6 Batch AC (rows 205–207) Fix ☑, CR/SR not yet logged. The update history that used to open this file is at the end of `CHANGELOG.md`.
+**Status (2026-12-18, v0.27.2):** CI red. B321 fixed in 0.27.2 (◐ until CI confirms it), B322 open (see Open bugs). 3 Chromium tests (`movies-filters.spec.ts:371`, `movies.spec.ts:278`, `movies.spec.ts:376`) time out locally with or without the fix but pass in CI: local slowness, not logged as a bug. **At v0.27.1 (2026-12-12):** 0 open — the seven open at 0.27.0 (B262, B304, B305, B306, B308, B318, B319) were fixed in 0.27.1 (reviewed with `/simplify`, `/code-review` high and `/security-review`: three review findings fixed before release, no security findings). Last full sweep: 2026-10-28 (v0.9.1); since then every batch has had its own `/code-review` and `/security-review`, tracked in §6. Checks: `npm run verify` (lint, type-checks, spec-scenario and review-tracker checks) plus the test scripts; last full CI run green on `e574515` (0.27.1, 2026-12-12), which confirms 0.24.0–0.27.1 (tested locally by narrowed runs). B320 (0.27.0) found and fixed; §6 Batch AC (rows 205–207) Fix ☑, CR/SR not yet logged. The update history that used to open this file is at the end of `CHANGELOG.md`.
 
 Severity: **High** = broken today / data loss / security / CI red · **Med** = wrong behavior users will hit · **Low** = polish, a11y, edge cases.
 Confidence: **H** = traced through the code and/or reproduced · **M** = needs a specific data shape or environment.
@@ -9,7 +9,12 @@ Confidence: **H** = traced through the code and/or reproduced · **M** = needs a
 
 # Open bugs
 
-Every bug not yet fixed, closed or accepted (none as of 2026-12-12; the last seven were fixed in 0.27.1), grouped by the section it was filed in. When one is fixed, mark it ✅ in place and move it to that section under **Done** below. Triage 2026-12-12: every open item re-checked against the code and the real catalogue; B263, B299 and B307 closed (✖, reasons in §3ad/§3aj/§3ak below), the other five confirmed and kept.
+Every bug not yet fixed, closed or accepted (B322 as of 2026-12-18; none at 0.27.1, whose last seven were fixed there), grouped by the section it was filed in. When one is fixed, mark it ✅ in place and move it to that section under **Done** below. Triage 2026-12-12: every open item re-checked against the code and the real catalogue; B263, B299 and B307 closed (✖, reasons in §3ad/§3aj/§3ak below), the other five confirmed and kept.
+
+**CI red since the 17-package Dependabot merge (`9e1e937`, 2026-12-18):** `tests/smoke.mobile.spec.ts` (webkit-mobile) fails on main and on every Dependabot PR; it passes locally on Windows WebKit.
+
+- **B321 (High, H) — fix ◐ (0.27.2; WebKit smoke passed locally, CI not yet run):** `closeFiltersDrawer()` (`tests/helpers.ts`) waited only for `.ant-drawer-open` to go, which happens when the close animation starts; antd returns focus at the end of that animation. The next `searchBox.fill('')` lost focus partway through, so the input kept "Charlie" (the CI retry trace shows the value unchanged after the fill). Fix: also wait until no `dialog` role is left.
+- **B322 (High, M) — open:** on CI's Linux WebKit, the second tap on a Dashboard rating bar shows the tooltip but doesn't drill down (URL stays `/`; first attempt on main, helmet and @types/node PRs). Suspects: chart.js 4.4.7 → 4.6.3, or Playwright 1.64.1 → 1.65.2 (new WebKit: double-tap/click synthesis). No trace yet: the CI retry failed earlier, on B321.
 
 ---
 
